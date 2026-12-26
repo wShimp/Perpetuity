@@ -3646,6 +3646,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             for i=added,1,-1 do
                 local e=w.feed[i]
                 if not w.options.alerts and e.who~="Ledger" then continue end
+                -- Other families' business stays off the screen. It's still in the news archive.
+                if not e.mine and (e.signal=="War" or e.signal=="Planned" or e.who=="Dispute" or e.who=="Turf"
+                    or e.who=="Vacant" or e.who=="Succession" or e.who=="Raid") then continue end
                 if e.letter=="offer" then
                     local j=w.job
                     if not j or j.active then continue end

@@ -78,7 +78,7 @@ function E.choose(w,e,person,remembered,pick,S,loss)
         e.kind="Funeral" e.memorial=loss e.party=3
     elseif e.rival then
         if w.lastVisit~="DriveBy" and odds(42) then e.kind="DriveBy" e.party=3 end
-    elseif remembered and (person.hurtAt or (person.grudge or 0)>0 or person.motive)
+    elseif remembered and (person.grudge or 0)>0
         and not (S.peaceful and S.peaceful(person.uid)) then
         if person.hurtAt and w.lastVisit~="Wounded" and odds(12) then
             e.kind="Wounded" e.party=1

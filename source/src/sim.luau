@@ -96,9 +96,13 @@ local function campaign(C, cfg)
         table.insert(w.news,1,e)
         if #w.news>100 then table.remove(w.news) end
     end
+    function S.concernsCrew(w,body,site)
+        return (site~=nil and w.bases[site]~=nil and w.bases[site].owner==CREW)
+            or string.find(body or "",C.groups[CREW].label,1,true)~=nil or nil
+    end
     function S.news(w,from,body,site,context,facts)
         if not w.news or not enabled(w,"news") then return end
-        local e={who=from,text=body,time=math.floor(w.t)}
+        local e={who=from,text=body,time=math.floor(w.t),mine=S.concernsCrew(w,body,site)}
         if site and S.public(e) then
             local b=w.bases[site]
             local gang=C.groups[b.owner].label
@@ -135,7 +139,7 @@ local function campaign(C, cfg)
     function S.say(w, from, body,site,context,signal,facts)
         S.news(w,from,body,site,context,facts)
         w.seq += 1
-        table.insert(w.feed, 1, {who=from, text=body, time=math.floor(w.t),signal=signal})
+        table.insert(w.feed, 1, {who=from, text=body, time=math.floor(w.t),signal=signal,mine=S.concernsCrew(w,body,site)})
         if #w.feed > 22 then table.remove(w.feed) end
     end
 
@@ -1559,11 +1563,30 @@ local function campaign(C, cfg)
         if p.tier then p.tier=math.min(3,p.tier+1)
         elseif won or p.escaped>=2 then p.tier=1 p.originWin=won end
     end
+    -- A beaten survivor takes time off, and a grudge fades while nothing new happens.
+    function S.resting(w,p) return p.restUntil~=nil and w.world<p.restUntil end
+    function S.cool(w,p)
+        if not p.coolAt or w.world<p.coolAt then return end
+        local steps=1+math.floor((w.world-p.coolAt)/172800)
+        p.grudge=math.max(0,p.grudge-steps)
+        p.coolAt=if p.grudge>0 then p.coolAt+steps*172800 else nil
+    end
+    -- 1 game day for a wound, 3 if they went down, one more for each earlier beating.
+    function S.recover(w,person)
+        if S.resting(w,person) then return end
+        local note=records and records.byId and records:detail(person.uid)
+        local days=if note and note.outcome=="Incapacitated" then 3 else 1
+        person.restUntil=w.world+86400*math.min(5,days+(person.beaten or 0))
+        person.beaten=math.min(5,(person.beaten or 0)+1)
+        person.coolAt=person.restUntil+172800
+    end
     local function recent(w,person,model)
         repair(person,w)
+        S.cool(w,person)
         person.hurtAt=w.t
         if not person.recruited or not person.look then person.look=model end
         person.grudge=math.min(5,person.grudge+1)
+        person.coolAt=math.max(person.restUntil or 0,w.world)+172800
         local count,oldest=0,nil
         for _,site in ipairs(w.bases) do
             if site.vacantUntil then continue end
@@ -1615,6 +1638,7 @@ local function campaign(C, cfg)
         end
         if fresh then S.contact(w,i,person) end
         recent(w,person,model)
+        if confirmed~=false then S.recover(w,person) end
         local owner=b.owner
         if lost then
             owner=lost.owner
@@ -1699,9 +1723,10 @@ local function campaign(C, cfg)
                     if not p.defected and p.family==b.owner then table.insert(eligible,p) end
                 end
                 for _,person in ipairs(eligible) do
+                    S.cool(w,person)
                     local atTime=person.hurtAt or (S.grievanceAt and S.grievanceAt(person.uid))
                     if not atTime and person.tier and person.motive then atTime=person.metAt end
-                    if atTime and not person.fallen and (not job or (person.uid~=job.uid and not person.tier)) and (person.look==model or visiting) and w.t-atTime>=90
+                    if atTime and not person.fallen and not S.resting(w,person) and (not job or (person.uid~=job.uid and not person.tier)) and (person.look==model or visiting) and w.t-atTime>=90
                         and (not S.stillHere or not S.stillHere(person.uid))
                         and w.t-(person.metAt or -900)>=(if person.tier then 360 else 600) and (not remembered or
                         person.grudge+(person.tier or 0)>remembered.grudge+(remembered.tier or 0)
@@ -1735,7 +1760,8 @@ local function campaign(C, cfg)
             and S.rivalCause and w.t-(w.lastFeud or -300)>=240 and w.lastVisit~="Reprisal" then
             for k,b in ipairs(w.bases) do
                 local p=b.head
-                if available(k,b) and S.rivalCause(p,true) and not (S.stillHere and S.stillHere(p.uid))
+                S.cool(w,p)
+                if available(k,b) and not S.resting(w,p) and S.rivalCause(p,true) and not (S.stillHere and S.stillHere(p.uid))
                     and w.t-(p.metAt or -600)>=360 and (not reprisal or p.grudge>w.bases[reprisal].head.grudge) then
                     reprisal=k
                 end
@@ -1746,7 +1772,7 @@ local function campaign(C, cfg)
         -- Only cast an officer who fits that actor. A managed visit can
         -- instead request the known officer's own model.
         local i=funeral or reprisal or at or choose(w,function(k,b)
-                return available(k,b) and (visiting or not model or C.isWoman(b.head)==(C.womanModel(model)~=nil))
+                return available(k,b) and not S.resting(w,b.head) and (visiting or not model or C.isWoman(b.head)==(C.womanModel(model)~=nil))
             end,
             function(k,b)
                 local p=C.sites[k]

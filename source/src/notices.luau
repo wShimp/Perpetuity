@@ -100,7 +100,7 @@ local function collect(w,rt,s,notify)
                 local summary=text:match("^(.- died%.) The last known posting was ") or text
                 post("death","Death",summary,not e.brief)
             elseif k=="Promotion" or (k=="Succession" and (text:find(" now leads ",1,true) or text:find(" took over at ",1,true))) then
-                post("promotion","Promotion",text)
+                if e.mine then post("promotion","Promotion",text) end
             elseif k=="Betrayal" or (k=="Crew" and text:find(" defected to ",1,true)) then
                 post("betrayal","Betrayal",text)
             elseif k=="Revenge" or k=="Reprisal" or (k=="Rival" and text:find(" has come looking for you.",1,true))
