@@ -157,6 +157,8 @@ return function(input,cfg,call,log,events)
         end
     end
     local x,y,ry,vehicle=0,0,0,false
+    local virtualX,virtualY=0,0
+    function c.virtualCursor() return virtualX,virtualY end
     local panGate,zoomGate,zoomDir,zoomWait=false,false,0,0
     local function axis(v)
         return if type(v)=="number" and v==v then math.clamp(v,-1,1) else 0
@@ -177,6 +179,7 @@ return function(input,cfg,call,log,events)
     end
     function c.sample(menu,car,dt,ask)
         vehicle=not not car
+        virtualX,virtualY=0,0
         c.listen(menu,dt,car,ask)
         if not menu then
             if cfg.padOpen then sample("DPAD_DOWN",3,car) sample("RS",nil,car) end
@@ -189,6 +192,12 @@ return function(input,cfg,call,log,events)
         x=axis(input.pad_axis and input.pad_axis("LX"))
         y=-axis(input.pad_axis and input.pad_axis("LY"))
         ry=axis(input.pad_axis and input.pad_axis("RY"))
+        -- VISE's SDL3 mouse-look device reports mouse motion on the right
+        -- stick. Never repurpose a real or unidentified controller's zoom.
+        if input.pad_axis and input.pad_name and input.pad_name()=="VISE Virtual Controller" then
+            virtualX,virtualY=axis(input.pad_axis("RX")),-ry
+            ry=0
+        end
         if sticks then
             if x*x+y*y<=.0625 then x,y=sticks.lx/1000,-sticks.ly/1000 end
             if math.abs(ry)<=.25 then ry=sticks.ry/1000 end
@@ -295,6 +304,8 @@ return function(input,cfg,call,log,events)
     -- Prompt stick first. Input events can still reach the mod in either order.
     function c.open(dt)
         if not cfg.padOpen then return false end
+        -- Leave shoulder combinations to other mods outside our own menu.
+        if active("LB") or active("RB") then first=nil age=0 return false end
         local a,b="DPAD_DOWN","RS"
         local left,right=edge[a],edge[b]
         age+=dt

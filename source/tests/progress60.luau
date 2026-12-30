@@ -8,7 +8,7 @@ local function copy(v)
     for k,x in pairs(v) do out[k]=copy(x) end
     return out
 end
-local A,B,D,E,F="SARC0001","SARC0015","SARC0002","SARC0004","SARC0005"
+local A,B,D,E,F="SARC0001","SAVE0015","SAVE0002","SARC0004","SAVE0005"
 local raw,logs,refuse,throw={},{},nil,nil
 local function log(s) table.insert(logs,s) end
 local function count(x)

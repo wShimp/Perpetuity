@@ -1,5 +1,7 @@
 # Perpetuity native plugin
 
+This document describes the legacy companion. Starting with 0.6.2 the package uses VISE directly on new installs. Setup preserves an existing combined companion for physical slot identification, raw input and in-game update checks. If an installed reader returns an ambiguous result, the script waits for a matching reply. Without one, the script assigns a VISE tag to an untagged save. See the [player guide](../GUIDE.md) before copying a campaign.
+
 ## Story slot helper
 
 InPerpetuity.asi includes the story slot helper, the DualSense fallback and the payment adapter. Remove the former separate Bank and Slots plugins before installing. It uses the ABI 1.5 event interface to answer a script query on a story load. This version recognizes both the older root-only startup line and VISE 1.2.2's versioned line. It reads the VISE log beside vise_core.dll, counts new title loads since bootstrap and ignores repeated reads of the same load. Keep info logging enabled. The script compares the count with the generation from vise.gameui.save_get. A missing, incomplete or ambiguous result keeps the script waiting. It retries once per second. The plugin has no save writer and does not modify GTA saves. The included build.cmd compiles the combined plugin and runs the offline tests.

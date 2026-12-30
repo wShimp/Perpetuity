@@ -8,8 +8,8 @@ try {
     & .\native\build.cmd
     if ($LASTEXITCODE) { throw 'Native build or tests failed' }
     $out='build\Files\Perpetuity'
-    New-Item -ItemType Directory -Force "$out\plugins","$out\scripts" | Out-Null
-    Copy-Item release\plugins\InPerpetuity.asi "$out\plugins" -Force
+    New-Item -ItemType Directory -Force "$out\scripts" | Out-Null
+    if(Test-Path -LiteralPath "$out\plugins\InPerpetuity.asi"){throw "Stage in a clean folder. An older native companion is still in the build output."}
     Copy-Item source\release\Perpetuity\scripts\* "$out\scripts" -Recurse -Force
     Copy-Item source\art\InPerpetuityFonts "$out\scripts" -Recurse -Force
     # Refresh only our files. The VISE entries stay pinned to official bytes.

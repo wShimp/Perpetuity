@@ -3,7 +3,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     local P={poses={}}
     journal.rivalIds={}
     local memory=Connections(C,S,w,journal.rivalIds)
-    local harden,targetTier=Rivals(call,exists,NPC,rt)
+    local chat=Extended.life.talk(C,S,w,rt,call,exists,dead,pos,norm,memory)
+    local harden,targetTier=Rivals(call,exists,NPC,rt,function() return S.enabled(w,"tough") end)
     S.targetTier=targetTier
     P.memory=memory
     -- Uninjured encounters never evict a saved injury report.
@@ -420,7 +421,12 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if killed==false and a.owner~=C.player then
             local j=w.job
             local target=j and j.active and j.site==i and j.owner==a.owner and j.uid==a.identity.uid
-            if target or a.identity.tier then harden(a,hurt,target and j) end
+            if a.checked~=a.identity.uid then
+                local escort=j and j.active and a.escort==j.uid and j.site==i and j.owner==a.owner
+                local b=w.bases[i]
+                local boss=role=="Boss" and b and b.owner==a.owner and b.head.uid==a.identity.uid
+                if target or escort or boss then harden(a,hurt,target and j,if boss then "Boss" elseif escort then "Bodyguard" else nil) end
+            end
         end
         if killed then pending[a.identity.uid]=nil end
         if not a.lastState and not hurt and not killed then
@@ -450,7 +456,9 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     function P.search(a,killed,damaged,j)
         transient[a.h]=nil
         local hurt=not killed and (damaged or call("PED::IS_PED_INCAPACITATED","h->b",a.h)==true)
-        if a.huntLead and not killed then harden(a,hurt,j) end
+        if killed==false and j==w.job and j.active then
+            harden(a,hurt,j,if a.huntLead==false then "Bodyguard" else nil)
+        end
         if killed or hurt then
             local state=if killed then "Dead" else "Wounded"
             if state~=a.lastState then
@@ -1168,6 +1176,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         end
     end
     function P.validTalk(t)
+        if t.chat then return chat.valid(t) end
         local h=t.h
         if transient[h]==t.actor then t.actor.t=w.t end
         if not exists(h) or dead(h)~=false or t.actor.down or not t.actor.identity or t.actor.identity.uid~=t.uid
@@ -1241,6 +1250,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         t.press=t.actor.pressed==true
     end
     function P.refresh(t)
+        if t.chat then return end
         reactions.poll()
         local rows=if eligible(t) then mercy else questions
         if rows~=t.items then
@@ -1356,9 +1366,9 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     local hintAt,hint=0,false
     function P.hint()
         if w.t>=hintAt then
-            local found=candidate()
+            local found,_,pending=candidate()
             if found then reactions.sample(found.h,found.actor,found.model) end
-            hint=found~=nil
+            hint=if found then "Question" elseif not pending then chat.near() else nil
             hintAt=w.t+.2
         end
         return hint
@@ -1378,6 +1388,13 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     end
     function P.question(retry)
         local found,reason,waiting=candidate(retry)
+        if not found and not retry and not waiting then
+            local t=chat.begin()
+            if t then
+                if not journal.index[t.uid] then record(t.actor.identity,t.owner,t.rank,t.site,"Met") end
+                return t
+            end
+        end
         if not found then return nil,reason or "No downed rival nearby.",waiting end
         local h,model,source=found.h,found.model,found.actor
         if not source then
@@ -1431,6 +1448,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         return t
     end
     function P.reply(t,gamepad)
+        if t.chat then return chat.reply(t) end
         local a=t.actor
         local item=t.items[t.row]
         if item.press then
@@ -1473,6 +1491,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 memory.question(a.identity,t.site)
             end
             local site,body,key=S.question(w,a.identity,a.owner,t.role,item.topic,t.resolve,r)
+            Extended.life.intel(w,a.identity,site,body,key)
             t.prompt=if site or key=="memorial" then body elseif key and key~="noVacancy" and key~="noLead" then reactions.line(key,a.owner) else body
             if key=="memorial" then t.revealed="Funeral marked on map"
             elseif site then

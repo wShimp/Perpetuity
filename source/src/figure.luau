@@ -2110,7 +2110,7 @@ function F.openAngle(record,animal)
     end
     return best
 end
-local function project(model,cx,cy,w,h,yaw,zoom)
+local function project(model,cx,cy,w,h,yaw,zoom,ox,oy,k)
     local c,s=math.cos(yaw),math.sin(yaw)
     local tilt=elevation(model.kind)
     local rise=math.sqrt(1-tilt*tilt)
@@ -2144,6 +2144,7 @@ local function project(model,cx,cy,w,h,yaw,zoom)
     end
     for _,a in ipairs(model.nodes) do
         a.u=cx+(a.u-mx)*scale a.v=cy+(a.v-my)*scale
+        if k then a.px=ox+a.u*k a.py=oy+a.v*k end
     end
     local span=math.max(.001,near-far)
     local bands=model.bands
@@ -2154,18 +2155,28 @@ local function project(model,cx,cy,w,h,yaw,zoom)
     end
     for _,b in ipairs(bands) do table.clear(b) end
     local x,y=cx-w*.5,cy-h*.5
+    -- The fitted projection at normal zoom already leaves a 16px
+    -- margin around every node. Only magnified views need clipping.
+    local fitted=zoom==1 and w>=32 and h>=32
     for _,e in ipairs(model.edges) do
         local a,b=model.nodes[e[1]],model.nodes[e[2]]
         local depth=((a.d+b.d)*.5-far)/span
         local i=math.clamp(math.floor(depth*6)+e[4],1,7)+(if e[3] then 7 else 0)
-        e[5],e[6],e[7],e[8]=clip(a.u,a.v,b.u,b.v,x+6,y+6,x+w-6,y+h-6)
-        if e[5] then table.insert(bands[i],e) end
+        -- With screen coordinates on the vertices no edge copy is needed.
+        if not k and fitted then
+            e[5],e[6],e[7],e[8]=a.u,a.v,b.u,b.v
+        elseif not k then
+            e[5],e[6],e[7],e[8]=clip(a.u,a.v,b.u,b.v,x+6,y+6,x+w-6,y+h-6)
+            if not e[5] then continue end
+        end
+        table.insert(bands[i],e)
     end
     model.du,model.dv,model.projection=du,dv,projection
     model.scale=scale
     model.cx,model.cy,model.w,model.h,model.yaw,model.zoom=cx,cy,w,h,yaw,zoom
+    model.ox,model.oy,model.k=ox,oy,k
 end
-function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom)
+function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom,stroke,ox,oy,k)
     local pose,region,tag=record.pose,record.region,record.bone
     if not cache or pose~=cache.pose or region~=cache.region or tag~=cache.tag or animal~=cache.animal or record.projectile~=cache.projectile then
         cache={pose=pose,region=region,tag=tag,animal=animal,projectile=record.projectile,
@@ -2176,15 +2187,29 @@ function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom)
     local large=w>400
     local cx,cy=x+w*.5,y+h*.5
     -- F3 redraws every frame. Only reproject, sort and clip if the view changed.
-    if model.cx~=cx or model.cy~=cy or model.w~=w or model.h~=h or model.yaw~=yaw or model.zoom~=zoom then
-        project(model,cx,cy,w,h,yaw,zoom)
+    if not stroke or zoom~=1 or w<32 or h<32 then stroke,ox,oy,k=nil,nil,nil,nil end
+    if model.cx~=cx or model.cy~=cy or model.w~=w or model.h~=h or model.yaw~=yaw or model.zoom~=zoom
+        or model.ox~=ox or model.oy~=oy or model.k~=k then
+        project(model,cx,cy,w,h,yaw,zoom,ox,oy,k)
     end
     local src,bands=model.source,model.bands
     local focus=if model.hit then model.nodes[model.hit] else nil
     local du,dv,projection=model.du,model.dv,model.projection
     local color=if dead then hot else warm
+    local nodes=model.nodes
+    local thickness=(k or 1)*(if large then 1.25 else 1)
+    local light,accent,strong=math.max(1,.92*thickness),math.max(1,1.45*thickness),math.max(1,1.85*thickness)
     for i,band in ipairs(bands) do
         local tint=if i>7 then color[i-7] else cool[i]
+        if stroke then
+            local r,g,b=tint[1],tint[2],tint[3]
+            local px=if i>7 then accent else light
+            for _,e in ipairs(band) do
+                local a,c=nodes[e[1]],nodes[e[2]]
+                stroke(a.px,a.py,c.px,c.py,r,g,b,1,if e[4]==2 then strong else px)
+            end
+            continue
+        end
         for _,e in ipairs(band) do
             local weight=(if e[4]==2 then 1.85 elseif e[3] then 1.45 else .92)*(if large then 1.25 else 1)
             line(e[5],e[6],e[7],e[8],tint,weight)

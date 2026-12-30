@@ -27,8 +27,8 @@ local function appearances(j)
     end
     return choices
 end
-return function(C,NPC,rt,call,exists,dead,pos,walkable,log)
-    local H={}
+return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
+    local H={walkable=walkable,npc=NPC}
     local dir=NPC.Director.new({auto_cleanup_on_unload=false})
     local visitor,request
     local out,height,screenX,screenY=buffer.create(16),buffer.create(4),buffer.create(4),buffer.create(4)
@@ -168,10 +168,12 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log)
         local h,p=a.h,a.p
         local preset=NPC.LOADOUTS and NPC.LOADOUTS.POLICE_OFFICER
         if preset and NPC.give_loadout then pcall(NPC.give_loadout,h,preset) end
-        call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
-        local aim=if a.slot==0 then 62 else 54
-        local old=call("PED::GET_PED_ACCURACY","h->i32",h)
-        if type(old)~="number" or old<aim then call("PED::SET_PED_ACCURACY","h,i32->",h,aim) end
+        if not tough or tough() then
+            call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
+            local aim=if a.slot==0 then 62 else 54
+            local old=call("PED::GET_PED_ACCURACY","h->i32",h)
+            if type(old)~="number" or old<aim then call("PED::SET_PED_ACCURACY","h,i32->",h,aim) end
+        end
         for _,k in ipairs({7,8,65}) do call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,k,k==7) end
         call("PED::SET_PED_FLEE_ATTRIBUTES","h,i32,b->",h,0,false)
         NPC.set_ambient_wander(h,{x=p.x,y=p.y,z=p.z,radius=2.2,min_length=1.2,time_between_walks=10})

@@ -83,7 +83,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         api.log(VISE_LOG_ERROR,"Perpetuity: remove the two obsolete helper plugins before loading InPerpetuity.asi.");
         return VISE_ERR_ALREADY_REGISTERED;
     }
-    if (auto rc=vise::fill_info(info,"InPerpetuity","0.6.1","Perpetuity");rc!=VISE_OK) return rc;
+    if (auto rc=vise::fill_info(info,"InPerpetuity","0.6.2","Perpetuity");rc!=VISE_OK) return rc;
     plugin.bank.host=api;
     auto rc=api.subscribe_event(inperpetuity::requestName,onEvent,&plugin,&plugin.requests);
     if (rc==VISE_OK) rc=api.subscribe_event(pingName,onEvent,&plugin,&plugin.ping);

@@ -298,6 +298,7 @@ return function(C,S)
         return say(w,name(p).." joined. $"..signing.." from operation income, then $"..wage.." per cycle.")
     end
     function M.release(w,id)
+        if S.runs and S.runs.busy(w,id) then return false,"On a delivery. Wait for the courier to return." end
         local p,_,n=M.find(w,id)
         if not p then return false,"Select a recruit." end
         if not n then return false,"Recall this manager first." end
@@ -358,6 +359,7 @@ return function(C,S)
     -- from a post so a full family cannot evict a veteran or lose the mover.
     function M.defect(w,r)
         local id=r.uid
+        if S.runs and S.runs.busy(w,id) then return nil end
         if r.dead then return false end
         if present(id) then return nil end
         local p,from,n=M.find(w,id)
@@ -399,6 +401,7 @@ return function(C,S)
     end
     -- Check the same live constraints before signing a new recruit for a post.
     function M.postBlock(w,id,from,i)
+        if S.runs and S.runs.busy(w,id) then return "On a delivery. Wait for the courier to return." end
         if from==i then return "Already managing this site." end
         if S.guard and S.guard.active()==id then return "Dismiss this bodyguard first." end
         return locked(w,i) or (from>0 and locked(w,from))

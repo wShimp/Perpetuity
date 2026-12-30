@@ -1,4 +1,4 @@
-# Building Perpetuity 0.6.1 Experimental
+# Building Perpetuity 0.6.2 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -14,7 +14,7 @@ The build packages the Luau modules, compiles the native plugin, runs its bank, 
 
 ## Try a local build
 
-Use the matching 0.6 installer. Package all ten Perpetuity scripts together. The entry point is `scripts/InPerpetuity.luau`. The nine libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting` and `gameplay`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
+Use the matching 0.6.2 installer. Package all eleven Perpetuity scripts together. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
@@ -22,7 +22,7 @@ Run `luau source/tests/interfacemode60.luau` and `luau source/tests/hunt5-mock.l
 
 Use a fresh staging folder. The optional `-ViseZip` step verifies the complete upstream archive and copies the 12 pinned components to `build/Files/VISE`. Include that folder, the license notices, current guide and INSTALL.txt with the following files.
 
-- `Files/Perpetuity` contains 54 files. Include all 26 PNGs from [source/art/InPerpetuityWalls](source/art/InPerpetuityWalls) under `scripts/InPerpetuityWalls` alongside the ten scripts, plugin, six fonts, four font licenses and seven sound cues. The 12 VISE files bring the installer manifest to 66 files.
+- `Files/Perpetuity` contains 54 files. Include all 26 PNGs from [source/art/InPerpetuityWalls](source/art/InPerpetuityWalls) under `scripts/InPerpetuityWalls` alongside the eleven scripts, six fonts, four font licenses and seven sound cues. The legacy companion is compiled for tests only. The 12 VISE files bring the installer manifest to 66 files.
 - `Install Perpetuity.exe` checks your rebuilt files and the pinned VISE 1.2.2 runtime against the embedded manifest.
 - Include `VISE-compatible.txt` at the ZIP root. Each row gives the version and lowercase SHA-256 hashes of xinput1_4.dll, vise_core.dll and plugins/vise-luau.asi, separated by spaces. List only sets whose remaining files match the baseline. The online updater reads this list from the verified Perpetuity package.
 
@@ -30,7 +30,7 @@ Follow [the installation guide](INSTALL.txt). Back up saves and campaign data be
 
 ## GitHub updates
 
-The player-facing label is **0.6.1 Experimental**. Existing installers recognize the tag `v0.6.1-alpha` and archive `Perpetuity-0.6.1-Alpha-Windows.zip`. Keep those names for compatibility.
+The player-facing label is **0.6.2 Experimental**. Existing installers recognize the tag `v0.6.2-alpha` and archive `Perpetuity-0.6.2-Alpha-Windows.zip`. Keep those names for compatibility.
 
 The build runs the offline installer tests in `installer/UpdateTests.cs`. Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
 

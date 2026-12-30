@@ -1,5 +1,5 @@
 -- Contacts and their history share the same selection, including when filtering.
-return function(v,image,dot,line,label,face,width,control,colors,acid,white,muted,rect,paragraph,angle,portrait,questioning)
+return function(v,image,dot,line,label,face,width,control,colors,acid,white,muted,rect,paragraph,angle,portrait,questioning,stroke,ox,oy,k)
     local p=v.people[v.selected]
     local q=v.find
     local col=q and q.col
@@ -88,7 +88,7 @@ return function(v,image,dot,line,label,face,width,control,colors,acid,white,mute
         head(p.name,478,32,536,family(p.owner),43)
         local role=p.role and p.role~="" and p.role~=p.group
         label(if role then p.group.."   /   "..p.role else p.group,1025,50,392,family(p.owner),face(26,2),1)
-        local _,bearing,located,estimated,segment=Figure.draw(line,dot,rect,467,143,427,586,r,Figure.subject(p),state=="Dead",angle or .38,1)
+        local _,bearing,located,estimated,segment=Figure.draw(line,dot,rect,467,143,427,586,r,Figure.subject(p),state=="Dead",angle or .38,1,stroke,ox,oy,k)
         local caption=if bearing then (if estimated then "Estimated point and direction" elseif segment and not r.path then "Simulated path" else "Estimated direction")
             elseif r.region then (if located then "Direction unavailable" else "Region only   /   No exact impact point") else nil
         label(state,487,if caption then 732 else 749,387,if state=="Dead" then {1,.35,.27} elseif state=="Wounded" then {1,.84,.28} else acid,face(27,3),.5)
@@ -114,6 +114,7 @@ return function(v,image,dot,line,label,face,width,control,colors,acid,white,mute
             y=paragraph(s,938+gutter,first,span-gutter,white,body,23,rows)+9
         end
         note("Last seen",p.where.."   /   "..p.age)
+        note("Lead",m.lead,true)
         local bond=m.detail or m.bond
         local cue=state~="Dead" and m.read
         if cue and bond and bond:sub(1,#cue.tag+7)==cue.tag.."   /   " then

@@ -39,7 +39,7 @@ function M.view(v,q,w,S,C,rt,dist)
     local b=blocked(q,w,S,C,rt)
     local funds=w.families[C.player].funds
     v.order={site=C.sites[q.i],distance=dist(q.i),owner=q.owner,label=C.groups[q.owner].label,
-        funds=funds,price=q.price,message=b or q.error}
+        funds=funds,price=q.price,message=b or q.error,extra=S.tactics.alert(w,q.owner)}
     v.back="Cancel"
     if not b then v.primary="Send raid" end
 end
@@ -49,6 +49,7 @@ function M.commit(ui,w,S,C,rt,save)
     local f=w.families[C.player]
     local funds,change,reason=f.funds,f.change,f.reason
     w.war={site=q.i,uid=q.uid,attacker=C.player,ends=w.t+window,defeated=0,lost=0}
+    S.tactics.fortify(w,w.war)
     S.bank.launch(w)
     -- Persist the launch and charge together before the next world tick.
     if funds-f.funds~=q.price or not save() then
@@ -59,6 +60,9 @@ function M.commit(ui,w,S,C,rt,save)
     end
     ui.raidOrder=nil ui.siteAction=nil ui.routeWarning=nil
     S.say(w,"Raid underway",C.groups[C.player].label.." moving on "..C.sites[q.i].label..".",q.i,nil,"War")
+    if w.war.extra then
+        S.say(w,"Reinforced",C.groups[q.owner].label.." called in reinforcements after losing ground.",q.i)
+    end
     return true
 end
 function M.draw(q,rect,line,dot,label,paragraph,face,fit,colors,locator,ink,white,muted,body,rule,mint,gold,red)
@@ -78,6 +82,7 @@ function M.draw(q,rect,line,dot,label,paragraph,face,fit,colors,locator,ink,whit
     row(353,"Crew reserves",dollars(q.funds),white)
     row(412,"Deployment",dollars(-q.price),gold)
     row(505,"After deployment",dollars(q.funds-q.price),if q.funds<q.price then red else mint)
+    if q.extra and q.extra>0 then row(547,"Extra guard posts","+"..q.extra,gold) end
     if q.message then
         paragraph(q.message,731,597,651,gold,face(24),32,4)
     else

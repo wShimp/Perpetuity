@@ -101,19 +101,33 @@ local function crewInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,save,crewLabel
         components.funds.input(t,w,S,C,rt,dy,enter,save)
     elseif dx~=0 and not t.posting and not t.manage and (t.cursor or t.tab~=6) then
         t.upgradeConfirm=nil t.confirm=nil t.msg=nil t.payoutReview=nil t.pick=nil
-        t.cursor=((t.cursor or t.tab)-1+dx)%7+1
+        t.cursor=((t.cursor or t.tab)-1+dx)%8+1
+        if t.runs then t.runs.dump=nil end
         t.preview=nil
         if t.cursor~=t.tab then
-            t.preview=if t.cursor==7 then {tab=7} else Team.open(w,S,C,journal,t.cursor)
+            t.preview=if t.cursor>=7 then {tab=t.cursor} else Team.open(w,S,C,journal,t.cursor)
         end
     elseif opening and t.cursor==Team.naming then
         ui.naming=personnel.crewName.open(C.groups[C.player].label)
     elseif opening and t.cursor==7 then
         ui.team={tab=7,upgradeAt=t.upgradeAt or 1}
+    elseif opening and t.cursor==8 then
+        ui.team={tab=8,runs=t.runs or {},at=1}
+    elseif t.tab==8 then
+        if opening then ui.team=t.preview
+        elseif not t.cursor and dy~=0 then
+            t.msg=nil t.runs.dump=nil
+            if t.at==1 and dy<0 then t.cursor=8
+            else t.at=math.clamp(t.at+dy,1,#S.runs.panel(w,t.runs,rt).rows) end
+        elseif not t.cursor and enter then
+            local a=w.runs and w.runs.active
+            t.good,t.msg=S.runs.choose(w,t.runs,rt,t.at,save)
+            if t.good and a~=w.runs.active then t.at=1 end
+        end
     elseif t.tab==7 then
         if opening then ui.team=t.preview
         elseif not t.cursor then upgradeInput(t,w,S,C,rt,dy,enter,save) end
-    elseif t.cursor~=7 then
+    elseif t.cursor~=7 and t.cursor~=8 then
         local tab=t.tab
         if enter and t.posting then
             local row=t.rows[t.at]
@@ -147,7 +161,10 @@ end
 local function crewBack(ui)
     local t=ui.team
     ui.routeWarning=nil
-    if t.upgradeConfirm then t.upgradeConfirm=nil t.msg=nil
+    if t.runs and t.runs.dump then t.runs.dump=nil t.msg=nil
+    elseif t.tab==8 and not t.cursor then t.cursor=8 t.msg=nil
+    elseif t.tab==8 and t.cursor==8 then t.cursor=nil ui.tabs=true
+    elseif t.upgradeConfirm then t.upgradeConfirm=nil t.msg=nil
     elseif t.pick and not (t.posting or t.cursor or t.confirm) then t.pick=nil
     elseif t.tab==7 and not t.cursor then t.cursor=7 t.msg=nil
     elseif t.tab==7 and t.cursor==7 then t.cursor=nil ui.tabs=true

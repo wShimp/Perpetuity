@@ -17,6 +17,7 @@ local personLabel=allowance(68)
 local guardLabel=allowance(12)
 local intelLabel=allowance(48)
 local searchLabel=allowance(48)
+local loadLabel=allowance(20)
 local function mapMarkers(vise,Nav,C,log,S,cfg)
     local m={}
     local known=S and (S.mapKnown or S.discovered)
@@ -34,8 +35,10 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     -- Stock symbols and plates. Keep the red reticle exclusive to a live contract.
     local hideout,unknown=0x944E8C34,0x84BA40CC
     local looks={
+        Delivery={warehouse,0x15242E,colors.Crew,1.13},
         Contract={warehouse,0x15242E,0xFFC94A,1.18},
         Search={unknown,0x15242E,0xFFC94A,1.18},
+        Offer={unknown,0x15242E,0xFFFFFF,1.18},
         Target={npcTarget,0xFFFFFF,0xD3303E,1.32},
         War={unknown,0xFFFFFF,scarlet,1.25},
         Planned={unknown,0xFFFFFF,scarlet,1.18},
@@ -57,8 +60,8 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     end
     local api=bridge.map or {}
     local rows,sprites={},{}
-    local groups={Contract="Contracts",Search="Contracts",Target="Contracts",Objectives="Contracts",Encounter="People",
-        Bodyguard="People",Aid="People",
+    local groups={Contract="Contracts",Search="Contracts",Offer="Contracts",Target="Contracts",Objectives="Contracts",Encounter="People",
+        Bodyguard="People",Aid="People",Delivery="Crew",
         Takeover="Crew",Crew="Crew",Home="Crew",War="Disputes",Planned="Disputes",Pinned="Tracked"}
     local function acquire(f,name,opts)
         local ok,id=pcall(f,name,opts)
@@ -106,6 +109,18 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         return if crests[id] and id~="Planned" and id~="War" then property else objective
     end
     local function artwork(id)
+        -- Reuse the existing 80px contact portrait verbatim. Bessv2 RC20
+        -- distinguishes offers from accepted searches by their rim.
+        if (id=="Offer" or id=="Search") and m.portrait and api.sprite_add and api.sprite_remove and api.style_remove then
+            if sprites[id]~=nil then return sprites[id] or nil end
+            local rows={}
+            for i,s in ipairs(m.portrait) do
+                rows[i]=string.rep(string.char(math.round(s[4]*255),math.round(s[5]*255),math.round(s[6]*255),255),s[3]-s[1])
+            end
+            sprites[id]=acquire(api.sprite_add,"operation_"..id,{shape="circle",fit="cover",width=80,height=80,
+                rgba=table.concat(rows),rim=9,rim_color=looks[id][3],ground=0x15242E})
+            return sprites[id] or nil
+        end
         local art=crests[id]
         if not art or not api.style_remove or not api.sprite_add or not api.sprite_remove then return nil end
         if sprites[id]~=nil then return sprites[id] or nil end
@@ -754,6 +769,34 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             end
         end
     end
+    -- A waiting letter has a single district pin. It never creates a party,
+    -- confirms the target, exposes a hidden operation or accepts the job.
+    local waiting,offerAt
+    function m.offer(w,enabled,x,y,quiet)
+        local j=w.job
+        local h=enabled and j and not j.active and j.hunt
+        if waiting and (not h or waiting.job~=j or (w.t>=waiting.verify and not present(waiting))) then
+            remove(waiting) waiting=nil offerAt=nil
+        end
+        if not h or not coords(h.x,h.y,h.z) or (offerAt and w.t<offerAt) then return end
+        if not waiting then
+            local detail="Job offer - "..j.name.." / $"..j.fee
+            waiting=create(h.x,h.y,h.z,searchLabel(detail,"Job offer"),badge("Offer"),"Job offer",#C.sites+41,detail)
+            if not waiting then offerAt=w.t+2 return end
+            waiting.job,waiting.verify,waiting.look=j,w.t+2,0
+        end
+        if w.t>=waiting.verify then waiting.verify=w.t+2 end
+        if w.t<waiting.look then return end
+        waiting.look=w.t+.25
+        if not selected(waiting) then waiting.pickX=nil waiting.opened=nil return end
+        if quiet then waiting.opened=true return end
+        if waiting.opened or not x or not y then return end
+        if not waiting.pickX then waiting.pickX,waiting.pickY=x,y return end
+        if (x-waiting.pickX)^2+(y-waiting.pickY)^2>=36 then
+            waiting.opened=true
+            return true
+        end
+    end
     function m.update(w,pin,x,y,actor,tx,ty,tz,focus)
         if focus and x and y then
             local started=not focusX
@@ -910,12 +953,44 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         log("GPS requested for player "..id.." / "..kind.." icon "..row.id.." / "..row.title.." ("..row.x..", "..row.y..")")
         return true
     end
+    -- A load has a dedicated marker, even when the same operation already
+    -- has a crest. An offered shipment never grabs the player's GPS.
+    local delivery,retryLoad
+    function m.shipment(w,requested,rt)
+        local p,stage
+        if S and S.runs then p,stage=S.runs.destination(w,rt) end
+        if delivery and (delivery.place~=p or delivery.stage~=stage or
+            w.t>=delivery.check and not present(delivery)) then
+            remove(delivery) delivery=nil retryLoad=nil
+        end
+        if not p then retryLoad=nil return end
+        if not delivery and (not retryLoad or w.t>=retryLoad or requested) then
+            local label=stage.." / "..p.label
+            delivery=create(p.x,p.y,p.z,loadLabel(label,"Drug run"),badge("Delivery"),"Drug run",#C.sites+40,label)
+            retryLoad=w.t+3
+            if delivery then delivery.place,delivery.stage=p,stage end
+        end
+        if delivery and (not delivery.check or w.t>=delivery.check) then delivery.check=w.t+2 end
+        if requested and delivery and not following and not (watch and watch.row~=delivery)
+            and (query("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")==false or selected(delivery)) then
+            route(delivery,"Drug run",false,w.t)
+        end
+    end
     function m.siteGPS(w,i)
         if not C.sites[i] or C.sites[i].retired then return false,"Operation unavailable." end
         site(w,i,not w.options.sites or tracked==i,nil,true)
         local ok,why=route(sites[i],"Operation",true,w.t)
         if ok then following=nil end
         return ok,why
+    end
+    function m.automatic(w,job)
+        if not job or w.job~=job or not job.active or watch or following then return false end
+        local row,kind=m.destination(w)
+        if not row or not present(row) then return nil end
+        if query("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")~=false then return false end
+        if not route(row,kind,false,w.t) then return false end
+        following={job=job,row=row}
+        return true
     end
     function m.navigate(w,request)
         if not request and not following then return end
@@ -975,8 +1050,11 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         for _,row in pairs(sites) do update(row) end
         for _,row in pairs(funerals) do update(row) end
         update(escort) update(contract) update(mystery) update(advance) update(live)
+        update(waiting) update(delivery)
     end
     function m.stop()
+        remove(waiting) waiting=nil offerAt=nil
+        remove(delivery) delivery=nil retryLoad=nil
         m.approach()
         m.encounter(nil,nil)
         for _,row in pairs(funerals) do remove(row) end

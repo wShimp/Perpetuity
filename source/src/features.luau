@@ -17,6 +17,9 @@ local rows={
     {"questions","Questioning","Show the prompt and allow questioning with U or L2 / LT + D-pad Right. Other interactions still work."},
     {"ambient","Bystander records","Record people and wildlife you meet in free roam. Off skips new bystanders and hides their labels. Your crew, contracts and encounters still keep their records."},
     {"news","News feed","Collect new stories about gang activity and events in Leonida. Your archive and personal history stay saved."},
+    {"runs","Drug runs","Move cargo from owned operations to buyers, dispatch a courier or intercept a rival shipment.","income"},
+    {"tough","Tougher targets","Extra protection for contract targets, their guards and gang bosses. Takes effect on the next spawn."},
+    {"routines","Target routines","Observe a target's stops and learn when to approach them."},
 }
 local index={}
 for _,r in ipairs(rows) do index[r[1]]=r end
@@ -24,12 +27,12 @@ function F.on(w,key)
     local f=w.features
     if key=="only" then return f~=nil and f.only==true end
     if not f then return true end
-    if f.only==true then return key=="contracts" end
+    if f.only==true and key~="tough" and key~="routines" then return key=="contracts" end
     local parent=index[key][4]
     return f[key]~=false and (not parent or F.on(w,parent))
 end
 local function locked(w,row)
-    if row[1]~="only" and F.on(w,"only") then return "Turn off Contracts only to edit individual settings." end
+    if row[1]~="only" and row[1]~="tough" and row[1]~="routines" and F.on(w,"only") then return "Turn off Contracts only to edit individual settings." end
     if row[4] and not F.on(w,row[4]) then return "Turn on "..index[row[4]][2].." first." end
 end
 local function busy(w,key)

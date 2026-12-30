@@ -149,7 +149,10 @@ local function visit(i,residents,crew,saved,now,attacker,posts,independent)
         end
         for _,p in ipairs(rt.actors) do
             if p.resident then assert(not equipped[p.h] and not ready[p.h],"modified a real resident")
-            else assert(equipped[p.h]==true and ready[p.h],"new fighter missing equipment or prepared twice") end
+            else
+                assert(equipped[p.h]==true,"new fighter missing equipment or prepared twice")
+                assert((ready[p.h]==true)==(p.owner==C.player),"Only player crew receive training on wave arrival")
+            end
             if p.role=="raider" and p.owner==C.player then
                 assert(positions[p.h].protected and not p.station and not p.homePost)
             end
@@ -233,6 +236,18 @@ for i,site in ipairs(C.sites) do
     tested+=1
 end
 assert(tested==C.siteCount)
+-- Three losses add three ordinary guards to the player's ordered raid.
+-- Stream out after one confirmed loss. The return restores only survivors.
+do
+    local war={site=18,uid=S.new(164).bases[18].head.uid,attacker=C.player,lost=0,defeated=0,ends=360,extra=3}
+    local w,s,rt,advance=visit(18,0,false,war)
+    advance(480)
+    assert(w.war.posts==9 and s.raiders==12 and #rt.actors==21 and S.valid(w))
+    war.lost=1
+    local _,again,live,resume=visit(18,0,false,table.clone(war),w.t)
+    resume(480)
+    assert(again.raiders==12 and #live.actors==20)
+end
 -- Vary the actual faction models and the defending side.
 local teams=table.clone(C.rivals)
 table.insert(teams,C.player)

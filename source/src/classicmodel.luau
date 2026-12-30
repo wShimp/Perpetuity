@@ -50,6 +50,13 @@ end
 
 local function team(v,t,w,S,C,rt,journal)
     local pick=t.preview or t
+    if t.cursor==8 or pick.tab==8 then
+        local runs=S.runs.panel(w,pick.runs or {},rt)
+        v.team={tab=8,cursor=t.cursor,runs=runs,at=math.clamp(pick.at or 1,1,#runs.rows),
+            msg=t.msg,good=t.good,rows={},n=#runs.rows}
+        v.nav="Run" v.primary="Select" v.back="Crew"
+        return
+    end
     if t.cursor==7 or pick.tab==7 then
         upgrades(v,t,w,S,C)
         return

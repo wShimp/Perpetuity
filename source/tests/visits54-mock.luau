@@ -2999,6 +2999,40 @@ end
 w.job=nil w.offerAt=w.t+700
 local original=S.event
 local kind,cast,localOwner
+if (...)=="scouts" then
+    -- Exercise the actual visit director without forcing its encounter kind.
+    local attack="S4S"
+    assert(S.change(w,3,World.player,w.bases[3].head.uid,"Dispute"))
+    local at=(w.lastCalendar or w.world)+7200
+    w.plan={site=3,uid=w.bases[3].head.uid,attacker=attack,at=at}
+    S.event=function(...)
+        local send=original(...)
+        if send then return function(actors) cast=actors send(actors) end end
+    end
+    cfg.encounters=true cfg.wars=true w.tension=100 w.encounterAt=0
+    for i=1,130 do
+        advance(1)
+        if findMarker("Nearby encounter") then break end
+    end
+    local e=assert(w.event,"Missing scouts "..tostring(logs))
+    assert(e.kind=="Scouts" and cast and e.member and e.owner==attack and not w.plan.scouted)
+    player.x,player.y=e.x+7,e.y
+    advance(3)
+    assert(w.plan.scouted and e.approached and w.plan.at==at)
+    if cast[2] then
+        entities[cast[2].h].dead=true
+        advance(3)
+        assert(w.plan.at==at and w.event==e)
+    end
+    assert(cast[1].identity.uid==e.person)
+    entities[cast[1].h].dead=true
+    advance(3)
+    assert(w.plan.at==at+21600 and e.stopped and w.event==nil)
+    advance(5)
+    assert(w.plan.at==at+21600 and S.valid(w))
+    print("PASS real visitor director, scout disclosure, lead-only delay and cleanup")
+    return
+end
 S.event=function(...)
     localOwner=select(5,...)
     local commit=original(...)

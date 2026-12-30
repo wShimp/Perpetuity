@@ -379,18 +379,18 @@ local function drawing(v,rect,dot,line,label,face,paragraph,width,image,translat
         local by=727+dy
         for i,key in ipairs({"Accept","Decline","Complete"}) do
             local title=translate(key)
-            local left=402+dx+(i-1)*313
-            local right=left+286
-            local colon=left+width(title,f,true)+6
-            if left<0 then continue end
+            local start=402+dx+(i-1)*313
+            local right=start+286
+            local colon=start+width(title,f,true)+6
+            if start<0 then continue end
             local id="paper:action"..(i-1)
             local offer=interactive and not page.live and page.answers[i]==key
             local chosen=offer and (if v.pointer and v.pointer.free then hover==id else page.selected==i)
-            if offer and v.hit then v.hit(id,left-5,by-43,300,65) end
+            if offer and v.hit then v.hit(id,start-5,by-43,300,65) end
             -- The dog stamps the last line. Keep its preprinted ink lighter
             -- than the two reply fields, even before the job has been taken.
             local field=if i==3 and paper then graphite else pen
-            label(title,left,by-25,206,if i==3 and paper then preprint else pen,f,0,true)
+            label(title,start,by-25,206,if i==3 and paper then preprint else pen,f,0,true)
             dot(colon,by-13,1.7,field) dot(colon,by-4,1.7,field)
             line(colon+11,by,right,by-1,if chosen then scarlet else field,if chosen then 4.5 else 1.65)
             local x=(colon+11+right)*.5
@@ -402,12 +402,14 @@ local function drawing(v,rect,dot,line,label,face,paragraph,width,image,translat
                 line(x-13,y+14,x-17,y+17,scarlet,2)
             elseif i==3 and page.closed and not page.pendingInk and (not page.stamp or page.stamp.impact) then
                 -- Only the ink phase touches the completion line. No action or credit lives here.
-                for _,r in ipairs({22,27}) do
-                    for j=1,36 do
-                        if j==9 or (j==23 and r==27) then continue end
-                        local a,b=(j-1)*math.pi/18,j*math.pi/18
-                        line(x+r*math.cos(a),y+r*math.sin(a),x+r*math.cos(b),y+r*math.sin(b),
-                            scarlet,if r==27 then 3 else 1.5,.65+.09*(j%4))
+                if not (ink and ink.seal and ink.seal(left+x*zoom,top+y*zoom,zoom)) then
+                    for _,r in ipairs({22,27}) do
+                        for j=1,36 do
+                            if j==9 or (j==23 and r==27) then continue end
+                            local a,b=(j-1)*math.pi/18,j*math.pi/18
+                            line(x+r*math.cos(a),y+r*math.sin(a),x+r*math.cos(b),y+r*math.sin(b),
+                                scarlet,if r==27 then 3 else 1.5,.65+.09*(j%4))
+                        end
                     end
                 end
                 line(x-12,y-1,x-3,y+9,scarlet,5)
@@ -424,8 +426,17 @@ local function drawing(v,rect,dot,line,label,face,paragraph,width,image,translat
             end
         end
     end
-    image("paper",294,27,1124,791,.88,{.52,.46,.37})
-    image("paper",320,6,1112,803,.98,{.75,.68,.57})
+    -- Two fixed sheets sit behind the full back page even during a
+    -- shuffle. Draw their exposed edges only, retaining a generous bleed
+    -- for the torn paper. Hosts without clips use the original layers.
+    local bottomTint,topTint={.52,.46,.37},{.75,.68,.57}
+    if image("paper",294,27,1124,791,.88,bottomTint,294,27,332,771) then
+        image("paper",294,27,1124,791,.88,bottomTint,294,771,1418,818)
+    else image("paper",294,27,1124,791,.88,bottomTint) end
+    if image("paper",320,6,1112,803,.98,topTint,320,6,1432,51) then
+        image("paper",320,6,1112,803,.98,topTint,1386,51,1432,779)
+        image("paper",320,6,1112,803,.98,topTint,320,779,1432,809)
+    else image("paper",320,6,1112,803,.98,topTint) end
     image("paper",298,16,1122,793,1,{.88,.83,.74})
     if stack.previous and stack.flip and time-stack.flip<duration then
         local down=stack.direction>0

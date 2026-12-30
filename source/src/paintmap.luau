@@ -4,8 +4,8 @@ local M={}
 -- North-up 76 x 95 lattice. Query the base map's reveal state, never reveal it.
 -- Tables live only for the current runner load. No campaign data is written.
 local cols,rows=76,95
-function M.survey(f,call,geo,player,open)
-    f=f or {cells={},at=0,dirty=true}
+function M.survey(f,call,geo,player,open,adaptive)
+    f=f or {cells={},at=0,dirty=true,lines={},changes={}}
     local cells=f.cells
     local x,y=geo.project(player)
     local cx,cy=math.floor(x/4),math.floor(y/4)
@@ -19,41 +19,80 @@ function M.survey(f,call,geo,player,open)
             if type(visible)~="boolean" then f.unsupported=true end
         end
         if f.unsupported then visible=cells[k] or ((i-cx)^2+(j-cy)^2<=2) end
-        if (cells[k]==true)~=visible then cells[k]=visible f.dirty=true end
+        if (cells[k]==true)~=visible then
+            cells[k]=visible f.dirty=true
+            if f.lines then f.changes[j]=true end
+            f.active=30
+        end
     end
     if f.cx~=cx or f.cy~=cy then
-        f.cx,f.cy=cx,cy
+        f.cx,f.cy,f.active=cx,cy,30
         for i=cx-1,cx+1 do for j=cy-1,cy+1 do sample(i,j) end end
     end
     if not f.unsupported then
-        for _=1,if open then 36 else 5 do
+        -- Keep full speed through the first pass and during exploration.
+        -- An idle Experimental menu only needs a background sweep plus a
+        -- rotating local probe. A new reveal wakes the fast sweep immediately.
+        local idle=adaptive and open and f.scanned and f.active==0
+        if idle then
+            local n=f.near or 0
+            sample(cx+n%3-1,cy+math.floor(n/3)-1)
+            f.near=(n+1)%9
+        end
+        if (f.active or 0)>0 then f.active-=1 end
+        for _=1,if open and not idle then 36 else 5 do
             local k=f.at
             sample(k%cols,math.floor(k/cols))
             f.at=(k+1)%(cols*rows)
+            if f.at==0 then f.scanned=true end
         end
     end
     return f
 end
--- Merge identical adjacent runs so fully revealed terrain takes one draw.
+-- A survey usually touches just one or two of the 95 rows. Re-encode
+-- only changed rows, then join equal spans vertically for one terrain
+-- draw per rectangle. Each row stores [start, end) in one numeric key.
 function M.runs(f)
     if not f.dirty then return f.runs end
-    local runs,prior={},{}
-    for j=0,rows-1 do
-        local nextRow={}
+    local lines=f.lines
+    if not lines then lines={} f.lines=lines f.changes={} end
+    local changes=f.changes
+    if not next(changes) then
+        -- Also support callers supplying a complete cell array.
+        if not f.runs and not next(f.cells) then
+            f.runs={} f.dirty=false return f.runs
+        end
+        for j=0,rows-1 do changes[j]=true end
+    end
+    local cells=f.cells
+    for j in pairs(changes) do
+        local line=lines[j] or {}
+        table.clear(line)
+        local offset=j*cols
         local i=0
         while i<cols do
-            if not f.cells[j*cols+i] then i+=1 continue end
+            if not cells[offset+i] then i+=1 continue end
             local start=i
-            repeat i+=1 until i>=cols or not f.cells[j*cols+i]
-            local key=start*128+i
-            local r=prior[key]
-            if r then r[4]+=4 else
-                r={start*4,j*4,(i-start)*4,4}
-                table.insert(runs,r)
-            end
-            nextRow[key]=r
+            repeat i+=1 until i>=cols or not cells[offset+i]
+            table.insert(line,start*128+i)
         end
-        prior=nextRow
+        lines[j]=line
+    end
+    table.clear(changes)
+    local runs,prior={},{}
+    for j=0,rows-1 do
+        local line=lines[j]
+        if not line then continue end
+        local y=j*4
+        for _,key in ipairs(line) do
+            local r=prior[key]
+            if r and r[2]+r[4]==y then r[4]+=4 else
+                local start=math.floor(key/128)
+                r={start*4,y,(key%128-start)*4,4}
+                table.insert(runs,r)
+                prior[key]=r
+            end
+        end
     end
     f.runs=runs f.dirty=false
     return runs
@@ -80,13 +119,13 @@ local white={1,1,1}
 function M.player(x,y,t,line,dot,compact)
     local r=if compact then 10 else 13
     local reach=r+(if compact then 3 else 5)+1.5*math.sin((t or 0)*3.7)
-    for _,s in ipairs({-1,1}) do
-        for _,d in ipairs({-1,1}) do
+    for s=-1,1,2 do
+        for d=-1,1,2 do
             line(x+s*r,y,x,y+d*r,ink,6)
         end
     end
-    for _,s in ipairs({-1,1}) do
-        for _,d in ipairs({-1,1}) do
+    for s=-1,1,2 do
+        for d=-1,1,2 do
             line(x+s*r,y,x,y+d*r,white,2.7)
         end
         line(x+reach*s,y,x+(reach+3)*s,y,ice,3)
@@ -283,6 +322,12 @@ end
 -- terrain layer is clipped. Everything else is painted onto the same wall.
 local base=2
 local left,top,right,bottom=452,61,1060,821
+local edge=28
+function M.settled(cam,p,t)
+    if t-(cam.start or 0)<=.25 then return false end
+    if cam.z==1 or p.x<left or p.x>right or p.y<top or p.y>bottom then return true end
+    return p.x>=left+edge and p.x<=right-edge and p.y>=top+edge and p.y<=bottom-edge
+end
 local familyX,familyY,spacing=138,196,41
 local function snapshot(cam,t)
     local p=math.clamp((t-cam.start)/.17,0,1)
@@ -308,8 +353,11 @@ function M.navigate(cam,dx,dy,step,t)
     cam.left=math.clamp(math.clamp(u,left+32,right-32)-cam.x*base*z,right-304*base*z,left)
     cam.top=math.clamp(math.clamp(v,top+32,bottom-32)-cam.y*base*z,bottom-380*base*z,top)
 end
+local function pickRadiusSquared(z)
+    return (22/(z*base))^2
+end
 local function nearest(x,y,z,geo,sites,known)
-    local best,dist=nil,(22/(z*base))^2
+    local best,dist=nil,pickRadiusSquared(z)
     for i,s in ipairs(sites) do
         if s.retired or (known and not known[i]) then continue end
         local u,v=geo.project(s)
@@ -481,7 +529,7 @@ function M.move(cam,p,dx,dy,step,t,dt,geo,sites,known,owners,families)
             if z==cam.z and z>1 and step==0 then
                 local speed=math.min(dt,.05)*14
                 local function pan(at,lo,hi)
-                    return (math.max(0,lo+28-at)-math.max(0,at-hi+28))*speed
+                    return (math.max(0,lo+edge-at)-math.max(0,at-hi+edge))*speed
                 end
                 cam.left=math.clamp(l+pan(x,left,right),right-304*base*z,left)
                 cam.top=math.clamp(b+pan(y,top,bottom),bottom-380*base*z,top)
@@ -570,9 +618,10 @@ local function say(v,label,face,width,paragraph,colors,dot,line)
         field("Crew reserves","$"..q.funds,344)
         field("Deployment","-$"..q.price,389)
         field("After deployment","$"..(q.funds-q.price),434)
-        if q.message then body(q.message,494,rose,6)
+        if q.extra and q.extra>0 then field("Extra guard posts","+"..q.extra,470) end
+        if q.message then body(q.message,507,rose,6)
         else
-            body("Your crew attacks immediately. Join them within six minutes or let them fight on their own.",494,white,5)
+            body("Your crew attacks immediately. Join them within six minutes or let them fight on their own.",507,white,5)
             link("raid:send","Send raid",669,true)
         end
         link("raid:cancel","Cancel",720,false)
@@ -637,18 +686,24 @@ function M.explore(v,rect,line,dot,image,label,face,geo,colors,_,_,_,_,control,w
             end
         end
     end
-    local function within(s)
-        local x,y=geo.project(s)
-        x=l+x*z y=b+y*z
-        if x>=left and x<=right and y>=top and y<=bottom then return x,y end
-    end
-    local focus=if v.mapSite then v.mapSite.id else M.target(cam,geo,v.sites,v.known)
+    -- Reuse the pin projection for nearest-site highlighting. Keep the
+    -- same strict radius and catalogue tie order as M.target, including
+    -- during animated zoom, while avoiding a second pass over all sites.
+    local focus=v.mapSite and v.mapSite.id
+    local dist=not focus and not cam.family and not cam.away and pickRadiusSquared(cam.z)
+    local fx,fy
+    local r=math.min(11,3+z*.69)
     for i,s in ipairs(v.sites) do
         if s.retired or (v.known and not v.known[i]) then continue end
-        local x,y=within(s)
-        if not x then continue end
+        local u,d=geo.project(s)
+        if dist then
+            local gap=(cam.x-u)^2+(cam.y-d)^2
+            if gap<dist then focus,dist=i,gap end
+        end
+        local x,y=l+u*z,b+d*z
+        if focus==i then fx,fy=x,y end
+        if x<left or x>right or y<top or y>bottom then continue end
         local owner=v.atlas.owners[i]
-        local r=math.min(11,3+z*.69)
         if v.atlas.moves[i]>0 then dot(x,y,r+3,white) end
         dot(x,y,r+1.9,ink) dot(x,y,r,colors[owner] or cream)
         if cam.family==owner then line(x-6,y-r-6,x+6,y-r-6,cream,3) end
@@ -660,17 +715,15 @@ function M.explore(v,rect,line,dot,image,label,face,geo,colors,_,_,_,_,control,w
         end
     end
     if v.mapPlayer then
-        local x,y=within(v.mapPlayer)
-        if x then M.player(x,y,t,line,dot) end
+        local u,d=geo.project(v.mapPlayer)
+        local x,y=l+u*z,b+d*z
+        if x>=left and x<=right and y>=top and y<=bottom then M.player(x,y,t,line,dot) end
     end
-    if focus then
-        local x,y=within(v.sites[focus])
-        if x then
-            local r=math.min(11,3+z*.69)+6
-            for i=0,13 do
-                local a=i*math.pi/7
-                dot(x+r*math.cos(a),y+r*math.sin(a),if i%3==0 then 2.7 else 1.9,gold)
-            end
+    if fx and fx>=left and fx<=right and fy>=top and fy<=bottom then
+        local ring=r+6
+        for i=0,13 do
+            local angle=i*math.pi/7
+            dot(fx+ring*math.cos(angle),fy+ring*math.sin(angle),if i%3==0 then 2.7 else 1.9,gold)
         end
     end
     image("tag2",26,17,207,105,1)

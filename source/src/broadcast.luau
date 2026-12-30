@@ -78,6 +78,26 @@ local function wrap(s,font,width)
     return lines
 end
 
+-- A change of active story resets the scroll state, but five of its six
+-- neighbors usually stayed on screen. Retain only their immutable, already
+-- translated lines. No story links, focus, age, or scroll position survive.
+local recent={}
+local cursor=1
+local function typeset(heading,text,headline,copy,width,headlineSize,copySize)
+    for _,item in ipairs(recent) do
+        if item.heading==heading and item.text==text
+            and item.h==headlineSize and item.c==copySize then
+            return item.headings,item.lines
+        end
+    end
+    local headings,lines=wrap(heading,headline,width),wrap(text,copy,width)
+    if #text+#heading<=2048 then
+        recent[cursor]={heading=heading,text=text,headings=headings,lines=lines,h=headlineSize,c=copySize}
+        cursor=cursor%12+1
+    end
+    return headings,lines
+end
+
 return function(v,rect,dot,line,label,face,paragraph,width,image,translate)
     translate=translate or function(s)return s end
     image("tag4",10,44,253,101,1)
@@ -125,7 +145,8 @@ return function(v,rect,dot,line,label,face,paragraph,width,image,translate)
         local heading=translate(title)
         local row=entries[i]
         if not row or row.heading~=heading or row.text~=text then
-            row={heading=heading,text=text,headings=wrap(heading,headline,width),lines=wrap(text,copy,width)}
+            local headings,lines=typeset(heading,text,headline,copy,width,headlineSize,copySize)
+            row={heading=heading,text=text,headings=headings,lines=lines}
             entries[i]=row
         end
         local actions=i==v.history and (v.earlier or v.linkedStory)

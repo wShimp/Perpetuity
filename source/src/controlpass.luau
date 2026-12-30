@@ -30,9 +30,7 @@ return function(vise,log)
         0xF8CBAFB5,0xF03EE151,0xB341E812,0xD8DFCAB3,0xE67E1E57,0x3C8AB570,
         0x084DFF95,0x7232BAB3,0x31589AD1,0xBD143FC6,0x307FC4C1,0x52F25C96,
     }
-    -- Reserve gameplay actions rather than the equivalent physical buttons.
-    local reserve={0x080B8809,0xAC4BD4F1,0xD0842EDF,0xF78D7337,0x9469BE68,
-        0xD9D0E1C0,0x8FFC75D6,0xCEFD9220,0xE30CD707,0xDE794E3E,0xFEFAB9B4}
+    -- Mask gameplay only while captured. Leave fight bindings nonexclusive.
     local call=vise.native.call
     local warned={}
     local function attempt(name,sig,...)
@@ -98,10 +96,21 @@ return function(vise,log)
             end
         end
     end
-    local function blockGame()
+    local lastFrame,lastTime
+    local function blockGame(gameTick)
+        -- Several VISE ticks can occur within one rendered GTA frame.
+        -- The two PAD masks below last for that frame. Never suppress
+        -- key sampling, key-specific guards or a mask on a new frame.
+        -- A repeated timer alone is insufficient during slow motion.
+        if type(gameTick)=="number" then
+            local ok,frame=pcall(call,"MISC::GET_FRAME_COUNT","->i32")
+            if ok and type(frame)=="number" and frame>0 then
+                if frame==lastFrame and gameTick==lastTime then return end
+                lastFrame,lastTime=frame,gameTick
+            else lastFrame=nil end
+        else lastFrame=nil end
         for _,h in ipairs(actions) do attempt("PAD::DISABLE_CONTROL_ACTION","i32,u32,b->",0,h,true) end
         disable(gameplay)
-        for _,h in ipairs(reserve) do attempt("PAD::SET_INPUT_EXCLUSIVE","i32,u32->",0,h) end
     end
     return blockGame,guardKeys
 end

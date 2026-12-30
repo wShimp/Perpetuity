@@ -88,10 +88,7 @@ s.raiders=1 s.priorLosses=2
 local enemy,standing,incoming=UI.raidCounts(a,s,rt.actors)
 assert(enemy==1 and standing==0 and incoming==nil)
 p.unknown=nil
-A.train(p,"Boss",call)
-assert(not aim,"stacked rank and rival buffs")
-A.train({h="lead",identity={}},"Captain",call)
-assert(aim==48)
+assert(not aim and not A.train,"Raid movement must not independently train ordinary officers")
 print("PASS two-way raid settlement, arrivals, unresolved actors, indoor stop distance and non-stacking rank aim")
 
 local target=string.rep("k",16)

@@ -1,8 +1,8 @@
 -- One row of categories, with the live settings painted directly underneath.
 local O={}
 local tabs={"Gameplay","Display","Alerts & jobs","System"}
-local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20},{15,16,17,18,19,22}}
-for i=1,15 do groups[1][i]=i end
+local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20,24,25,26,27},{15,16,17,18,19,22,28}}
+for i=1,18 do groups[1][i]=i end
 function O.cancel(ui)
     ui.setting=nil ui.binding=nil ui.bindError=nil ui.direct=nil ui.optionError=nil
     ui.restartConfirm=nil ui.radioError=nil ui.featureError=nil
@@ -93,6 +93,7 @@ function O.draw(v,line,label,face,paragraph,image,control,dot,preview)
     for j,i in ipairs(group) do
         local y=178+(j-1)*step
         local item=v.settings[i]
+        if not item then continue end
         local active=i==v.selected and not v.atTab
         local bottom=y+15+step/2
         v.hit("opt:"..i,28,bottom-step,edge-28,step)
@@ -106,7 +107,7 @@ function O.draw(v,line,label,face,paragraph,image,control,dot,preview)
             line(60,bottom-1,edge-10,bottom-2,if over then amber else pale,1.4,if over then 1 else .34)
         end
         label(item[1],62,y,value-80,if active or over then shade else white,keyFont)
-        local toggle=v.category==1 or v.category==3 or v.category==2 and (i==2 or i==13 or i==21)
+        local toggle=v.category==1 or (v.category==3 and i~=25) or v.category==2 and (i==2 or i==13 or i==21)
         if dot and toggle then
             local on=item[2]=="On" or item[2]=="All locations" or item[2]=="Discovered only"
             local ink=if over then amber elseif on then mint else pale

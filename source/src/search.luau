@@ -2,6 +2,10 @@
 return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inCombat,sample)
     local R={}
     local current,retry
+    local life=Extended.life.hunt(S,rt,party,call,exists,dead,pos,spots)
+    function R.follow() return life.status(current) end
+    function R.canLure(w) return life.can(current,w) end
+    function R.lure(w) return life.lure(current,w) end
     function R.clear()
         if rt.visit and rt.visit.hunt then rt.visit=nil end
         current=nil retry=nil
@@ -92,6 +96,7 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
         end
         -- A fatal first hit can earn Stay unseen. The surviving detail still
         -- reacts immediately, before closing that contract and issuing pay.
+        if not assault and z then life.tick(g,w,dt,open,sight) end
         local detected=g.alert or (assault and not g.ended)
         if assault then g.alert=true end
         if g.alert then

@@ -958,8 +958,8 @@ local function drawFunds(a,rect,dot,line,label,paragraph,face,heading,colors,nig
 end
 -- Crew uses a segmented picker. Selecting a person or a site opens the
 -- same staffing comparison, with the selected property kept by identity.
-local tabs={"Recruit","Roster","Assign","Name","Funds","Style","Upgrades"}
-local tabX={41,134,220,307,387,468,542,649}
+local tabs={"Recruit","Roster","Assign","Name","Funds","Style","Upgrades","Runs"}
+local tabX={41,122,198,275,344,414,478,582,649}
 local function signed(n,cash)
     return (if n<0 then "-" elseif n>0 then "+" else "")..(if cash then "$" else "")..math.abs(n)
 end
@@ -1016,6 +1016,21 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
             elseif k>1 and k-1~=a.tab then line(x,150,x,174,rule) end
             label(s,x,150,w,if active then white else lilac,face(18,true),.5)
         end
+    end
+    if a.runs then
+        local q=a.runs
+        for i,row in ipairs(q.rows) do
+            local y=222+(i-1)*87
+            if i==a.at then rect(40,y,610,76,if atTabs or a.cursor then rule else blue,14) end
+            label(row.label,56,y+22,203,white,bold)
+            label(row.value,262,y+23,370,if i==a.at then white else mint,sm,1)
+        end
+        title("Drug runs",722,151,659)
+        paragraph(q.summary,722,226,660,mint,bold,30,2)
+        paragraph(q.rows[a.at].hint,722,319,660,white,base,32,4)
+        paragraph(q.note,722,505,660,lilac,sm,26,2)
+        if a.msg then paragraph(a.msg,722,615,660,if a.good then mint else amber,sm,26,3) end
+        return
     end
     if a.cash then return drawFunds(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,white,muted,pink,mint,lilac,rail,listRow,width,atTabs) end
     if a.style or a.upgrades then
@@ -1379,7 +1394,7 @@ local categories={"All","Gang members","Civilians","Animals","Dead","Rivals"}
 local categoryWidths={65,161,109,107,81,122}
 Display.order={1,3,4,5,6,7}
 -- Same setting IDs as the wall. Put the layout switch next to Gameplay.
-Display.optionOrder={1,23,2,3,4,5,6,7,8,13,21,9,10,11,12,20,14,15,16,17,22,18,19}
+Display.optionOrder={1,23,2,3,4,5,6,7,8,13,21,9,25,10,11,12,24,26,27,20,14,15,16,17,28,22,18,19}
 Display.tabCount=#Display.order
 Display.noticeCount=4
 local portrait,font=shared.classicPortrait,shared.classicFont
@@ -2139,6 +2154,7 @@ function Display.draw(ui,v,angle)
                     rows+=lines
                     table.insert(notes,{title,text,lines})
                 end
+                note("Lead",m.lead)
                 note("First meeting",m.first)
                 note("Former gang",v.formerGang)
                 note("Turning point",m.change or m.turn)

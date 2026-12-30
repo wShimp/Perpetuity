@@ -51,7 +51,11 @@ do
     assert(switch(w,"Contracts only"))
     local v={}
     F.view(v,{features=1},w)
-    for i,r in ipairs(v.settings) do assert(r[2]==(if i<=2 then "On" else "Off"),r[1]) end
+    for i,r in ipairs(v.settings) do
+        local contract=i<=2 or r[1]=="Tougher targets" or r[1]=="Target routines"
+        assert(r[2]==(if contract then "On" else "Off"),r[1])
+    end
+    assert(not F.on(w,"runs") and F.on(w,"tough") and F.on(w,"routines"))
     assert(not switch(w,"Gang wars"))
     w=reload(w)
     w.warAt=0

@@ -7,6 +7,8 @@ local function campaign(C, cfg)
     local E=if personnel then personnel.encounters else require("./encounters")
     local enabled=(if components then components.features else require("./features")).on
     S.enabled=enabled
+    local tactics=if Extended then Extended.tactics else require("./tactics")
+    S.tactics=tactics
     -- Keep the original jitter roll and RNG sequence. Only new intervals
     -- are scaled, never a persisted deadline or time already elapsed.
     function S.streetDelay(jitter)
@@ -27,6 +29,7 @@ local function campaign(C, cfg)
     S.city=city
     local crew=(if personnel then personnel.crew else require("./crew"))(C,S)
     S.crew=crew
+    S.runs=(if Extended then Extended.runs else require("./runs"))(C,S,cfg,if personnel then personnel.venues else require("./venues"))
     local CREW = C.player
     local teams=table.clone(C.rivals)
     table.insert(teams,CREW)
@@ -503,7 +506,7 @@ local function campaign(C, cfg)
                 if r[k]~=nil and (type(r[k])~="number" or r[k]<0) then return false end
             end
         end
-        if w.war and w.war.posts~=nil and (type(w.war.posts)~="number" or w.war.posts<3 or w.war.posts>6 or w.war.posts%1~=0) then return false end
+        if not tactics.valid(w) then return false end
         if w.claim and (type(w.claim)~="table" or not w.bases[w.claim.site] or w.bases[w.claim.site].head.uid~=w.claim.uid) then return false end
         if w.claim and (w.claim.vacant or w.bases[w.claim.site].head.due) then
             local cl=w.claim
@@ -853,6 +856,8 @@ local function campaign(C, cfg)
         if wait then w.clean={site=i,uid=uid,chapter=chapter,reward=j.reward} end
         S.say(w,if chapter==49 then "Contracts" else cfg.broker,line)
         if chapter~=49 then w.feed[1].letter="reply" end
+        local label,detail=(if Extended then Extended.guide else require("./fieldguide")).summary(j,fee,wait)
+        w.feed[1].settlement=label.." / "..detail
         S.news(w,"Contract",j.name.."   /   $"..fee.." earned   /   "..count.."/2 bonuses"..(if wait then "   /   Clean exit pending" else ""))
         return true
     end
@@ -908,6 +913,7 @@ local function campaign(C, cfg)
         if b.head.due and not ((b.tasks or wonVacancy) and winner==CREW and cause=="Takeover") then return false end
         if w.claim and w.claim.site==i then return false end
         local old=b.owner
+        if winner==CREW then tactics.raise(w,old,S) end
         city.track(w,i)
         b.tipUid=nil
         if w.seek==b.head.uid then w.seek=nil end
@@ -1300,6 +1306,7 @@ local function campaign(C, cfg)
         return if short then "In "..t else t.." from now"
     end
     local function raidTarget(w,id,source,k,b)
+        if tactics.truce(w,id,b.owner) then return false end
         if b.vacantUntil or b.head.due or b.owner==id then return false end
         if b.owner==CREW and (not enabled(w,"raids") or not cfg.allowRaids or crew.protected(w,k) or w.t-b.since<cfg.safeTime) then return false end
         if w.job and w.job.site==k and (w.job.active or source) then return false end
@@ -1620,7 +1627,7 @@ local function campaign(C, cfg)
                 return score
             end
             local attack=strength(f,from)+(a.support or 0)
-            local defense=strength(other,a.site,true)+crew.defense(w,a.site)+2
+            local defense=strength(other,a.site,true)+crew.defense(w,a.site)+2+3*(a.extra or 0)
             if S.onWatch(w,a.site) then defense+=3 end
             if a.leaderDown then defense-=15 end
             local odds=math.clamp(50+attack-defense+18*(a.lost-a.defeated)+S.territoryEdge(w,a),5,92)
@@ -1806,7 +1813,9 @@ local function campaign(C, cfg)
         if not e.quiet and person.uid==e.person and (person.hurtAt or person.tier or (S.grievanceAt and S.grievanceAt(person.uid))) then
             person.metAt=w.t
         end
-        if kind=="Meeting" then
+        if e.scout then
+            tactics.discover(w,S,C,e)
+        elseif kind=="Meeting" then
             S.say(w,"Meeting",person.name.." is meeting a contact. Listen on foot within 12 m for 3 seconds.")
         elseif kind=="Survivor" then
             if person.tier then S.say(w,"Rival",person.name.." is nearby.",i,S.context and S.context(person),nil,{person=person,returning=true})
@@ -1890,7 +1899,9 @@ local function campaign(C, cfg)
         -- The native street hook supplies an actor already in the world.
         -- Only cast an officer who fits that actor. A managed visit can
         -- instead request the known officer's own model.
-        local i=funeral or reprisal or at or choose(w,function(k,b)
+        local scout=not (funeral or reprisal or at or job or meeting or quietOnly or service)
+            and mystery and visiting and tactics.source(w,C,S,x,y,available)
+        local i=funeral or reprisal or at or scout or choose(w,function(k,b)
                 return available(k,b) and (visiting or not model or C.isWoman(b.head)==(C.womanModel(model)~=nil)
                     or (S.rank(w,k)=="Boss" and #S.land(w,b.owner)==1))
             end,
@@ -1907,7 +1918,7 @@ local function campaign(C, cfg)
         -- Keep the same neighborhood, branch weight and party roll. The head
         -- UID validates the occupation, it need not identify the street lead.
         local member
-        if not loss and person.uid==b.head.uid and rank=="Boss" then
+        if scout or (not loss and person.uid==b.head.uid and rank=="Boss") then
             if not visiting and model then
                 member=S.identity(w,b.owner,nil,not C.womanModel(model))
                 member.look=model:upper()
@@ -1922,7 +1933,8 @@ local function campaign(C, cfg)
             (mystery or job or S.peaceful(person.uid) or person.trait=="Cautious" or roll==1)
         if (job and not travel or quietOnly) and not quiet then return end
         local friend
-        if reprisal then kind="Reprisal"
+        if scout then kind="Scouts" party=2
+        elseif reprisal then kind="Reprisal"
         elseif quiet then
             kind="Reunion"
             if party>1 or (read and read.escort and cfg.alone<100) then friend=S.companion(i,person) end
@@ -1962,7 +1974,9 @@ local function campaign(C, cfg)
         if job then w.event.job=job.uid end
         if quiet then w.event.quiet=true w.event.friend=friend end
         w.event.visiting=visiting or nil
-        if mystery and visiting and not reprisal and not quiet and not job then E.choose(w,w.event,person,remembered,pick,S,loss) end
+        if scout then
+            w.event.scout,w.event.scoutUid=w.plan.site,w.plan.uid
+        elseif mystery and visiting and not reprisal and not quiet and not job then E.choose(w,w.event,person,remembered,pick,S,loss) end
         -- Pick a quiet alternative before charging the family or creating actors.
         local kind=w.event.kind
         if (kind=="DriveBy" and not enabled(w,"drive")) or
@@ -1980,6 +1994,7 @@ local function campaign(C, cfg)
             pending.delay=pick(w,cfg.eventJitter)
             pending.threshold=cfg.fireMin+pick(w,cfg.fireMax-cfg.fireMin+1)-1
             bank.deploy(w,pending,actors)
+            if pending.scout then tactics.bind(w,pending) end
             pending=nil
             if mystery then
                 w.event.pendingDiscovery=true

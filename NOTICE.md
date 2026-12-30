@@ -1,4 +1,4 @@
-# Perpetuity 0.6.1 Experimental
+# Perpetuity 0.6.2 Experimental
 
 Perpetuity is an independent, unofficial mod for offline Story Mode.
 It contains no game source code from Rockstar Games or Take-Two
@@ -16,6 +16,8 @@ belong to their respective owners. Third-party components are credited
 in Licenses and the font notices in Files/Perpetuity/scripts/InPerpetuityFonts.
 
 ## Third-party credits
+
+- **Bessv2** created [Perpetuity Extended RC20](https://github.com/Bessv2/Perpetuity-Extended/tree/cd339d0ddef7a50bc3b6c13bec44193d0103b5db). This build adapts their delivery and interception systems, routines, tailing, lures, dialogue and leads, rival scouts and defenses, target balance, job markers, guidance, compatibility features and VISE campaign tags. The integration includes dialogue and code from the fork under its [MIT license](https://github.com/Bessv2/Perpetuity-Extended/blob/cd339d0ddef7a50bc3b6c13bec44193d0103b5db/LICENSE). Copyright (c) 2026 wShimp and Perpetuity contributors. See the included [license](LICENSE).
 
 - The F3 contract hint for returning to a target’s last known location adapts the distance checks from [Bessv2’s Perpetuity Extended](https://github.com/Bessv2/Perpetuity-Extended/blob/cd339d0ddef7a50bc3b6c13bec44193d0103b5db/source/src/steps.luau), under the same [MIT license](LICENSE).
 

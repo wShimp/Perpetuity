@@ -41,7 +41,8 @@ end
 local function none() return false end
 local P=People(C,S,w,journal,rt,native,function(h) return rows[h]~=nil end,none,
     function() return 160,0,0 end,none,none,{},string.upper,cfg.leaveRange,npc)
-local i=S.command(w,"S4S")[1]
+local i=S.command(w,"S4S")[2]
+assert(i and S.rank(w,i)~="Boss")
 local scene={i=i}
 local head=w.bases[i].head
 local uid,name,seed=head.uid,head.name,w.rng
@@ -113,14 +114,39 @@ w.job=job("Boss")
 head.tier=1
 a,row=spawn("already rival","S4S")
 site()
-assert(row.hp==200 and S.accept(w))
+untouched(row)
+assert(S.accept(w))
 site()
-assert(row.hp==200 and row.kits==1 and row.writes==1)
+assert(row.hp==400 and row.kits==1 and row.writes==1)
 head.tier=nil
 a,row=spawn("public target","S4S")
 P.street(street,a,true)
 assert(row.hp==400 and row.kits==1 and not head.tier)
 print("PASS contract offers and acceptance, existing and public targets, tier floor, player and injury exclusions, no stacking")
+do
+    w.job=nil
+    local first=S.command(w,"S4S")[1]
+    local boss,hp=spawn("boss","S4S")
+    P.site({i=first},boss,false,false)
+    assert(hp.max==400 and hp.writes==1)
+    local scout,unmodified=spawn("ordinary","S4S")
+    head.tier=3
+    P.site(scene,scout,false,false)
+    untouched(unmodified)
+    head.tier=nil
+    w.job=job("Captain")
+    w.job.active=true
+    local guard,guardHP=spawn("detail","S4S")
+    guard.role="guard" guard.escort=uid guard.identity=S.newMember(w,"S4S")
+    P.site(scene,guard,false,false)
+    assert(guardHP.max==200 and guardHP.writes==1)
+    w.features={tough=false,only=true}
+    assert(not S.targetTier(w.job,head))
+    local off,offHP=spawn("off","S4S")
+    P.site({i=first},off,false,false)
+    untouched(offHP)
+    w.features=nil
+end
 
 -- A revealed raid names its site and points to the right menu on either input.
 w.job=nil

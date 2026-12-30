@@ -2,14 +2,14 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.6.1 Experimental
+# Perpetuity 0.6.2 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.1-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.1-alpha/Perpetuity-0.6.1-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.1-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.2-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.2-alpha/Perpetuity-0.6.2-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.2-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
 
 > **Experimental build. Expect bugs.** Back up your Story Mode saves and Perpetuity campaign together. Use a separate Story slot with **Per save** enabled. Controls, site encounters and wardrobe or locker interactions still need in-game testing across runners. The tag and ZIP retain “alpha” for compatibility with existing installers.
 
@@ -26,6 +26,12 @@ In **Options → Gameplay**, choose **Contracts only** for John Dog’s jobs or 
 - **People.** Question wounded enemies about raids and weak sites. Inspect recorded hits and estimated bullet paths. Highlight a known person nearby in clear view and hold **Enter**, **A** or **Cross** to see them live in the inspector.
 - **Campaign news.** Read about betrayals, promotions and takeovers you missed. Campaigns are separate by default. In **Options → System → Campaign saving**, link selected Story slots or share a campaign across this runner.
 
+## Thanks to Bessv2
+
+[Perpetuity Extended](https://github.com/Bessv2/Perpetuity-Extended/tree/cd339d0ddef7a50bc3b6c13bec44193d0103b5db) is Bessv2’s independent fork. We adapted its delivery runs, target routines, conversations, rival tactics, guidance, map and VISE work for the main Perpetuity release. They’re included here. Install one version at a time.
+
+We kept the two F3 layouts and the existing John Dog letters. Optional hints cover the next step without interrupting a job for a tour. See [the guide](GUIDE.md) and [credits](NOTICE.md) for details.
+
 ## Install or update
 
 You need game build **1.0.2.1** and a compatible Windows x64 runner. Back up your saves and the runner's `scripts\.data` folder together. Close the game and runner before updating.
@@ -40,15 +46,17 @@ In Experimental, each of the six tags on the opening wall leads to a painted sec
 
 **Options → System → Language** offers English, Français and Español. Some text may still appear in English.
 
-**Options → System → Check for updates** compares the installed version with the latest Windows release and previews its notes. Perpetuity only checks GitHub when you select this option. Close GTA and the runner before using Setup to install an update.
+New installs use VISE directly. Save GTA once to keep your campaign ID. If a Save As copy inherited that ID, choose **Separate copy** in Campaign saving, save into the copy and reload. Keep any existing combined Perpetuity companion when updating for physical slot detection and raw mouse input. Without it, try VISE’s F2 Mouse Look with its virtual controller. Keyboard and controller navigation are available if your setup doesn't forward mouse movement or wheel input.
+
+Use **Check for updates** in Setup. Existing installations with the optional legacy companion can also preview notes from **Options → System → Check for updates**. Close GTA and the runner before using Setup to install an update.
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.1 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.2 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.1-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.2-alpha)
 
 ## Report a bug
 

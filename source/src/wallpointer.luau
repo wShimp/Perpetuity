@@ -9,11 +9,26 @@ function P.register(v)
     table.clear(p.hits)
     if v.canvas then
         local c=v.canvas
-        if c.active then table.clear(c.states[c.focus].pointer.hits) end
+        if not c.active then v.hit=nil return end
+        local q=c.states[c.focus].pointer
+        local hits=q.hits
+        table.clear(hits)
+        -- Only hits populated this pass are clickable. Keep a bounded pool
+        -- of numeric rectangles for a busy map instead of allocating every
+        -- tile, site action and roster rectangle again on every HUD call.
+        local pool=q.hitPool or {}
+        q.hitPool=pool
         v.hit=function(id,x,y,w,h,region)
-            if not region or w<=0 or h<=0 then return end
+            if region~=c.focus or w<=0 or h<=0 then return end
             local a,b=P.localPoint(c,region,x+w*.5,y+h*.5)
-            table.insert(c.states[region].pointer.hits,{id=id,x=a,y=b,w=w/(2*c.z),h=h/(2*c.z)})
+            local n=#hits+1
+            local hit=pool[n]
+            if not hit then
+                hit={id=id,x=0,y=0,w=0,h=0}
+                if n<=160 then pool[n]=hit end
+            end
+            hit.id,hit.x,hit.y,hit.w,hit.h=id,a,b,w/(2*c.z),h/(2*c.z)
+            hits[n]=hit
         end
         return
     end
@@ -229,7 +244,9 @@ function P.navigate(c,dt,dx,dy,move)
     local hot=if not p.drag and p.y<900 then hit(q) else nil
     -- When controls change below a snapped cursor, don't silently arm the
     -- new action. A deliberate direction or free movement can pick it up.
+    local previous=q.hover
     q.hover=if p.free or tap or hot==q.hover then hot else nil
+    if q.hover~=previous then changed=true end
     p.hover=q.hover
     c.back=p.x<=75 and math.abs(p.y-451)<=49
     return id,changed,dx,dy
@@ -268,6 +285,7 @@ function P.open(vise)
     end
     function t.sample(ui,pad,dt,pressed)
         local p=ui.pointer
+        local wasFree,wasPad=p.free,ui.gamepad
         if vise.perf and vise.perf.now_ms then
             local now=vise.perf.now_ms()
             if dt<=0 and clock then
@@ -318,6 +336,11 @@ function P.open(vise)
                 end
             end
             previous=mouse latest=nil
+        elseif not previous and pad.virtualCursor then
+            -- Prefer raw motion for the entire session once the optional
+            -- bridge reports. VISE can echo it one tick later on RX/RY.
+            local vx,vy=pad.virtualCursor()
+            dx,dy=vx*speed,vy*speed
         end
         mx,my=0,0
         p.click=click
@@ -351,8 +374,11 @@ function P.open(vise)
         if p.click or p.wheelMoved then ui.gamepad=false
         elseif p.stickZoom then ui.gamepad=true end
         p.moved=moved
-        if p.free then p.hover=hit(p) end
-        if moved or p.click or p.zoom~=0 then ui.changed=true end
+        if p.free and not canvas then p.hover=hit(p) end
+        -- Wall draws consume live pointer coordinates directly. Rebuild the
+        -- model for a new target, input device, map pan, drag or action.
+        -- Travelling over blank brick should never trigger a journal query.
+        if p.click or p.zoom~=0 or moved and (not canvas or not wasFree or wasPad~=ui.gamepad or ui.explore) then ui.changed=true end
         return x,y,pressed("ENTER","A") or p.click,pressed("BACKSPACE","B") or pressed("RMB")
     end
     return t

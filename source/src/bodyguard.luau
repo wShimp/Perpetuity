@@ -34,7 +34,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
     end
     local function reserve(p)
         local found,i=S.crew.find(w,p.uid)
-        return found==p and i==0 and not p.fallen
+        return found==p and i==0 and not p.fallen and not (S.runs and S.runs.busy(w,p.uid))
     end
     local function setHP(h,hp)
         local zero="0x0000000000000000"
@@ -266,6 +266,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             return true,name(p).." stood down."
         end
         if dir then return false,"The last call is still clearing." end
+        if S.runs and S.runs.busy(w,p.uid) then return false,"Wait for this courier to return." end
         if not reserve(p) then return false,"Choose someone in reserve." end
         if S.stillHere and S.stillHere(p.uid) then return false,"They are already here." end
         who,me=p,rt.me

@@ -1,8 +1,18 @@
-# Perpetuity 0.6.1 Experimental
+# Perpetuity 0.6.2 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
 See INSTALL.txt for setup. This experimental version may have undiscovered bugs. Back up your Story Mode saves and the runner’s `scripts/.data` folder together. For testing, use a separate Story slot with **Per save** selected. The game keeps running with the menu open.
+
+## From Perpetuity Extended
+
+These features adapt [Bessv2’s Perpetuity Extended RC20](https://github.com/Bessv2/Perpetuity-Extended/tree/cd339d0ddef7a50bc3b6c13bec44193d0103b5db). They work in both F3 layouts.
+
+- **Crew → Runs.** Choose a product and buyer, then drive or dispatch a reserve. Stop at pickup and delivery for two seconds in the driver’s seat with no wanted level. Another buyer can pay more while demand recovers. Interception tips use discovered rival operations. Clear their defenders and approach on foot. Runs require Operations and Operation income.
+- **Watch a target.** Follow an identified outdoor target through two stops unseen. Look for a chance to draw them away. Check People for leads. Calm leaders and trusted bodyguards have conversations that can continue on later days. Use your Question control near them.
+- **Look for scouts.** When warned, stop the named scout to delay that specific raid by six in-game hours. Rivals can add up to three guards against ordered crew attacks after losses. Their preparations wear off. Gameplay has separate switches for Drug runs, Target routines and Tougher targets.
+- **Map and instructions.** Set a route to a waiting job on GTA’s map and move six metres to read the offer when safe. You still decide whether to accept. Route on acceptance respects an existing route. Clear guidance starts off. Enable it for brief next steps, or move messages to the top center. In Experimental these settings are under **Alerts & jobs**.
+- **Options → Compatibility** checks Story identity, storage, controller support and BuckMe. New installs use VISE directly. An existing Perpetuity companion can still supply older slot IDs, raw pointer events and update checks. Without it, use Setup for updates. For mouse movement with VISE’s named virtual controller, enable F2 Mouse Look. Keyboard and physical controller controls remain available.
 
 ## Find your way around
 
@@ -34,7 +44,8 @@ In **Options → System → Check for updates**, press Enter or the controller c
 
 Open **Options → System → Campaign saving** and select a choice. Check the campaign ID and completed jobs, confirm the switch, then load a Story save. Until you reload, the current campaign stays active.
 
-- **Per save** is the default. Each Story slot keeps a separate campaign.
+- **Per save** is the default. Each distinct Story ID has its own campaign. VISE stores the ID the next time you save GTA. An older, untagged save without the previous slot reader gets a new ID. If you expected your existing progress, use **Link** and check the source ID and job count.
+- **Separate copy** appears for VISE-tagged saves. Autosaves and Save As copies can inherit a tag. Leave All saves first. Load the copy, confirm Separate copy, save GTA into that copy, and reload it to begin a fresh campaign. Keep the original Story slot intact. The current session remains on the old campaign until reload. With the existing physical slot reader, separate slots already have their own IDs.
 - **Link** lets this slot continue another campaign on the same runner. For example, open your manual save first and note the campaign ID. Load your autosave and link it to that ID. Repeat for each additional slot you want to use.
 - **All saves** uses one campaign for every Story slot on this runner, including unrelated playthroughs. This can carry spoilers into a new game. It does not synchronize with another runner, computer or Rockstar account.
 

@@ -4,7 +4,7 @@ local P={}
 local INDEX="PerpetuitySharing1"
 local ledger={"pending","banked","receipt","transfer","johnCredits","payAt","lastCalendar"}
 local function valid(s)
-    return type(s)=="string" and s:match("^SARC%d%d%d%d$")~=nil
+    return type(s)=="string" and (s:match("^SARC%d%d%d%d$")~=nil or s:match("^SAVE%d%d%d%d$")~=nil)
 end
 local function extract(w)
     local t={}
@@ -27,6 +27,7 @@ local function target(index,slot)
     return index.all or index.links[slot] or slot
 end
 local function label(mode)
+    if mode.split then return "Separate copy" end
     return if mode.all then "All saves / "..mode.to elseif mode.to then "Link / "..mode.to else "Per save"
 end
 
@@ -141,6 +142,10 @@ function P.open(vise,slot,key,log,validateSource)
         edit.cursor=(edit.cursor+step-1)%#edit.choices+1
         edit.problem=nil edit.confirm=nil
         local m=edit.choices[edit.cursor]
+        if m.split then
+            edit.preview="For a copied Story save. Start a new, separate campaign and ledger. After confirming, save GTA in the copy and reload it. The original campaign stays intact."
+            return
+        end
         local to=m.to or slot
         local read,w=pcall(db.get,to.."."..key)
         if read and w==nil and not m.to and not index.archives[to] then
@@ -167,10 +172,11 @@ function P.open(vise,slot,key,log,validateSource)
         if not otherUser and listed and type(keys)=="table" then
             table.sort(keys)
             for _,k in ipairs(keys) do
-                local to=k:match("^(SARC%d%d%d%d)%.campaign$")
-                if to and to~=slot and not index.links[to] then table.insert(choices,{to=to}) end
+                local to=k:match("^(%w+)%.campaign$")
+                if valid(to) and to~=slot and not index.links[to] then table.insert(choices,{to=to}) end
             end
         end
+        if p.split and not index.all then table.insert(choices,{split=true}) end
         edit.choices=choices edit.cursor=1
         for i,m in ipairs(choices) do if label(m)==label(current()) then edit.cursor=i break end end
         p.select(edit,0)
@@ -201,6 +207,13 @@ function P.open(vise,slot,key,log,validateSource)
         if awaiting or not save() or p.deferred then
             edit.problem="Wait for payments and saving to finish, then try again."
             return false
+        end
+        if m.split then
+            local id,why=p.split()
+            if not id then edit.problem=why return false end
+            p.message="Separate copy "..id.." reserved. Save GTA in the copy and reload it. This session still uses "..owner.."."
+            p.split=nil
+            return true
         end
         local nextIndex={version=1,links=table.clone(index.links),archives=table.clone(index.archives)}
         if m.all then nextIndex.all=m.to else nextIndex.links[slot]=m.to end

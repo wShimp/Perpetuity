@@ -60,13 +60,38 @@ for _=1,5 do dx,dy=sample() crew.wallOptions.input(ui,dx,dy,false) end
 assert(ui.category==2)
 reader.close()
 
+-- VISE sends mouse look as a virtual right stick when F2 is active.
+-- Mouse-like motion must drive dragging, never drive simultaneous zoom.
+do
+    local device="VISE Virtual Controller"
+    input.pad_name=function() return device end
+    held=nil key=nil axis={RX=.5,RY=.25}
+    ui.canvas=true p.x,p.y=800,450
+    sample()
+    assert(p.mouseMoved and p.free and p.x==828 and p.y==436 and p.zoom==0 and not p.stickZoom)
+    key="LMB" sample()
+    assert(p.drag and p.dragX==28 and p.dragY==-14)
+    key=nil axis={} sample()
+    assert(not p.click and not p.mouseMoved and p.x==856 and p.y==422)
+    device="XInput Controller" axis={RX=.75,RY=1} sample()
+    assert(p.stickZoom and p.zoom>0 and not p.mouseMoved and p.x==856 and p.y==422)
+    device="VISE Virtual Controller"
+    events["inperpetuity.wall.pointer"]({x=800,y=450,w=1600,h=900,dx=5,dy=7,wheel=0,relative=true})
+    sample()
+    assert(p.x==861 and p.y==429 and p.zoom==0)
+    sample()
+    assert(p.x==861 and p.y==429 and not p.mouseMoved,"late duplicate virtual motion")
+    reader.close()
+    ui.canvas=nil input.pad_name=nil axis={}
+end
+
 -- A tab lights up under the cursor before a click. The selected setting
 -- and its value share a single target and painted stroke.
 do
     local O=crew.wallOptions
     local q={category=1,features=1,pointer={free=true}}
     local settings={}
-    for i=1,23 do settings[i]={"Setting"..i,"Value"..i,"help"} end
+    for i=1,28 do settings[i]={"Setting"..i,"Value"..i,"help"} end
     local function inspect()
         local hits,text,lines={},{},{}
         local pane={settings=settings,selected=q.features or q.option,pointer=q.pointer,editing=q.setting}
@@ -92,7 +117,7 @@ do
         q.pointer.hover="opt:"..(q.features or q.option)
         O.input(q,0,0,false)
         local rows,copy,bars=inspect()
-        assert(not q.atTab and #bars==({15,10,6,6})[category])
+        assert(not q.atTab and #bars==({18,10,10,7})[category])
         if category==2 then
             assert(rows["opt:23"] and rows["opt:23"].y<rows["opt:2"].y)
             assert(rows["opt:21"] and rows["opt:21"].y>rows["opt:8"].y)
@@ -127,7 +152,7 @@ do
     q.setting={}
     local targets=inspect()
     assert(targets["opt:15"] and targets["opt:16"] and not targets.dec and not targets.inc and not targets.apply)
-print("PASS Options / four tab hover colors / 37 row strokes, tighter value alignment and edit targets")
+print("PASS Options / four tab hover colors / 45 row strokes, tighter value alignment and edit targets")
 end
 
 -- Reading the offer or zooming during completion cannot consume a stamp.

@@ -1,4 +1,4 @@
-PERPETUITY   /   0.6.1 EXPERIMENTAL
+PERPETUITY   /   0.6.2 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. Controls, site behavior and native storage interactions still
@@ -49,9 +49,14 @@ QUICK INSTALL AND UPDATES
    features on or off for this campaign. Options > System > Campaign
    saving lets you link saves. Read Player guide.md before changing this.
 
-In the game, select Options > System > Check for updates to see the latest
-Windows release and a preview of its notes. Perpetuity contacts GitHub
-only when you select this option. You can keep playing offline.
+New installs use VISE to remember a campaign. Save GTA once after starting
+to keep the new identity. Autosave and Save As can inherit that identity.
+For an independent copy, load the copy, choose Options > System > Campaign
+saving > Separate copy, save GTA into that copy and reload it.
+
+Existing installations with InPerpetuity.asi keep physical slot detection.
+Leave that companion in place when updating. It also supports the optional
+in-game update preview. Use Setup for updates on all installations.
 
 To update, close GTA and the runner. Reopen the same installer and
 click Check for updates.
@@ -127,9 +132,10 @@ Windows runner ZIP verified against GitHub. Mixed or unknown loaders must
 be resolved with the loader provider or in a clean runner before rollback.
 
 The full offline package has 66 payload files. Twelve belong to VISE.
-The 54 Perpetuity files include InPerpetuity.asi, ten scripts, 26 wall
+The 54 Perpetuity files include eleven scripts, 26 wall
 images, seven sounds, six fonts and four font licenses. Install all
-ten scripts together even if you use English.
+eleven scripts together even if you use English. No separate Perpetuity
+plugin is required. Keep the VISE runtime and its own Luau plugin.
 
 Setup retires recognized older InPerpetuityBank.asi and InPerpetuitySlots.asi
 helpers. It updates the required vise.ini keys while keeping unrelated
@@ -154,9 +160,9 @@ MANUAL INSTALL
    Do not overwrite another loader, mix VISE versions or replace whole
    folders. Preserve existing libraries and scripts\.data.
 3. Move old InPerpetuityBank.asi and InPerpetuitySlots.asi files out of
-   plugins. Merge Files\Perpetuity\plugins and Files\Perpetuity\scripts
-   into the runner's matching folders. Check that you now have
-   plugins\InPerpetuity.asi, scripts\InPerpetuity.luau and the nine
+   plugins. Keep an existing combined InPerpetuity.asi. Merge the
+   contents of Files\Perpetuity\scripts into the runner's scripts folder.
+   Check that you now have scripts\InPerpetuity.luau and the ten
    inperpetuity_*.luau libraries listed under Remove Perpetuity.
    Check scripts\InPerpetuityWalls for all 26 PNGs. Keep the audio
    and font folders alongside it.
@@ -180,8 +186,8 @@ IF THE MENU DOESN'T OPEN
 Make sure the selected runner is the one you started. Look in its vise.log
 for the Perpetuity loading message. If the log is missing, confirm VISE
 is loading in that runner. If Perpetuity is waiting for a slot, load a
-Story Mode save, leave info logging enabled and check that the single
-combined plugin is present. Campaigns are separate by default.
+Story Mode save, leave info logging enabled and check VISE 1.2.2 and
+storage access. If upgrading, keep your original combined plugin.
 If the log reports no HUD callback, check plugins\vise-menu.asi when
 using external frame generation. A missing HUD releases controls.
 
@@ -195,7 +201,7 @@ REMOVE PERPETUITY
 
 Close the game. Remove only these entries from the runner folder.
 
-  plugins\InPerpetuity.asi
+  plugins\InPerpetuity.asi (if present)
   scripts\InPerpetuity.luau
   scripts\lib\inperpetuity_content.luau
   scripts\lib\inperpetuity_crew.luau
@@ -206,6 +212,7 @@ Close the game. Remove only these entries from the runner folder.
   scripts\lib\inperpetuity_letters.luau
   scripts\lib\inperpetuity_handwriting.luau
   scripts\lib\inperpetuity_gameplay.luau
+  scripts\lib\inperpetuity_extended.luau
 
 In scripts\InPerpetuityAudio, scripts\InPerpetuityFonts and
 scripts\InPerpetuityWalls, remove only files matching the names in

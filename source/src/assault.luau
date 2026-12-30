@@ -1,17 +1,6 @@
 -- Reinforcements must belong to the current defenders. People resolves
 -- faction models, previously seen members and GTA's own faction labels.
 local raid={}
--- Ordinary senior officers practice marksmanship. A rival or contract
--- target already receives its own package. No additional armor or healing.
-function raid.train(p,rank,call)
-    local aim=if rank=="Boss" then 56 elseif rank=="Captain" then 48 elseif rank=="Lieutenant" then 40 else nil
-    if not aim or p.checked or p.prone or p.resident or not p.identity or p.identity.tier or p.lastState=="Wounded" then return end
-    if call("PED::IS_PED_INCAPACITATED","h->b",p.h)~=false then return end
-    local before=call("PED::GET_PED_ACCURACY","h->i32",p.h)
-    if type(before)=="number" and before>=0 and before<aim then
-        call("PED::SET_PED_ACCURACY","h,i32->",p.h,aim)
-    end
-end
 -- A doorway is only a landmark. It may be a back room, a locked gate or
 -- on another level. Never change the lock, collision or mission state.
 local function doorway(call,x,y,z)

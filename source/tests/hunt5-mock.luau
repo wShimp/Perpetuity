@@ -2901,6 +2901,21 @@ local function advance(n,k)
         assert(not table.find(drawn,"Perpetuity paused"),tostring(logs))
     end
 end
+if (...)=="slotcopy" then
+    local writes=0
+    fake.gameui.save_set=function() writes+=1 return true end
+    loadedSlot=""
+    advance(48)
+    assert(writes==0,"unresolved legacy reader must not allocate a new campaign")
+    loadedSlot="SARC0015"
+    advance(24)
+    assert(writes==0 and logs:find("SARC0015",1,true),tostring(logs))
+    loadNumber+=1 loadedSlot="SARC0002"
+    advance(32)
+    assert(writes==0 and logs:find("SARC0002",1,true),tostring(logs))
+    print("PASS ambiguous reader, deferred recovery and physical Save As without inherited identities")
+    return
+end
 local function sees(label)
     if label:find("Takeover ",1,true)==1 then
         assert(table.concat(drawn," "):gsub("%s+"," "):find(label:gsub("%s+"," "),1,true),label)

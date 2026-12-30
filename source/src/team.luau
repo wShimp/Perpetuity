@@ -449,6 +449,9 @@ function Team.view(v,t,w,S,C,journal)
                 elseif i>0 then C.sites[i].label..(if i==w.hq then "   /   Home" else "")
                 elseif p.uid==active then (if state=="down" then "Down   /   First aid" elseif state=="spent" then "Down   /   Aid used"
                     elseif state=="treating" then "Receiving first aid" elseif state=="calling" then "On the way" else "On duty") else "Reserve"
+            if t.tab==2 and S.runs and S.runs.busy(w,p.uid) then
+                row.tag="BUSY" row.note="On delivery" row.detail="Courier"
+            end
             row.owner=if t.tab==1 then p.originCrew else C.player
         end
         table.insert(a.rows,row)

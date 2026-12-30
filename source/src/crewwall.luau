@@ -16,6 +16,7 @@ local function unzoom(t)
 end
 local function reset(t)
     unzoom(t)
+    t.runs=nil
     t.funds={at=1}
     t.gang=nil t.officer=nil t.order=nil t.raidOrder=nil
     t.confirm=nil t.review=nil t.msg=nil t.gps=nil
@@ -151,6 +152,7 @@ end
 local function choose(t,w,S,p,site)
     local n=inQueue(t,p.uid)
     if n then table.remove(t.pick,n) return end
+    if S.runs and S.runs.busy(w,p.uid) then t.msg="On a delivery. Wait for the courier to return." return end
     local count=#S.crew.list(w)
     for _,q in ipairs(t.pick) do if not q.from then count+=1 end end
     if not site and count>=S.crew.capacity(w) then t.msg="Your crew is full." return end
@@ -279,7 +281,8 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
     local wheel=p.zoom or 0
     local M=S.crew
     if back or (enter and key=="out") then
-        if t.name then t.name=nil t.capture=nil aim(ui,"cw:name")
+        if t.runs and t.runs.dump then t.runs.dump=nil
+        elseif t.name then t.name=nil t.capture=nil aim(ui,"cw:name")
         elseif t.detail=="funds" and t.parts.funds.back(t.funds) then
             aim(ui,if t.funds.funds then "cw:cash" else "cw:fund"..t.funds.at)
         elseif t.order then t.order=nil
@@ -314,7 +317,7 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
         ui.changed=true
         return true
     end
-    if wheel~=0 then return false end
+    if wheel~=0 then return t.detail=="runs" end
     if t.rosterVisible and not enter and not t.review and not t.confirm then
         if p.free and still(t,p) then return true end
         t.rest=nil
@@ -329,7 +332,16 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
     if key~="buy" and type(t.confirm)=="table" then t.confirm=nil end
     local site=if type(t.detail)=="number" then t.detail else t.peek
     t.msg=nil t.rest=nil ui.changed=true
-    if key=="name" then
+    if key=="runs" then
+        reset(t) t.detail="runs" t.runs={}
+        aim(ui,"cw:run1")
+    elseif t.detail=="runs" and key:match("^run%d$") then
+        local row=tonumber(key:sub(-1))
+        local active=w.runs and w.runs.active
+        local ok
+        ok,t.msg=S.runs.choose(w,t.runs,rt,row,save)
+        if ok and active~=w.runs.active then aim(ui,"cw:run1") end
+    elseif key=="name" then
         t.name=t.keyboard.open(C.groups[C.player].label) t.capture=true
         aim(ui,"cw:key2_1")
     elseif i and sameSite(w,S,C,i,C.player) then
@@ -468,9 +480,14 @@ end
 local function data(w,S,C,t,id)
     local f=w.families[id]
     local a={id=id,profile=C.groups[id].profile,wins=f.wins,loss=f.loss,rows={}}
+    -- The roster already uses the fresh budget for every financial figure.
+    -- Its footer only needs the live family stats, not another site census.
+    if id==C.player then
+        a.members,a.supply,a.pressure=f.men,f.supply,f.heat
+        return a
+    end
     local rank={Boss=1,Captain=2,Lieutenant=3,Enforcer=4}
-    S.bank.summary(w,a,if id==C.player then t.budget else nil)
-    if id==C.player then return a end
+    S.bank.summary(w,a)
     local rel=S.relation(w,id,C.player)
     a.stance=(if rel<=t.cfg.warLine then "At war" elseif rel<=t.cfg.clashLine then "Hostile" else "Uneasy").."  "..rel
     for _,i in ipairs(S.command(w,id)) do
@@ -525,7 +542,9 @@ function W.view(v,ui,w,S,C,j,rt)
                 elseif p.promoted then p.promoted elseif j.index and j.index[p.uid] then "Seen before" else "No prior contact"
         end
     end
-    if t.detail=="funds" then
+    if t.detail=="runs" then
+        a.runs=S.runs.panel(w,t.runs,rt)
+    elseif t.detail=="funds" then
         local funds={team={}}
         t.funds.wallTime=ui.wallTime
         t.parts.funds.view(funds,t.funds,w,S,C,rt)
@@ -629,29 +648,54 @@ local function sites(t,f)
     local cols=if n<=7 then 4 else 6
     local rows=if n<=7 then 6 elseif n<=16 then 10 else 16
     local dx,dy=(r-l)/cols,(d-u)/rows
-    local open={}
-    for j=1,rows do
-        for k=1,cols do
-            local x,y=l+(k-.5)*dx,u+(j-.5)*dy
-            if primary and math.abs(primary.x-x)<(primary.w+dx)*.5 and math.abs(primary.y-y)<(primary.h+dy)*.5 then continue end
-            local cost=0
-            for _,q in ipairs(list) do
-                if math.abs(q.px-x)<=dx*.5 and math.abs(q.py-y)<=dy*.5 then cost=100000 break end
+    -- Index pins by grid row during a glide. Test the two neighboring
+    -- rows too so a pin on a seam still penalizes both adjoining cells.
+    local xs,ys,costs=table.create(cols),table.create(rows),table.create(cols*rows,0)
+    for k=1,cols do xs[k]=l+(k-.5)*dx end
+    for j=1,rows do ys[j]=u+(j-.5)*dy end
+    for _,q in ipairs(list) do
+        local near=math.clamp(math.floor((q.py-u)/dy)+1,1,rows)
+        q.near=near
+        for j=math.max(1,near-1),math.min(rows,near+1) do
+            if math.abs(q.py-ys[j])>dy*.5 then continue end
+            local base=(j-1)*cols
+            for k=1,cols do
+                if math.abs(q.px-xs[k])<=dx*.5 then costs[base+k]=100000 end
             end
-            table.insert(open,{x=x,y=y,cost=cost})
         end
     end
+    if primary then
+        for j=1,rows do
+            if math.abs(primary.y-ys[j])>=(primary.h+dy)*.5 then continue end
+            for k=1,cols do
+                if math.abs(primary.x-xs[k])<(primary.w+dx)*.5 then costs[(j-1)*cols+k]=math.huge end
+            end
+        end
+    end
+    -- Check the nearest row first, then stop in either direction once
+    -- vertical distance alone exceeds the best cost. Keep row-major ties.
+    local horizontal=table.create(cols)
     for _,q in ipairs(list) do
         if q==primary then continue end
-        local best,score=nil,math.huge
-        for j,a in ipairs(open) do
-            local cost=(q.px-a.x)^2+(q.py-a.y)^2*1.4+a.cost
-            if cost<score then best=j score=cost end
+        local best,score=0,math.huge
+        for k=1,cols do horizontal[k]=(q.px-xs[k])^2 end
+        for dir=-1,1,2 do
+            local from=if dir<0 then q.near else q.near+1
+            for j=from,if dir<0 then 1 else rows,dir do
+                local vertical=(q.py-ys[j])^2*1.4
+                if vertical>score then break end
+                local base=(j-1)*cols
+                for k=1,cols do
+                    local slot=base+k
+                    local cost=horizontal[k]+vertical+costs[slot]
+                    if cost<score or (cost==score and slot<best) then best=slot score=cost end
+                end
+            end
         end
-        if not best then continue end
-        local p=table.remove(open,best)
+        if best==0 then continue end
+        costs[best]=math.huge
         q.w,q.h=dx-5,dy-4
-        q.x,q.y=p.x,p.y
+        q.x,q.y=xs[(best-1)%cols+1],ys[math.ceil(best/cols)]
     end
     if n==1 and not primary then
         local q=list[1]
@@ -770,24 +814,27 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
         local focus,c=q.hot,q.color
         local pop=t.pop
         local grow=if pop and pop.site==i and pop.uid==lead.uid then math.clamp(1-(clock-pop.at)/.48,0,1) else 0
-        local role=if lead.due then "Vacant" else S.rank(w,i)
-        local title=if lead.due then role else name(S,lead)
-        local groups=if b.vets then tiers(b) else nil
-        local rows={}
-        for n=1,#roles do
-            local group=groups and groups[n]
-            if not group then continue end
-            for k=1,#group,3 do
-                table.insert(rows,{title=roles[n],people=group,first=k,count=math.min(3,#group-k+1)})
+        -- Short tiles cannot show a hierarchy. Do not sort members, look
+        -- up ranks, or format names that would never reach the renderer.
+        local rows,count=nil,0
+        if sy>=60 and b.vets and b.vets[1] then
+            local groups=tiers(b)
+            rows={}
+            for n=1,#roles do
+                local group=groups[n]
+                if not group then continue end
+                count+=#group
+                for k=1,#group,3 do
+                    table.insert(rows,{title=roles[n],people=group,first=k,count=math.min(3,#group-k+1)})
+                end
             end
         end
         local detailed=sy>=340
+        local nrows=if rows then #rows else 0
         local head=if detailed then 27 elseif sy>=60 then 21 else 17
         local who=if detailed then 24 elseif sy>=60 then 18 else 16
-        local count=0
-        for _,row in ipairs(rows) do count+=row.count end
-        local step=math.min(55,math.floor((sy-120)/math.max(1,#rows)))
-        local tall=if detailed then math.min(sy,152+#rows*step) else sy
+        local step=if detailed then math.min(55,math.floor((sy-120)/math.max(1,nrows))) else 0
+        local tall=if detailed then math.min(sy,152+nrows*step) else sy
         local top=y-tall/2
         y1,y2=math.max(u,top),math.min(d,top+tall)
         local start=x-sx*.5
@@ -802,14 +849,14 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
         local tint=if grow>0 then gold else ivory
         local usable,mid=sx-12,x
         if detailed then
-            local leadY=y-(116+#rows*step)*.5+55
+            local leadY=y-(116+nrows*step)*.5+55
             local glyph=math.min(11,7+grow*5)
             write(C.sites[i].label,mid,leadY-54,head,usable,c,2)
             join(mid,leadY-20,mid,leadY-10,c,2.4)
             if not lead.due then figure(mid,leadY,glyph,tint) end
-            if not lead.due then write(role,mid,leadY+15,18,usable,grey) end
-            write(title,mid,leadY+36-grow*8,who+math.floor(8*grow),usable,tint,2)
-            if #rows>0 then
+            if not lead.due then write(S.rank(w,i),mid,leadY+15,18,usable,grey) end
+            write(if lead.due then "Vacant" else name(S,lead),mid,leadY+36-grow*8,who+math.floor(8*grow),usable,tint,2)
+            if nrows>0 then
                 local startY=leadY+who+39
                 for k,row in ipairs(rows) do
                     local ry=startY+(k-1)*step
@@ -831,8 +878,8 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
             local showRole=tall>=60 and not staff and not lead.due
             local top=y-(head+(if show then who+2 else 0)+(if staff or showRole then 20 else 0))*.5
             write(C.sites[i].label,x,top,head,usable,c,2)
-            if show then write(title,x,top+head+2-grow*4,who,usable,tint,2) end
-            if showRole then write(role,x,top+head+who+4,16,usable,grey) end
+            if show then write(if lead.due then "Vacant" else name(S,lead),x,top+head+2-grow*4,who,usable,tint,2) end
+            if showRole then write(S.rank(w,i),x,top+head+who+4,16,usable,grey) end
             if staff then
                 local base=top+head+who+6
                 local stepX=math.min(27,usable*.90/count)
@@ -860,7 +907,8 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
     local function item(s,dy,c,n,bold)
         if not s then return end
         local font=face(n,bold)
-        if width(s,font)>size-12 then font=face(math.max(14,math.floor(n*(size-12)/width(s,font))),2) end
+        local length=width(s,font)
+        if length>size-12 then font=face(math.max(14,math.floor(n*(size-12)/length)),2) end
         label(s,x+6,y+dy,size-12,c,font,.5)
     end
     local function action(id,s,n,yy)
@@ -963,16 +1011,18 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
             local q=rows[n]
             local mark=inQueue(t,q.uid)
             local lineY=y+64+(n-1)*43
-            local title=(if mark then mark.."   " else "")..name(S,q)
+            local courier=not new and S.runs and S.runs.busy(w,q.uid)
+            local title=(if courier then "Courier   /   " elseif mark then mark.."   " else "")..name(S,q)
             local span=if new then 276 else 228
             choice((if new then "recruit" else "hire")..q.uid,title,24,lineY,span,
-                if t.guard==q.uid then gold else ivory,names,mark)
+                if t.guard==q.uid or courier then gold else ivory,names,mark)
             if not new then choice("person"..q.uid,if t.guard==q.uid then (if t.down then "+" else "*") else "...",255,lineY,45,tone) end
         end
         if #rows>5 then choice(key.."All","+"..(#rows-5).."    "..(if new then "Recruits" else "Reserve"),27,y+280,273,grey) end
     end
     list(true,t.offers,109)
     list(false,t.hires,450)
+    choice("runs","Runs",1125,20,290,tone,tag,t.detail=="runs")
     choice("funds","Funds",1125,90,290,pink,tag)
     pair("Crew income",cash(z.gross),1132,157,275)
     pair("Wages",cash(z.wages),1132,192,275)
@@ -1033,6 +1083,22 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
         else
             text("Reserves  "..f.fundsText.."     Net  "..cash(f.rate).."     Upkeep  "..cash(f.upkeep).."     "..(f.cashLabel or "").." "..(f.cashChange or ""),342,519,756,ivory,regular)
         end
+    elseif detail=="runs" then
+        local board=a.runs
+        text(board.summary,345,123,750,tone,names)
+        local hint=board.help
+        for i,r in ipairs(board.rows) do
+            local y=180+(i-1)*47
+            local active=hit("run"..i,344,y-3,750,42)
+            if active then
+                hint=r.hint
+                stroke(351,y+31,math.min(209,width(r.label,names)),gold)
+            end
+            text(r.label,351,y,222,if active then gold else ivory,names,0)
+            text(r.value,580,y+2,505,if active then gold else tone,regular,1)
+        end
+        note(hint or board.rows[1].hint,429,ivory)
+        note(board.note,491,grey)
     elseif detail=="funds" then
         local c=a.cash
         text(if c.denied then "Unavailable" elseif c.confirm then "Review transfer" else "Funds",341,125,758,if c.denied then gold else pink,tag)

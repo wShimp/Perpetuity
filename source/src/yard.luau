@@ -171,39 +171,111 @@ local kana={
     {{1,2,4,4},{1,9,6,7,10,2}}, -- ン
 }
 local head,mid,tail={.57,1,.81},{.125,.97,.58},{.08,.85,.56}
-local function drizzle(t,left,top,W,H,line,image)
+-- The same three sizes recur in every stream. Resolve each pen stroke
+-- once in pixels and reuse the offsets as the letters fall. Keep only
+-- the current scale, never a history of window sizes or animation frames.
+local rain,weights
+local function strikes(scale)
+    local sets={scale=scale}
+    for n=0,2 do
+        local size=(1.58+n*.21)*scale
+        local glyphs={}
+        for i,glyph in ipairs(kana) do
+            local p=table.create(16)
+            for _,path in ipairs(glyph) do
+                for k=3,#path,2 do
+                    local j=#p
+                    p[j+1],p[j+2]=size*path[k-2],size*path[k-1]
+                    p[j+3],p[j+4]=size*path[k],size*path[k+1]
+                end
+            end
+            glyphs[i]=p
+        end
+        sets[n]=glyphs
+    end
+    return sets
+end
+local function drizzle(t,left,top,W,H,line,image,ui,ox,oy,scale)
+    local draw=ui and ui.draw_line
+    if not draw then ox,oy,scale=0,0,1 end
+    if not rain or rain.scale~=scale then rain=strikes(scale) end
+    if not weights then
+        weights={}
+        for n=4,9 do
+            local values={}
+            for j=0,n-1 do values[j]=(1-j/n)^1.35 end
+            weights[n]=values
+        end
+    end
+    local thickness=math.max(1,2.15*scale)
+    local spark,trail=math.floor(t*4),math.floor(t*1.3)
     local n=math.clamp(math.floor(W/81)+1,18,33)
+    local period=H+248
     for i=1,n do
         local x=left+W*((i-.64+((i*23)%27)/89)/n)
         local speed=85+i*37%75
-        local period=H+248
         local travel=t*speed+(i*.618034%1)*period
         local y=top+travel%period
-        local cycle=math.floor(travel/period)
-        local size=1.58+(i%3)*.21
+        local start=math.floor(travel/period)*11+i*13
+        local set=rain[i%3]
         local count=4+(i*7)%6
+        local fadeByRow=weights[count]
+        local behindText=x>12 and x<548 or x>822 and x<1435
+        local px=ox+x*scale
         for j=0,count-1 do
             local b=y-j*27
-            if b<top+2 or b>top+H-25 then continue end
-            local quiet=(b>77 and b<786 and (x>12 and x<548 or x>822 and x<1435))
+            if b<top+2 then break end
+            if b>top+H-25 then continue end
+            local quiet=(b>77 and b<786 and behindText)
                 or (b>790 and b<889) or (b<84 and x<720)
             local strength=if quiet then .31 else .89
-            local fade=strength*(1-j/count)^1.35
+            local fade=strength*fadeByRow[j]
             if j==0 then image("code",x-23,b-23,66,66,.77*strength) end
-            local seed=cycle*11+i*13+j*7+i*j+math.floor(t*(if j==0 then 4 else 1.3))
+            local seed=start+j*(7+i)+(if j==0 then spark else trail)
+            local p=set[seed%#kana+1]
             local color=if j==0 then head elseif j<3 then mid else tail
-            for _,path in ipairs(kana[seed%#kana+1]) do
-                for k=3,#path,2 do
-                    line(x+size*path[k-2],b+size*path[k-1],x+size*path[k],b+size*path[k+1],color,2.15,fade)
+            local py=oy+b*scale
+            if draw then
+                local r,g,blue=color[1],color[2],color[3]
+                for k=1,#p,4 do
+                    draw(px+p[k],py+p[k+1],px+p[k+2],py+p[k+3],r,g,blue,fade,thickness)
+                end
+            else
+                for k=1,#p,4 do
+                    line(px+p[k],py+p[k+1],px+p[k+2],py+p[k+3],color,2.15,fade)
                 end
             end
         end
     end
 end
+-- Spray edges and arrows keep their exact shape as long as the viewport
+-- is unchanged. Store only pixel geometry. Never retain a UI callback,
+-- focus state, or player data in a paint list.
+local function pen(ox,oy,scale,count)
+    local p=table.create(count*7)
+    p.ox,p.oy,p.scale=ox,oy,scale
+    return p,function(x,y,u,v,c,width,fade)
+        local i=#p
+        p[i+1],p[i+2],p[i+3],p[i+4]=ox+x*scale,oy+y*scale,ox+u*scale,oy+v*scale
+        p[i+5],p[i+6],p[i+7]=c,width*scale,fade
+    end
+end
+local function strokes(p,line,draw,highlight,opacity)
+    if draw then
+        for i=1,#p,7 do
+            local c=p[i+4] or highlight
+            draw(p[i],p[i+1],p[i+2],p[i+3],c[1],c[2],c[3],p[i+6] or opacity,math.max(1,p[i+5]))
+        end
+    else
+        for i=1,#p,7 do
+            line(p[i],p[i+1],p[i+2],p[i+3],p[i+4] or highlight,p[i+5],p[i+6] or opacity)
+        end
+    end
+end
 -- A single rough pass. The unfilled stroke runs beyond its starting
 -- point. Leave gaps in the second, dry edge of the spray.
-local function trace(image,line,id,x,y,w,h)
-    local c=tints[id]
+local function outline(x,y,w,h,c,ox,oy,scale)
+    local p,line=pen(ox,oy,scale,34)
     local path={-.026,.012,.24,-.006,.76,.004,1.014,-.01,
         .996,.24,1.005,.61,.998,1.008,.74,.996,.32,1.003,
         -.008,1.004,.004,.64,-.004,.26,.009,-.018,.156,-.006}
@@ -214,6 +286,20 @@ local function trace(image,line,id,x,y,w,h)
         line(a,b,u,v,c,2.6+i%3,.68)
         if i%3~=0 then line(a+3,b-4,a+(u-a)*.68+4,b+(v-b)*.68-3,c,1,.36) end
     end
+    return p
+end
+local edges={}
+local function trace(image,line,id,x,y,w,h,ui,ox,oy,scale)
+    local draw=ui and ui.draw_line
+    if not draw then ox,oy,scale=0,0,1 end
+    local c=tints[id]
+    -- Five fixed rectangles, each with a distinct left edge.
+    local p=edges[x]
+    if not p or p.ox~=ox or p.oy~=oy or p.scale~=scale then
+        p=outline(x,y,w,h,c,ox,oy,scale)
+        edges[x]=p
+    end
+    strokes(p,line,draw)
     image("swipe",x-10,y-10,w*.63,18,.38,c)
     image("swipe",x+w*.48,y+h-10,w*.56,17,.41,c)
     image("burst",x-62,y-39,151,99,.74,c)
@@ -221,29 +307,44 @@ local function trace(image,line,id,x,y,w,h)
     line(x+4,y+h,x+4,y+h+25,c,2,.46)
     line(x+w-23,y+h-2,x+w-24,y+h+11,c,3,.58)
 end
-function Yard.ink(v,id,line,image)
-    if id==7 then drizzle(v.wallTime or 0,0,0,1440,860,line,image) end
+function Yard.ink(v,id,line,image,ui,left,top,scale)
+    if id==7 then drizzle(v.wallTime or 0,0,0,1440,860,line,image,ui,left,top,scale) end
     if id==3 and v.teamWall then
         local roster=v.teamWall.t
         if not roster or not roster.name then image("tag1",68,3,170,81,1) end
-        if roster and roster.rosterVisible and not roster.name then trace(image,line,id,316,114,804,438) end
+        if roster and roster.rosterVisible and not roster.name then trace(image,line,id,316,114,804,438,ui,left,top,scale) end
     end
-    if id==4 and v.explore then trace(image,line,id,446,39,622,793) end
+    if id==4 and v.explore then trace(image,line,id,446,39,622,793,ui,left,top,scale) end
     if v.people and (id==5 or v.linkedHeadline) then
-        trace(image,line,5,17,124,431,717)
+        trace(image,line,5,17,124,431,717,ui,left,top,scale)
         if v.people[v.selected] then
-            trace(image,line,5,473,124,415,717)
-            trace(image,line,5,912,124,510,717)
+            trace(image,line,5,473,124,415,717,ui,left,top,scale)
+            trace(image,line,5,912,124,510,717,ui,left,top,scale)
         end
     end
 end
+-- The four false paint values take the live hover color and opacity.
+local function arrowShape(s,j,y,rise,c,ox,oy,scale)
+    local p,stroke=pen(ox,oy,scale,9)
+    local tip=y+rise
+    stroke(s*463,y+14,s*611,tip-7,c,29,.27)
+    stroke(s*476,y+12,s*551,y+rise*.4,false,10,false)
+    stroke(s*544,y+rise*.4,s*628,tip,false,15,false)
+    stroke(s*503,y+23,s*589,y+rise*.65,c,4,.8)
+    for i=-1,1,2 do
+        local u=569+i*j*35
+        local d=tip-rise*.34-i*44
+        stroke(s*u,d,s*629,tip,false,13,false)
+        stroke(s*(u-15),d+5,s*(u+25),d+(tip-d)*.54,c,5,.88)
+    end
+    stroke(s*614,tip+4,s*643,tip+rise*.11,c,5,.62)
+    return p
+end
 -- A full-resolution surface in each room. Only the selected area draws.
-function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,face,image,control,k)
-    local sw,sh=ui.viewport_size()
+local arrows={}
+function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,face,image,control,k,sw,sh)
+    if not sw then sw,sh=ui.viewport_size() end
     local cam=v.canvas
-    local z=cam.z
-    local function X(x) return 800+x*z end
-    local function Y(y) return 450+y*z end
     local w,h=sw/k,sh/k
     local l,t=800-w/2,450-h/2
     local focus=cam.focus
@@ -252,8 +353,12 @@ function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,
     local tint=Yard.color(id)
     local bw=math.max(w,h*16/9)
     local bh=bw*9/16
-    rect(l,t,w,h,black)
-    if not image("brick",800-bw/2,450-bh/2,bw,bh,1) then image("yard",l,t,w,h,.39) end
+    -- The full-bleed brick is opaque RGB. Painting black under it wastes
+    -- one full viewport of fill, especially at 4K and on integrated GPUs.
+    if not image("brick",800-bw/2,450-bh/2,bw,bh,1) then
+        rect(l,t,w,h,black)
+        image("yard",l,t,w,h,.39)
+    end
     if id then
         local child=cam.views[id]
         if not child then return end
@@ -281,34 +386,14 @@ function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,
     end
     image("tape",l-350,-244,860,752,.49,tints[1])
     image("burst",l+w-296,508,577,515,.75,tints[7])
+    local z=cam.z
+    local function X(x) return 800+x*z end
+    local function Y(y) return 450+y*z end
     local function visible(x,y,rx,ry)
         return X(x+rx)>l and X(x-rx)<l+w and Y(y+ry)>t and Y(y-ry)<450+h/2
     end
     local function paint(name,x,y,u,d,a,c)
         if visible(x,y,u*.5,d*.5) then image(name,X(x-u*.5),Y(y-d*.5),u*z,d*z,a,c) end
-    end
-    local function stroke(x,y,u,d,c,n,a)
-        line(X(x),Y(y),X(u),Y(d),c,n*z,a)
-    end
-    -- Fast strokes laid over a second pass in a different cap size.
-    local function arrow(s,j,c,active,amount)
-        local y=j*236
-        local rise=if j==0 then -12*s else j*137
-        local tip=y+rise
-        local a=(if active then .95 else .74)*amount
-        local col=if active then cream else c
-        paint("burst",s*567,y+rise*.57,254,186,a,c)
-        stroke(s*463,y+14,s*611,tip-7,c,29,.27*amount)
-        stroke(s*476,y+12,s*551,y+rise*.4,col,10,a)
-        stroke(s*544,y+rise*.4,s*628,tip,col,15,a)
-        stroke(s*503,y+23,s*589,y+rise*.65,c,4,.8*amount)
-        for i=-1,1,2 do
-            local u=569+i*j*35
-            local d=tip-rise*.34-i*44
-            stroke(s*u,d,s*629,tip,col,13,a)
-            stroke(s*(u-15),d+5,s*(u+25),d+(tip-d)*.54,c,5,.88*amount)
-        end
-        stroke(s*614,tip+4,s*643,tip+rise*.11,c,5,.62*amount)
     end
     paint("king",0,-7,437,437,1)
     paint("shrimp",101,223,98,83,.96)
@@ -328,6 +413,9 @@ function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,
         line(796,176,if over then 1016 else 979,173,tone,if over then 4 else 2,.94)
         if v.switchError then label(v.switchError,430,829,740,tints[4],face(24,true),.5) end
     end
+    local native=ui.draw_line
+    local ox,oy,scale=sw/2,sh/2,k*z
+    if not native then ox,oy,scale=800,450,z end
     for _,id in ipairs(order) do
         local r=regions[id]
         if not r then continue end
@@ -337,7 +425,16 @@ function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,
         local span=262*z
         local c=Yard.color(id)
         local sign=math.sign(r.y)
-        arrow(side,sign,c,focus==id,1)
+        local y=sign*236
+        local rise=if sign==0 then -12*side else sign*137
+        local a=if focus==id then .95 else .74
+        paint("burst",side*567,y+rise*.57,254,186,a,c)
+        local p=arrows[id]
+        if not p or p.ox~=ox or p.oy~=oy or p.scale~=scale then
+            p=arrowShape(side,sign,y,rise,c,ox,oy,scale)
+            arrows[id]=p
+        end
+        strokes(p,line,native,if focus==id then cream else c,a)
         if focus==id then image("news-mark",cx-span*.61,cy-span*.3,span*1.22,span*.6,.8,c) end
         mark(image,label,face,id,tabs[id],cx,cy,span,c,1)
     end

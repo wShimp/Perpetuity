@@ -102,6 +102,10 @@ function M.load(w,padInput,C)
     w.options.nameHeight=C.nameHeights[table.find(C.nameHeights,o.nameHeight) or 3]
     w.options.discovered=o.discovered==true
     w.options.searchTips=o.searchTips~=false
+    w.options.guidance=o.guidance==true
+    w.options.topMessages=o.topMessages==true
+    w.options.autoRoute=o.autoRoute~=false
+    w.options.offerPins=o.offerPins~=false
     w.options.easy=o.easy==true
     w.options.diagnostics=o.diagnostics==true
     w.options.sounds=o.sounds~=false
@@ -152,6 +156,12 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     v.settings[22]=restart
     v.settings[23]={"Menu layout",if ui.classic then "Classic" else "Experimental",
         "Switch between Classic tabs and the Experimental graffiti wall. Gameplay and progress stay the same."}
+    v.settings[24]={"Clear guidance",if o.guidance then "On" else "Off","Show the next contract step on the objective line when available. Story objectives take priority."}
+    v.settings[25]={"Message position",if o.topMessages then "Top center" else "Right","Move brief alerts above the phone and away from interaction prompts."}
+    v.settings[26]={"Route on acceptance",if o.autoRoute~=false then "On" else "Off","Request GPS after accepting or respawning. Existing waypoints take priority."}
+    v.settings[27]={"Job offers on map",if o.offerPins~=false then "On" else "Off","Select a waiting offer on GTA's map and move toward it to read the letter. Acceptance stays manual."}
+    v.settings[28]={"Compatibility",ui.compatStatus or "Check","Select to check the VISE runtime, campaign storage, controller and payment support."}
+    if ui.option==28 and ui.compatReport then v.settings[28][3]=ui.compatReport end
     if not Features.on(w,"sites") then
         v.settings[2][3]="Operations are paused. Your choice takes effect when you turn them back on in Gameplay."
         v.settings[13][3]=v.settings[2][3]
@@ -175,7 +185,7 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     elseif k==19 and ui.setting then
         v.index=o.cursor v.choices={}
         for i,m in ipairs(o.choices) do
-            v.choices[i]=if m.all then "All saves / "..m.to elseif m.to then "Link / "..m.to else "Per save"
+            v.choices[i]=if m.split then "Separate copy" elseif m.all then "All saves / "..m.to elseif m.to then "Link / "..m.to else "Per save"
         end
         v.confirm=o.confirm v.problem=o.problem
     end
@@ -190,7 +200,10 @@ function M.apply(ui,w,S,cfg,map,save,padInput,rt)
     local k=ui.option
     local old,offer=w.options,w.offerAt
     ui.optionError=nil
-    if k==23 then
+    if k==28 then
+        if rt.compatibility then ui.compatStatus,ui.compatReport=rt.compatibility() end
+        return
+    elseif k==23 then
         ui.switchLayout=true
         return
     elseif k==20 or k==21 then
@@ -225,6 +238,10 @@ function M.apply(ui,w,S,cfg,map,save,padInput,rt)
         elseif k==12 then o.easy=not o.easy
         elseif k==13 then o.diagnostics=not o.diagnostics
         elseif k==14 then o.sounds=not o.sounds
+        elseif k==24 then o.guidance=not o.guidance
+        elseif k==25 then o.topMessages=not o.topMessages
+        elseif k==26 then o.autoRoute=o.autoRoute==false
+        elseif k==27 then o.offerPins=o.offerPins==false
         else w.options=old return end
     end
     if not save() then
