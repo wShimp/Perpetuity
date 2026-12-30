@@ -147,7 +147,8 @@ function P.navigate(c,dt,dx,dy,move)
         end
         local changed=c.focus~=id
         c.focus=id
-        p.hover=if id then "hub:"..id else nil
+        local switch=p.free and p.x>=570 and p.x<=1030 and p.y>=131 and p.y<=191
+        p.hover=if switch then "layout" elseif id then "hub:"..id else nil
         return 0,changed,0,0
     end
     local id=c.focus

@@ -1,4 +1,4 @@
-# Perpetuity 0.6.0 Experimental
+# Perpetuity 0.6.1 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
@@ -6,7 +6,11 @@ See INSTALL.txt for setup. This experimental version may have undiscovered bugs.
 
 ## Find your way around
 
-Press **F3** in free roam, or hold **R3** and tap **D-pad Down**. Start at the crowned skunk. Contracts, Crew and Map are on the left. People, News and Options are on the right. Select a tag to open that area. Only the area you are using is drawn.
+Press **F3** in free roam, or hold **R3** and tap **D-pad Down**. With the menu open, press **Tab** or both shoulders together (**LB + RB** or **L1 + R1**) to switch layouts. If Tab opens your menu, use **F2** to switch. The choice stays with this installation across Story slots. Both layouts use the same campaign, settings, world interactions and interrogation system.
+
+**Classic** uses the compact tabs from 0.5.16. Press **Q / E** or tap a shoulder to change tabs. Use arrows, WASD or the D-pad to move, Enter or the controller confirm button to select, and Backspace or the controller back button to back out. In Crew, use **Space** or **X** on Xbox to mark recruits or select an assignment for GPS. **Menu layout** is the second item in Options.
+
+**Experimental** opens at the crowned skunk by default. Select **Use Classic** below the title or choose **Options → Display → Menu layout** to switch. Contracts, Crew and Map are on the left. People, News and Options are on the right. Select a tag to open that area. Only the area you are using is drawn.
 
 - Move the cursor with the mouse or left stick. Each tap of WASD, an arrow or the D-pad moves to the next target in that direction.
 - Hover over the Map or Crew map to zoom around the pointer with the wheel or right stick. Drag to pan. The skunk and other areas stay at a fixed size.

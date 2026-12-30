@@ -1,4 +1,4 @@
-# Building Perpetuity 0.6.0 Experimental
+# Building Perpetuity 0.6.1 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -18,6 +18,8 @@ Use the matching 0.6 installer. Package all ten Perpetuity scripts together. The
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
+Run `luau source/tests/interfacemode60.luau` and `luau source/tests/hunt5-mock.luau -a layouts` after packaging. These cover layout persistence, shortcuts, capture guards, menu transitions and the shared campaign. The F3 layout uses the runner-local storage key `PerpetuityInterface1`.
+
 Use a fresh staging folder. The optional `-ViseZip` step verifies the complete upstream archive and copies the 12 pinned components to `build/Files/VISE`. Include that folder, the license notices, current guide and INSTALL.txt with the following files.
 
 - `Files/Perpetuity` contains 54 files. Include all 26 PNGs from [source/art/InPerpetuityWalls](source/art/InPerpetuityWalls) under `scripts/InPerpetuityWalls` alongside the ten scripts, plugin, six fonts, four font licenses and seven sound cues. The 12 VISE files bring the installer manifest to 66 files.
@@ -28,7 +30,7 @@ Follow [the installation guide](INSTALL.txt). Back up saves and campaign data be
 
 ## GitHub updates
 
-The player-facing label is **0.6.0 Experimental**. Existing installers recognize the tag `v0.6.0-alpha` and archive `Perpetuity-0.6.0-Alpha-Windows.zip`. Keep those names for compatibility.
+The player-facing label is **0.6.1 Experimental**. Existing installers recognize the tag `v0.6.1-alpha` and archive `Perpetuity-0.6.1-Alpha-Windows.zip`. Keep those names for compatibility.
 
 The build runs the offline installer tests in `installer/UpdateTests.cs`. Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
 

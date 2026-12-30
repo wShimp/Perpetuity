@@ -319,6 +319,15 @@ function Yard.canvas(ui,v,angle,draw,regions,hub,tabs,order,rect,dot,line,label,
         label(event.place,X(-420),Y(340),840*z,cream,face(31*z,3),.5)
     end
     label("Perpetuity",X(-425),Y(-386),850*z,cream,face(85*z,3),.5)
+    if v.switchKey then
+        local over=cam.pointer.hover=="layout"
+        local tone=if over then cream else tints[4]
+        label("Experimental",570,144,192,cream,face(25,true),1)
+        line(784,145,774,170,cream,3,.8)
+        label(v.switchKey.."   Use Classic",796,144,232,tone,face(24,true))
+        line(796,176,if over then 1016 else 979,173,tone,if over then 4 else 2,.94)
+        if v.switchError then label(v.switchError,430,829,740,tints[4],face(24,true),.5) end
+    end
     for _,id in ipairs(order) do
         local r=regions[id]
         if not r then continue end

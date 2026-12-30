@@ -1399,5 +1399,8 @@ function Display.draw(ui,v,angle)
     else personnel.yard.transition(ui,v,angle,drawPage) end
     personnel.pointer.draw(ui,v)
 end
+-- Both layouts draw from the same bounded set of VISE fonts.
+Display.classicFont=font
+Display.classicPortrait=portrait
 return Display
 

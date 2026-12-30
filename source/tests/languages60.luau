@@ -19,6 +19,8 @@ for _,dictionary in ipairs(catalogs) do
     end
 end
 assert(words.Crew and words.Language and words["Per save"] and letters["Kind regards, John Dog"])
+assert(words.Classic and words.Experimental and words["Menu layout"] and words["Switch to Experimental"])
+assert(stories["Return to the target's last known location."])
 assert(stories["Choose the language for menus, alerts, conversations, news and John Dog's letters. This preference follows your campaign."])
 for slot,lang in ipairs({"fr","es"}) do
     L.select(lang)

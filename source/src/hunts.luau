@@ -134,6 +134,23 @@ function H.sector(h,x,y)
 end
 -- Only the enclosure gets the bearing. Other UI surfaces use this reminder.
 H.reminder="Check John Dog's email for directions."
+-- Adapted from Bessv2's Perpetuity Extended steps.luau (MIT). Only the
+-- F3 hint changes. Never expose the position of an unidentified target.
+function H.returnHint(h,rt,live)
+    if not h.found or live or not rt.x or not rt.y then
+        rt.returningTo=nil
+        return
+    end
+    local x,y=h.lastX or h.x,h.lastY or h.y
+    -- Use a smaller radius on the return trip so the prompt stays steady
+    -- when the player is right on the edge of the search area.
+    local limit=h.radius+(if rt.returningTo==h then 60 else 135)
+    if (rt.x-x)^2+(rt.y-y)^2>limit^2 then
+        rt.returningTo=h
+        return "Return to the target's last known location."
+    end
+    rt.returningTo=nil
+end
 local function directions(h)
     if h.field then return "Look "..h.field.."." end
     if not h.seed then return nil end

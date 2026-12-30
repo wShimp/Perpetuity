@@ -1,6 +1,6 @@
 // Edit correspondence directly in src/dispatches.luau.
 const fs=require("node:fs"),path=require("node:path");
-const buildVersion="0.6.0";
+const buildVersion="0.6.1";
 const base=path.resolve(__dirname,'release/Perpetuity');
 const read=file=>fs.readFileSync(path.join(__dirname,'src',file+'.luau'),'utf8').replace(/^\uFEFF/,'').trim();
 const portrait=fs.readFileSync(path.join(__dirname,'art','JohnDog.spans'),'ascii');
@@ -56,7 +56,8 @@ fs.writeFileSync(path.join(base,'scripts/lib/inperpetuity_content.luau'),content
 // Load independent team systems separately so capture and mesh data can grow
 // without exceeding the host's per-module size limit.
 const personnel=compact(('local cliModule=require\nlocal modules=if type(vise)=="table" then require("inperpetuity_world") else cliModule("./inperpetuity_world")\nlocal Figure=modules.figure\nlocal Upgrades,Bodyguard=modules.gameplay.upgrades,modules.gameplay.bodyguard\n'+section("Optics","optics")+section("Economy","economy")+section("FamilyView","familyview")+section("World","catalog")+section("Districts","districts")+section("Tips","tips")+section("Venues","venues")+section("ScenePlay","sceneplay")+section("DriveBy","driveby")+section("Memorials","memorials")+section("Encounters","encounters")+section("Ownership","ownership")+section("Notices","notices")+section("Journal","history")+section("GivenNames","givennames")+section('Pointer','wallpointer')+section('WallOptions','walloptions')+section('Yard','yard')+section('SiteView','siteview')+section('PaintMap','paintmap')+section('Broadcast','broadcast')+section('CrewName','crewname')+section('Crew','crew')+
-  '\nreturn {siteView=SiteView,pointer=Pointer,wallOptions=WallOptions,yard=Yard,paintMap=PaintMap,broadcast=Broadcast,parking=DriveBy.parking,modules=modules,optics=Optics,economy=Economy,familyView=FamilyView,world=World,venues=Venues,districts=Districts,tips=Tips,encounters=Encounters,ownership=Ownership,notices=Notices,figure=Figure,journal=Journal,given=GivenNames,bodyguard=Bodyguard,crewName=CrewName,crew=Crew}\n').replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
+  '\nlocal function classicModel(components,Team)\n'+section('ClassicModel','classicmodel')+'\nreturn ClassicModel\nend\n'+
+  '\nreturn {classicModel=classicModel,siteView=SiteView,pointer=Pointer,wallOptions=WallOptions,yard=Yard,paintMap=PaintMap,broadcast=Broadcast,parking=DriveBy.parking,modules=modules,optics=Optics,economy=Economy,familyView=FamilyView,world=World,venues=Venues,districts=Districts,tips=Tips,encounters=Encounters,ownership=Ownership,notices=Notices,figure=Figure,journal=Journal,given=GivenNames,bodyguard=Bodyguard,crewName=CrewName,crew=Crew}\n').replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
 if(Buffer.byteLength(personnel)>262144) throw Error("VISE crew module size limit exceeded");
 fs.writeFileSync(path.join(base,'scripts/lib/inperpetuity_crew.luau'),personnel);
 const library=compact(librarySource.replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
@@ -74,13 +75,24 @@ if(Buffer.byteLength(handwriting)>262144) throw Error("VISE handwriting size lim
 for(const dir of [path.join(base,'scripts/lib'),path.join(__dirname,'lib')]) fs.writeFileSync(path.join(dir,'inperpetuity_handwriting.luau'),handwriting)
 const importCatalogs=require('./i18n/build.cjs')(base)
 // Independent field systems load once, before the UI and campaign.
-const gameplay=compact((section('Upgrades','upgrades')+section('HomeProps','homeprops')+section('Home','home')+section('Progress','progress')+section('Neighborhoods','neighborhoods')+section('Bodyguard','bodyguard')+section('Assault','assault')+section('Raid','raid')+section('Convoy','convoy')+section('Transit','transit')+section('Funds','funds')+section('Orders','orders')+'\nreturn {upgrades=Upgrades,home=Home,progress=Progress,neighborhoods=Neighborhoods,bodyguard=Bodyguard,assault=Assault,raid=Raid,transit=Transit,funds=Funds,orders=Orders}\n').replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
-if(Buffer.byteLength(gameplay)>262144) throw Error('VISE gameplay size limit exceeded');
+// Create Classic on first use. Keep both renderers on the same runtime,
+// modules and update manifest, including for existing installations.
+const classic=`
+local function classic(personnel,components,content,shared)
+local modules=personnel.modules
+local Notices,Team,Mail,ControlPass=personnel.notices,content.team,content.mail,content.control
+local Controller,Figure,People,Emblems=content.controller,components.figure,components.people,content.emblems
+local Locale=modules.locale
+`+section('ClassicView','classicview')+'\nlocal Display=ClassicView(personnel,components,content,shared,Locale)\n'+
+  section('ClassicInput','classicinput')+
+  '\nreturn {display=Display,input=ClassicInput,model=personnel.classicModel(components,Team)}\nend\n';
+const gameplay=compact((section('Upgrades','upgrades')+section('HomeProps','homeprops')+section('Home','home')+section('Progress','progress')+section('Neighborhoods','neighborhoods')+section('Bodyguard','bodyguard')+section('Assault','assault')+section('Raid','raid')+section('Convoy','convoy')+section('Transit','transit')+section('Funds','funds')+section('Orders','orders')+classic+'\nreturn {classic=classic,upgrades=Upgrades,home=Home,progress=Progress,neighborhoods=Neighborhoods,bodyguard=Bodyguard,assault=Assault,raid=Raid,transit=Transit,funds=Funds,orders=Orders}\n').replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
+if(Buffer.byteLength(gameplay)>262144) throw Error('VISE gameplay size limit exceeded: '+Buffer.byteLength(gameplay));
 for(const dir of [path.join(base,'scripts/lib'),path.join(__dirname,'lib')]) fs.writeFileSync(path.join(dir,'inperpetuity_gameplay.luau'),gameplay);
-const world=compact((importCatalogs+'\nlocal import=require\nlocal Gameplay=if type(vise)=="table" then require("inperpetuity_gameplay") else import("./inperpetuity_gameplay")\nlocal Upgrades=Gameplay.upgrades\n'+section('Controller','controller')+section('Locale','locale')+section('Figure','figure')+section('Emblems','emblems')+section('MapMarkers','markers')+
+const world=compact((importCatalogs+'\nlocal import=require\nlocal Gameplay=if type(vise)=="table" then require("inperpetuity_gameplay") else import("./inperpetuity_gameplay")\nlocal Upgrades=Gameplay.upgrades\n'+section('Mode','interfacemode')+section('Controller','controller')+section('Locale','locale')+section('Figure','figure')+section('Emblems','emblems')+section('MapMarkers','markers')+
   section('LiveView','liveview')+section('Radio','radio')+section('PaperWall','paperwall')+
   '\nlocal function display(personnel,components,content)\nlocal modules=personnel.modules\nlocal Notices,Team=personnel.notices,content.team\n'+
-  section('Portrait','portrait')+section('Lineup','lineup')+section('Interface','display')+'\nreturn Interface\nend\nreturn {controller=Controller,paperWall=PaperWall,liveView=LiveView,locale=Locale,figure=Figure,emblems=Emblems,markers=MapMarkers,display=display,gameplay=Gameplay,transit=Gameplay.transit,radio=Radio}\n')
+  section('Portrait','portrait')+section('Lineup','lineup')+section('Interface','display')+'\nreturn Interface\nend\nreturn {mode=Mode,controller=Controller,paperWall=PaperWall,liveView=LiveView,locale=Locale,figure=Figure,emblems=Emblems,markers=MapMarkers,display=display,gameplay=Gameplay,transit=Gameplay.transit,radio=Radio}\n')
   .replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
 if(Buffer.byteLength(world)>262144) throw Error('VISE world module size limit exceeded: '+Buffer.byteLength(world));
 for(const dir of [path.join(base,'scripts/lib'),path.join(__dirname,'lib')]) fs.writeFileSync(path.join(dir,'inperpetuity_world.luau'),world);

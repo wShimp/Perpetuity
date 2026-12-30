@@ -2,14 +2,14 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.6.0 Experimental
+# Perpetuity 0.6.1 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.0-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.0-alpha/Perpetuity-0.6.0-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.0-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.1-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.1-alpha/Perpetuity-0.6.1-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.1-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
 
 > **Experimental build. Expect bugs.** Back up your Story Mode saves and Perpetuity campaign together. Use a separate Story slot with **Per save** enabled. Controls, site encounters and wardrobe or locker interactions still need in-game testing across runners. The tag and ZIP retain “alpha” for compatibility with existing installers.
 
@@ -34,7 +34,9 @@ You need game build **1.0.2.1** and a compatible Windows x64 runner. Back up you
 2. Select the runner you play with. Use **Browse** if needed. Review the version and choose **Install** or **Update to**. Setup backs up changed files. The installer is unsigned. Keep antivirus enabled and pause if anything is blocked.
 3. In Story Mode free roam, press **F3** or hold **R3** and tap **D-pad Down**.
 
-In 0.6.0, each of the six tags on the opening wall leads to a painted section. Point with the mouse or left stick. Tap **WASD**, an arrow key or the D-pad to move between controls. Click or press **Enter**, **A** or **Cross** to open a tag. Use the wheel or right stick to zoom on Map and Crew or to scroll the newspaper in News. **Backspace**, **B** or **Circle** takes you back one level. Your menu hotkey closes the menu directly.
+**Prefer the old F3 menu?** Press **Tab** or both controller shoulders together to switch between **Classic** and **Experimental**. If you bound Tab to open the menu, use **F2** instead. You can also select **Use Classic** on the wall or **Menu layout** in Options. Your campaign and in-world controls stay the same. In Classic, use **Q / E** or the shoulders to switch tabs.
+
+In Experimental, each of the six tags on the opening wall leads to a painted section. Point with the mouse or left stick. Tap **WASD**, an arrow key or the D-pad to move between controls. Click or press **Enter**, **A** or **Cross** to open a tag. Use the wheel or right stick to zoom on Map and Crew or to scroll the newspaper in News. **Backspace**, **B** or **Circle** takes you back one level. Your menu hotkey closes the menu directly.
 
 **Options → System → Language** offers English, Français and Español. Some text may still appear in English.
 
@@ -42,11 +44,11 @@ In 0.6.0, each of the six tags on the opening wall leads to a painted section. P
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.0 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.1 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.0-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.1-alpha)
 
 ## Report a bug
 

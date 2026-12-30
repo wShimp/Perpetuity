@@ -149,7 +149,9 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     }
     local restart=table.remove(v.settings)
     if ui.radio then ui.radio.rows(v.settings,20) end
-    table.insert(v.settings,restart)
+    v.settings[22]=restart
+    v.settings[23]={"Menu layout",if ui.classic then "Classic" else "Experimental",
+        "Switch between Classic tabs and the Experimental graffiti wall. Gameplay and progress stay the same."}
     if not Features.on(w,"sites") then
         v.settings[2][3]="Operations are paused. Your choice takes effect when you turn them back on in Gameplay."
         v.settings[13][3]=v.settings[2][3]
@@ -159,7 +161,7 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     end
     v.selected=ui.option
     v.nav="Setting"
-    v.primary=if ui.option==#v.settings then (if ui.restartConfirm then "Confirm" else "Restart") elseif ui.option==1 or ui.option==15 then "Open" elseif ui.option>=3 and ui.option<=8 or ui.option==16 then "Choose" else "Toggle"
+    v.primary=if ui.option==22 then (if ui.restartConfirm then "Confirm" else "Restart") elseif ui.option==1 or ui.option==15 then "Open" elseif ui.option>=3 and ui.option<=8 or ui.option==16 then "Choose" else "Toggle"
     if ui.option==checkRow then
         v.update=u
         v.primary=if u.waiting then nil elseif u.state=="Not checked" then "Check" else "Check again"
@@ -188,7 +190,10 @@ function M.apply(ui,w,S,cfg,map,save,padInput,rt)
     local k=ui.option
     local old,offer=w.options,w.offerAt
     ui.optionError=nil
-    if k==20 or k==21 then
+    if k==23 then
+        ui.switchLayout=true
+        return
+    elseif k==20 or k==21 then
         ui.radioError=not ui.radio.toggle(k-19,rt) or nil
         return
     elseif k==19 then

@@ -1,7 +1,7 @@
 -- One row of categories, with the live settings painted directly underneath.
 local O={}
 local tabs={"Gameplay","Display","Alerts & jobs","System"}
-local groups={{},{2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20},{15,16,17,18,19,22}}
+local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20},{15,16,17,18,19,22}}
 for i=1,15 do groups[1][i]=i end
 function O.cancel(ui)
     ui.setting=nil ui.binding=nil ui.bindError=nil ui.direct=nil ui.optionError=nil

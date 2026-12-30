@@ -1,4 +1,17 @@
 {
+ "Classic": ["Classique","Clásica"],
+ "Experimental": ["Expérimental","Experimental"],
+ "Use Classic": ["Classique","Usar clásica"],
+ "Switch to Experimental": ["Mode expérimental","Usar experimental"],
+ "Menu layout": ["Style du menu","Estilo del menú"],
+ "Switch between Classic tabs and the Experimental graffiti wall. Gameplay and progress stay the same.": [
+  "Alternez entre les onglets classiques et le mur de graffitis expérimental. Le jeu et votre progression restent inchangés.",
+  "Alterna entre las pestañas clásicas y el muro de grafitis experimental. El juego y tu progreso siguen igual."
+ ],
+ "Layout changed for this session only.": ["Style modifié pour cette session uniquement.","Estilo cambiado solo para esta sesión."],
+ "Menu draw failed. Using the other layout this session.": ["Erreur d’affichage. Autre style actif pour cette session.","Error de visualización. Se usará el otro estilo esta sesión."],
+ "Return to the target's last known location.": ["Retournez à la dernière position connue de la cible.","Vuelve a la última ubicación conocida del objetivo."],
+ "Choose which Perpetuity features are active in this campaign.": ["Choisissez les fonctions de Perpetuity pour cette campagne.","Elige las funciones de Perpetuity para esta campaña."],
  "Listen at meetings or ask an ally from this gang.": [
   "Écoutez une réunion ou retrouvez un allié de ce gang.",
   "Escucha una reunión o visita a un aliado de la banda."

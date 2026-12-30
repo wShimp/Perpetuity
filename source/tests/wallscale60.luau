@@ -117,7 +117,7 @@ local function check(z)
         assert(accept and ui.choice==i)
     end
     local settings={}
-    for i=1,22 do settings[i]={"Setting "..i,"Off","Help"} end
+    for i=1,23 do settings[i]={"Setting "..i,"Off","Help"} end
     settings[3][2],settings[4][2],settings[5][2]="Constant","Everyone nearby","80%"
     local a=c.states[7]
     a.category,a.option=2,5

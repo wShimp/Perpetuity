@@ -2953,6 +2953,73 @@ end
 local hook
 fake.spawn={on_ped=function(f) hook=f return 1 end}
 advance(4)
+if ...=="layouts" then
+    local gameplay=require("../release/Perpetuity/scripts/lib/inperpetuity_gameplay")
+    local factory,wall=gameplay.classic,Interface.draw
+    local view,renderer
+    gameplay.classic=function(...)
+        local api=factory(...)
+        local paint=api.display.draw
+        api.display.draw=function(u,v,a) view,renderer=v,"classic" paint(u,v,a) end
+        return api
+    end
+    Interface.draw=function(u,v,a) view,renderer=v,"wall" wall(u,v,a) end
+    local function tap(k)
+        advance(1,k) advance(2)
+        assert(not string.find(logs or "","error") and not string.find(logs or "","fault"),logs)
+    end
+    local function layout(name)
+        assert(renderer==name and view.open,tostring(logs).." / "..table.concat(drawn," | "))
+        assert(view.switchKey and (not not view.classic)==(name=="classic"))
+    end
+    local function choice() return extraSlots.PerpetuityInterface1.layout end
+    tap("F3") layout("wall")
+    assert(view.tabs and not extraSlots.PerpetuityInterface1)
+    local original={w.job,w.pending,w.crew,w.bases,w.options,bank,w.seq}
+    local options=table.clone(w.options)
+    tap(9) layout("classic")
+    assert(view.tabs and choice()=="classic")
+    for _,id in ipairs({1,3,4,5,6,7}) do
+        if id~=1 then tap("E") end
+        layout("classic")
+        assert(view.tabs and view.tab==id,"tab "..id.." got "..tostring(view.tab))
+        tap("ENTER") layout("classic")
+        assert(not view.tabs and view.tab==id)
+        if id==7 then
+            assert(view.settings[23][2]=="Classic")
+            tap("DOWN") assert(view.selected==23)
+            tap("DOWN") assert(view.selected==2)
+            tap("UP") assert(view.selected==23)
+            tap(9) layout("wall")
+            assert(view.tab==7 and view.selected==23 and view.settings[23][2]=="Experimental",tostring(view.tab).." / "..tostring(view.selected).." / "..tostring(view.pointer.hover))
+            tap("ENTER") layout("classic")
+            assert(view.tab==7 and view.selected==23)
+            tap("ENTER") layout("wall")
+            assert(choice()=="experimental")
+            tap(9) layout("classic")
+        end
+        tap("BACKSPACE") layout("classic")
+    end
+    tap("F3") assert(not view.open)
+    tap("F3") layout("classic")
+    held="LB" advance(1,"LB")
+    assert(view.tabs and view.tab==1)
+    tap("RB") held=nil advance(2)
+    layout("wall") assert(choice()=="experimental" and view.tabs)
+    listeners["inperpetuity.wall.pointer"]({w=sw,h=sh,x=0,y=0,dx=80*sw/1600,dy=-294*sh/900,wheel=0,relative=true})
+    advance(2) assert(view.canvas.pointer.hover=="layout")
+    held="LMB" advance(1,"LMB") held=nil advance(2)
+    layout("classic") assert(choice()=="classic")
+    held="RB" advance(2,"RB") held=nil advance(2)
+    assert(view.tab==3)
+    tap(9) layout("wall") assert(view.tab==3)
+    tap(9) layout("classic") assert(view.tab==3)
+    assert(original[1]==w.job and original[2]==w.pending and original[3]==w.crew and original[4]==w.bases)
+    assert(original[5]==w.options and original[6]==bank and original[7]==w.seq)
+    for k,v in pairs(options) do assert(w.options[k]==v,k) end
+    print("PASS both F3 layouts, six sections, keyboard, options, shoulders, reopening and unchanged campaign")
+    return
+end
 local function civilians(x,y,z)
     for n=0,7 do
         assert(not hook({source="game_hook",x=x+32+n*4,y=y,z=z,model="0xFD8BE3600D59CC8B"}))
@@ -3362,7 +3429,7 @@ if not lethal then
     assert(view.selected==12 and #view.settings>=19 and view.settings[12][1]=="Easy contract mode")
     assert(view.settings[12][2]=="Off" and not w.options.easy and view.settings[15][1]=="Map Key")
     assert(view.settings[16][1]=="Menu hotkey" and view.settings[17][1]=="Check for updates")
-    assert(view.settings[19][1]=="Campaign saving" and view.settings[#view.settings][1]=="Restart mod")
+    assert(view.settings[19][1]=="Campaign saving" and view.settings[22][1]=="Restart mod" and view.settings[23][1]=="Menu layout")
     enter("ENTER")
     local pin=assert(findMarker("Target - "..j.name))
     assert(w.options.easy and store.options.easy and view.settings[12][2]=="On")

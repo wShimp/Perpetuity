@@ -1,4 +1,4 @@
-PERPETUITY   /   0.6.0 EXPERIMENTAL
+PERPETUITY   /   0.6.1 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. Controls, site behavior and native storage interactions still
@@ -32,15 +32,18 @@ QUICK INSTALL AND UPDATES
    If VISE needs to change, confirm the shared runtime update separately.
 
 4. Start Story Mode. In free roam press F3 or hold R3 and tap D-pad Down.
-   Use your chosen key if you changed the hotkey. Move with the mouse
-   or left stick, or tap WASD, arrows or D-pad to snap between controls.
-   Click or press Enter, A or Cross to open a section. Use the wheel
-   or right stick over either map to zoom or in News to scroll.
-   Backspace, B or Circle goes back. The menu hotkey closes the wall.
-   When the VISE phone bridge is available, the Perpetuity app on
-   the in-game phone opens the same wall. Look for the crowned skunk.
-   Check Options for the installed version. Options > System > Language
-   offers English, French and Spanish. Some text may remain in English.
+   Use your chosen key if you changed the hotkey. With the menu open,
+   press Tab (F2 if Tab opens the menu), LB + RB or L1 + R1 to switch
+   between Classic and Experimental. Setup keeps the same campaign.
+
+   Classic uses Q and E or the shoulder buttons for tabs. Use WASD,
+   arrows or D-pad to move. Menu layout is the second item in Options.
+   Experimental opens at the crowned skunk. Select Use Classic there
+   or change Options > Display > Menu layout. Move with mouse or left
+   stick. Use the wheel or right stick over either map or the newspaper.
+   Select with Enter, A or Cross. Backspace, B or Circle goes back.
+   The menu hotkey closes either layout. Check Options for version
+   and language. Some text may remain in English.
 
    In Options > Gameplay, choose Contracts only or turn individual
    features on or off for this campaign. Options > System > Campaign

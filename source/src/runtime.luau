@@ -50,6 +50,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local launcher=content.launcher(vise,log)
     ui.updates=components.options.updates(vise)
     local defaults=table.clone(ui)
+    local layout=modules.mode.new(vise.storage)
     local blockGame,guardKeys=ControlPass(vise,log)
     local padInput=Controller(vise.input,cfg,call,log,vise.events)
     local operations,allSites,known={},{},{}
@@ -58,7 +59,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local order,owners={},{}
     for n,id in ipairs(S.teams) do order[id]=n end
     local function groupSites()
-        local selected=ui.explore and ui.explore.selected
+        local selected=if ui.classic then operations[ui.ops] else ui.explore and ui.explore.selected
         local changed=not ui.sorted
         for _,i in ipairs(allSites) do
             local owner=w.bases[i].owner
@@ -80,6 +81,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             end)
             ui.ops=if selected then table.find(operations,selected) else nil
         end
+        if ui.classic then ui.ops=math.clamp(ui.ops or 1,1,math.max(1,#operations)) end
         ui.sorted=true
     end
     GameKit.install({hooks={},busy=function() return ui.open end})
@@ -159,6 +161,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         S.crew.identity(w)
         if journal then journal.families=nil journal.search=nil end
         Display.useGroups(C.groups)
+        if layout.api then layout.api.display.useGroups(C.groups) end
         if map.crewStyle then map.crewStyle() end
     end
     local function validateSource(value)
@@ -420,12 +423,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     -- forced story interruptions, missing HUD callbacks and capture errors.
     local function releaseWall()
         pointer.close()
+        ui.classic=nil ui.switchLayout=nil
         ui.canvas=nil ui.binding=nil ui.setting=nil ui.direct=nil ui.naming=nil
         ui.changed=true
         rt.blind=nil rt.releaseAt=nil
     end
     local function stop()
         if studio then studio.close() end
+        if layout.api and layout.api.display.release then layout.api.display.release(vise.ui) end
         releaseWall()
         rt.drawFault=nil rt.blind=nil rt.releaseAt=nil
         rt.wallHeld=nil rt.wallClock=nil
@@ -2476,6 +2481,36 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         ui=s
         padInput.gate()
     end
+    -- Keep transitions in the existing input lease. Only transient presentation
+    -- state is rebuilt, never the campaign or its gameplay services.
+    function layout.start(swap)
+        local previous=ui
+        local tab=swap and not previous.tabs and previous.tab
+        if layout.read() then
+            if not layout.api then
+                layout.api=modules.gameplay.classic(personnel,components,content,Display)
+                layout.api.display.useGroups(C.groups)
+            end
+            pointer.close()
+            ui=table.clone(defaults)
+            ui.progress,ui.localize,ui.gamepad=previous.progress,previous.localize,previous.gamepad
+            layout.api.input.open(ui)
+            if tab then layout.api.input.select(ui,tab,w,S,C,journal) end
+        else
+            startWall()
+            if tab then
+                -- Classic has keyboard/pad focus. A parked cursor in the
+                -- middle of the screen must not pick an unrelated row.
+                ui.canvas.pointer.free=false
+                switchSection(ui.canvas,tab)
+                if tab==7 then ui.category=2 ui.features=nil ui.option=23 ui.atTab=nil end
+            end
+        end
+        ui.filter,ui.order,ui.family,ui.rank=previous.filter,previous.order,previous.family,previous.rank
+        if swap then ui.wallTime=previous.wallTime end
+        if tab then ui.person,ui.feed,ui.mail=previous.person,previous.feed,previous.mail end
+        padInput.gate()
+    end
     local function wallInput(dt,pressed)
         local c=ui.canvas
         local localPointer=ui.pointer
@@ -2495,6 +2530,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if not c.active then
             ui.aimed=c.focus~=nil ui.tab=c.focus or 1
             if back then ui.open=false padInput.gate()
+            elseif enter and p.hover=="layout" then ui.switchLayout=true
             elseif enter and c.focus then switchSection(c,c.focus) end
             return
         end
@@ -2572,7 +2608,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             log("Menu toggle / "..(if phone then "phone" elseif ui.gamepad then "pad" else padInput.keyName).." / "..tostring(ui.open))
             ui.tab=1 ui.aimed=false
             if ui.open then Notices.menu(vise,w,rt) ui.option=1 ui.person=1 ui.feed=1 end
-            if ui.open then startWall() end
+            if ui.open then layout.start(false) end
             rt.answerCard=nil
             return
         end
@@ -2630,6 +2666,12 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 end
             end
             return
+        end
+        if layout.shortcut(input,padInput,ui) then ui.switchLayout=true return end
+        if ui.classic then
+            return layout.api.input.controls(ui,w,S,C,rt,journal,padInput,dt,pressed,{
+                input=input,cfg=cfg,save=save,action=action,crewLabel=crewLabel,search=search,
+                flush=flush,outside=outside,map=map,operations=operations,groupSites=groupSites,filters=filters,known=known})
         end
         local dx,dy,enter,back=wallInput(dt,pressed)
         if dx==nil then return end
@@ -2934,7 +2976,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         end
     end
 
-    local menuKeys={cfg.key,cfg.intelKey,"ENTER","BACKSPACE","DELETE","SPACE","UP","DOWN","LEFT","RIGHT","W","A","S","D","LMB","RMB"}
+    local menuKeys={cfg.key,cfg.intelKey,"ENTER","BACKSPACE","DELETE","SPACE","UP","DOWN","LEFT","RIGHT","W","A","S","D","LMB","RMB","Q","E",9,"F2"}
     local menuButtons={"A","B","X","Y","LB","RB","RS","DPAD_DOWN","DPAD_UP","DPAD_LEFT","DPAD_RIGHT"}
     -- Only the buttons held on the closing frame can keep the release guard
     -- alive. Starting a different gameplay action must not extend capture.
@@ -2962,6 +3004,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             if rt.drawFault or now-rt.blind>=1500 then
                 -- Discard only the failed wall. The next opener creates a
                 -- fresh canvas without touching the campaign or the bank.
+                if rt.drawFault and ui.open then layout.recover() end
                 ui.open=false ui.talk=nil ui.releasing=false ui.naming=nil ui.canvas=nil
                 if previousTalk then people.talking(nil) end
                 releaseWall() padInput.listen(false) padInput.reset()
@@ -3005,6 +3048,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if not ui.releasing then
             rt.releaseAt=nil
             controls(math.clamp(dt,0,.5),toggle,phone,chord)
+        end
+        if ui.open and ui.switchLayout then
+            ui.switchLayout=nil
+            layout.swap()
+            layout.start(true)
         end
         if ui.open and ui.canvas and ui.canvas.out then switchSection(ui.canvas,0) end
         if previousTalk~=ui.talk and not (ui.talk and ui.talk.house) and not (previousTalk and previousTalk.house) then people.talking(ui.talk) end
@@ -3089,7 +3137,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             return v
         end
         v.broker=cfg.broker
-        if ui.tab==1 and not ui.tabs and w.echoPending and ui.canvas.active and ui.canvas.focus==1 then
+        if ui.tab==1 and not ui.tabs and w.echoPending and (ui.classic or ui.canvas and ui.canvas.active and ui.canvas.focus==1) then
             for i=1,Mail.rows(w) do
                 local key,closed=Mail.thread(w,i)
                 if key==97 and closed then
@@ -3115,7 +3163,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             end
         end
         if rt.noSave or storage.deferred then v.alert="Save failed. Retrying. Check vise.log before leaving." end
-        if ui.tabs then v.crewLabel=C.groups[CREW].label return v end
+        if ui.tabs and not ui.classic then v.crewLabel=C.groups[CREW].label return v end
+        if ui.classic and (v.tab==4 or v.tab==3 or ui.fam or ui.raidOrder) then return v end
         if v.tab==1 then
             local paused=not enabled(w,"contracts") and not (j and j.active)
             v.total=Mail.rows(w)
@@ -3192,10 +3241,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                     end
                     if h and j.active then
                         v.retrySpawn=true
+                        if w.options.searchTips~=false and h.found then
+                            v.jobHint=S.hunts.returnHint(h,rt,dest and dest.handle) or v.jobHint
+                        end
                         if ui.retryJob==j and ui.retryUntil>v.wallTime then
                             v.answer=nil
                             v.jobHint=if search.lead(w) then (if h.found then j.name.." is in the area." else S.hunts.reminder) else ui.retryNote
-                        elseif ui.pane=="actions" and ui.choice==1 then
+                        elseif (ui.pane=="actions" or (ui.classic and not ui.pane)) and ui.choice==1 then
                             v.jobHint=if not search.near(w) then "Approach the search area to retry." elseif search.lead(w) then "The target is already here."
                                 else "Try another spot nearby. Your contract and bonuses stay intact."
                         end
@@ -3256,7 +3308,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             local q=journal:preview(ui)
             v.find=journal:filters(C,S.teams,q)
             v.list=personnel.pointer.peopleList(v.find)
-            local count=v.list.count
+            local count=if ui.classic then 6 else v.list.count
             local first=math.clamp(ui.first or 1,math.max(1,q.person-count+1),math.max(1,q.person))
             rows,total,loading=journal:find(C,S.teams,q,first,count)
             v.find.loading=loading
@@ -3266,10 +3318,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 local origin=math.clamp(first,1,math.max(1,total-count+1))
                 if origin~=first then first=origin rows=journal:find(C,S.teams,q,first,count) end
                 personnel.pointer.peopleRange(v.list,first,total)
-                v.list.drag=ui.canvas.dragOwner==5
+                v.list.drag=ui.canvas and ui.canvas.dragOwner==5
             end
             ui.first=first v.onFilter=ui.onFilter
-            if not ui.tabs and not ui.pointer.free then ui.pointer.focus=if ui.onFilter then "filters" elseif ui.findCol then "filter:"..ui.findCol..":+" else "person:"..q.person end
+            if not ui.classic and not ui.tabs and not ui.pointer.free then ui.pointer.focus=if ui.onFilter then "filters" elseif ui.findCol then "filter:"..ui.findCol..":+" else "person:"..q.person end
             if q==ui and not loading then ui.total=total end
             v.first=first v.total=total
             v.people=rows v.filter=q.filter v.selected=q.person-first+1
@@ -3304,14 +3356,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 local recruit=p.owner==CREW and S.crew.find(w,p.uid)
                 v.memory=people.memory.view(p.uid,recruit)
                 if v.memory and recruit then v.memory.trust=recruit.trust end
-                if ui.canvas.active and ui.canvas.focus==5 and not loading and not ui.tabs and p.owner~="Animal" and not ui.filterCursor and not ui.findCol and not ui.inspect then
+                if (ui.classic or ui.canvas and ui.canvas.active and ui.canvas.focus==5) and not loading and not ui.tabs and p.owner~="Animal" and not ui.filterCursor and not ui.findCol and not ui.inspect then
                     v.live=modules.liveView.find(context(),GameKit,p.uid)
                     if v.live then
                         v.live.name=p.name
                         v.live.show=false
                     end
                 end
-                if studio and ui.canvas.active and ui.canvas.focus==5 and not loading and p.owner~="Animal" and not ui.tabs and storage then
+                if studio and (ui.classic or ui.canvas and ui.canvas.active and ui.canvas.focus==5) and not loading and p.owner~="Animal" and not ui.tabs and storage then
                     local ok,d=pcall(appearance,storage.owner,loadNumber,p.uid)
                     if ok and type(d)=="table" then v.likeness=d v.studio=studio end
                 end
@@ -3340,7 +3392,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 return v
             end
             components.options.view(v,w,S,cfg,ui,slot,allSites,padInput,C)
-            if not ui.tabs then personnel.wallOptions.view(ui,v) end
+            if not ui.tabs and not ui.classic then personnel.wallOptions.view(ui,v) end
         elseif v.tab==4 then
             groupSites()
             local layer,geo=personnel.paintMap,components.siteView
@@ -3481,6 +3533,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
 
 
     local function buildView()
+        if ui.open and ui.classic and rt.ready and w and not rt.blocked and not ui.talk then
+            local v=layout.api.model(ui,w,S,C,rt,journal,padInput,{
+                buildRegion=buildRegion,CREW=CREW,cfg=cfg,distance=distance,range=range,
+                timeLeft=timeLeft,people=people,map=map,groupSites=groupSites,operations=operations,
+                owners=owners,known=known,clock=clock,storage=storage,slot=slot,search=search,allSites=allSites,enabled=enabled})
+            return layout.decorate(v,ui,padInput)
+        end
         local c=ui.open and ui.canvas
         if not c or not rt.ready or rt.blocked then return buildRegion() end
         local current=if c.active then c.focus else 0
@@ -3490,7 +3549,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if current~=0 then personnel.pointer.commit(c,current) end
         local frame=table.clone(v)
         frame.canvas=c frame.pointer=c.pointer
-        return frame
+        return layout.decorate(frame,ui,padInput)
     end
 
     local function siteClocks(id)
@@ -3772,8 +3831,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local function routes(phase)
         local siteRequest=components.siteView.requestedSite(rt.gpsSite,ui,w,S,operations)
         local req=rt.gpsSite
-        if type(req)=="table" and req.crew and ui.tab==3 and ui.crewWall and ui.crewWall.gps==req.id
-            and w.bases[req.id] and w.bases[req.id].owner==req.owner and S.mapKnown(w,req.id) then siteRequest=req.id end
+        if type(req)=="table" and req.crew and ui.open and ui.tab==3 and not ui.tabs
+            and w.bases[req.id] and w.bases[req.id].owner==req.owner and S.mapKnown(w,req.id) then
+            local t=ui.classic and ui.team
+            local row=t and t.tab==3 and not t.cursor and not t.manage and t.rows[t.at]
+            if (row and row.id==req.id and req.owner==CREW) or (ui.crewWall and ui.crewWall.gps==req.id) then
+                siteRequest=req.id
+            end
+        end
         rt.gpsSite=nil
         if siteRequest then
             local ok,msg=map.siteGPS(w,siteRequest)
@@ -4171,7 +4236,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         elseif rt.ready and rt.view then
             if ui.open or ui.talk then
                 if rt.drawFault then return end
-                local ok,why=pcall(Display.draw,vise.ui,rt.view,ui.angle)
+                local draw=if rt.view.classic and ui.open then layout.api.display.draw else Display.draw
+                local ok,why=pcall(draw,vise.ui,rt.view,ui.angle)
                 if not ok then rt.drawFault=tostring(why) return end
             else Display.draw(vise.ui,rt.view,ui.angle) end
             rt.hudSeen=rt.hudTime
@@ -4205,6 +4271,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if modules.paperWall.ink then modules.paperWall.ink.release() end
         radar(nil) rt.marks:tick()
         if studio then studio.close() end
+        if layout.api and layout.api.display.release then layout.api.display.release(vise.ui) end
         pointer.close()
         if w and not rt.blocked and journal and (rt.noSave or rt.extra or journal.dirty or journal.reportsDirty or w.news[1]~=rt.newsWritten) then save() end
         if reason~="shutdown" and not rt.stopped then
