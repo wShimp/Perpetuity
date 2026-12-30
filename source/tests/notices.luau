@@ -209,16 +209,16 @@ do
             table.insert(stack,{title="Story",body=string.rep("Long name ",7),motif=key,arrival=arrival})
         end
         stack[1].slide=slide
-        N.draw(stack,4,242,face,width,inside,stroke,label,paragraph,badge,anchor)
+        N.draw(stack,4,242,face,width,function() error("Unexpected notification panel") end,stroke,label,paragraph,badge,anchor)
         previous=242
         stack[1]={title="New message from John Dog",body=string.rep("Long name ",8),motif="contract",
             shortcut="R3 + D-pad Down   /   F3",pay="$1250 base   /   Up to $600 in bonuses",arrival=arrival,slide=slide}
         stack[2].motif="event"
-        N.draw(stack,4,242,face,width,inside,stroke,label,paragraph,badge,anchor)
+        N.draw(stack,4,242,face,width,function() error("Unexpected notification panel") end,stroke,label,paragraph,badge,anchor)
     end
     for i=0,10 do
         test(i/10,0)
         test(1,i/10)
     end
 end
-print("PASS card bounds, all custom marks, entrance and exit spacing")
+print("PASS frameless alert bounds, all custom marks, entrance and exit spacing")

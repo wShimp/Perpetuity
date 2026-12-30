@@ -1,7 +1,7 @@
 -- One reserve travels with the current protagonist. All handles are session-local.
 return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambient)
     local g={}
-    local who,me,dir,model,backup,reply,created,delay,rejoin
+    local who,me,dir,model,reply,created,delay,rejoin
     local pass,retry,stream=0,0,nil
     local zero=string.rep("\0",16)
     local name=S.displayName or function(p) return p.name end
@@ -40,13 +40,41 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         local zero="0x0000000000000000"
         call("ENTITY::SET_ENTITY_HEALTH","h,i32,u64,u64,b,b->",h,hp,zero,zero,false,false)
     end
-    local function bonuses(h)
-        local t=who.trait
-        -- A former civilian may have no equipment. Use the same NPC preset as Rivals.
+    local function standard(h)
         local preset=NPC.LOADOUTS and NPC.LOADOUTS.POLICE_OFFICER
         if preset and NPC.give_loadout then pcall(NPC.give_loadout,h,preset) end
+    end
+    -- VISE 1.2 queues the individual grant. Wait for inventory ownership
+    -- before selecting or adding ammo, never change a global weapon spec.
+    local function supply(a)
+        local item,h=a.supply,a.h
+        if not item or a.prone or a.needsAid or a.aidCheck then return end
+        local hash=item.hash
+        if call("WEAPON::HAS_PED_GOT_WEAPON","h,u32,i32,b->b",h,hash,0,false)==true then
+            a.supply=nil
+            call("WEAPON::SET_CURRENT_PED_WEAPON","h,u32,b,i32,b,b,i32->",h,hash,true,0,false,false,0)
+            local ammo=call("WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON","h,u32->u32",h,hash)
+            if not ammo or ammo==0 then ammo=call("WEAPON::_GET_DEFAULT_AMMO_TYPE_FOR_WEAPON","u32->u32",hash) end
+            if type(ammo)=="number" and ammo>0 then
+                call("WEAPON::SET_PED_AMMO_BY_TYPE","h,u32,i32,u32->",h,ammo,item.rounds,0xE5191663)
+            end
+        elseif w.t>=a.supplyUntil then
+            a.supply=nil
+            standard(h)
+            notify("Bodyguard",item.label.." unavailable. Using the standard kit for this call.")
+        end
+    end
+    local function bonuses(h)
+        local t=who.trait
+        local item=S.crew.upgrades.issued(w,S.crew,who)
+        if item and item.hash then
+            local accepted=call("VISE::_GIVE_ITEM_TO_PED","h,u32,i32,i32->i32",h,item.hash,1,2)
+            rt.guard.supply=item
+            rt.guard.supplyUntil=w.t+(if accepted==1 or accepted==true then 4 else 0)
+            supply(rt.guard)
+        else standard(h) end
         ped("SET_PED_COMBAT_ABILITY","h,i32->",h,2)
-        ped("SET_PED_ACCURACY","h,i32->",h,S.crew.guardAim(who))
+        ped("SET_PED_ACCURACY","h,i32->",h,S.crew.guardAim(who,w))
         local max=ped("GET_PED_MAX_HEALTH","h->i32",h)
         if max and max>0 and call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)==max then
             local goal=math.round(max*S.crew.guardHealth(who))
@@ -54,9 +82,9 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             local hp=ped("GET_PED_MAX_HEALTH","h->i32",h)
             if hp and hp>max and hp<=goal then setHP(h,hp) end
         end
-        if t=="Cautious" then
-            ped("_SET_TOTAL_PED_DAMAGE_MODIFIER","h,f32->",h,.5)
-        elseif t=="Hotheaded" then
+        local modifier=S.crew.upgrades.damage(w)*(if t=="Cautious" then .5 else 1)
+        if modifier<1 then ped("_SET_TOTAL_PED_DAMAGE_MODIFIER","h,f32->",h,modifier) end
+        if t=="Hotheaded" then
             -- Outgoing is per damage type. The total modifier above is incoming.
             for i=0,18 do ped("_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE","h,i32,f32->",h,i,2) end
         elseif t=="Resourceful" then
@@ -95,8 +123,9 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             if current==group then return group end
             if repair and (not current or member~=false) then return nil,"membership lookup" end
         end
-        if w.t>=(state.askAt or 0) then
-            state.askAt=w.t+1
+        local now=state.wait or w.t
+        if now>=(state.askAt or 0) then
+            state.askAt=now+1
             ped("SET_PED_AS_GROUP_MEMBER","h,h->",h,group)
             if ped("IS_PED_GROUP_MEMBER","h,h,b->b",h,group,true)==true
                 or ped("GET_PED_GROUP_INDEX","h->h",h)==group then return group,nil,true end
@@ -109,17 +138,17 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         -- Joining can change affiliation. Set it after the party request,
         -- then require a friendly readback before arming this guard.
         local group,why,added=party(h,state,false)
-        if added or state.rel~=rel or group~=state.party or (w.t>=(state.affinityAt or 0)
+        if added or state.rel~=rel or group~=state.party or (state.wait>=(state.affinityAt or 0)
             and ped("GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)~=rel) then
             ped("SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH","h,u32->",h,rel)
             ped("SET_PED_RELATIONSHIP_GROUP_HASH","h,u32->",h,rel)
-            state.rel,state.affinityAt=rel,w.t+1
+            state.rel,state.affinityAt=rel,state.wait+1
         end
         state.party=group
         if ped("GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)~=rel then return false,"guard affinity" end
         if group then
             ped("SET_PED_CAN_TELEPORT_TO_GROUP_LEADER","h,h,b->",h,group,true)
-        elseif w.t<state.deadline then return false,why
+        elseif state.wait<state.deadline then return false,why
         else
             -- A friendly escort can still walk, board and protect us
             -- without replacing an unavailable party or its members.
@@ -127,7 +156,9 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         end
         -- Keep affinity and group membership, allow boarding and disable friendly attacks.
         for _,k in ipairs({31,33,41,222}) do ped("SET_PED_CONFIG_FLAG","h,i32,b->",h,k,k==31 or k==222) end
-        for _,k in ipairs({7,8,65}) do ped("SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,k,k==7) end
+        -- Suppress the entry and bullet panic reactions of civilian models
+        -- on this companion only. The defense controller still chooses foes.
+        for _,k in ipairs({7,8,36,38,42,65}) do ped("SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,k,k~=8 and k~=65) end
         ped("SET_PED_KEEP_TASK","h,b->",h,true)
         ped("SET_PED_FLEE_ATTRIBUTES","h,i32,b->",h,0,false)
         -- Robbery scripts can recruit nearby civilians as hostages even
@@ -238,11 +269,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         if not reserve(p) then return false,"Choose someone in reserve." end
         if S.stillHere and S.stillHere(p.uid) then return false,"They are already here." end
         who,me=p,rt.me
-        backup=if C.isWoman(p) then C.women[C.player][1] else C.groups[C.player].models[1]
-        local id=type(p.guardModel)=="string" and p.guardModel:upper()
-        local hash=id and "0x"..id:sub(3)
-        local gang=C.groups[p.originCrew]
-        model=if hash and (C.womanModel(hash) or C.members[hash] or Ambient[id] or gang and gang.models and table.find(gang.models,hash)) then hash else backup
+        model=S.crew.model(p,Ambient)
         return true,"Calling "..name(p).."."
     end
     local function fail(reason,message)
@@ -583,6 +610,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 a.warned=true
                 notify("Bodyguard",name(who).." is down. Move close and open Crew / Roster for first aid.")
             end
+            supply(a)
             recall(a)
             return
         end
@@ -596,11 +624,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             if call("STREAMING::HAS_MODEL_LOADED","u64->b",model)~=true then
                 if not stream then call("STREAMING::REQUEST_MODEL","u64->",model) stream=0 end
                 stream+=dt
-                if stream>=3.5 then
-                    if model==backup then fail("Model unavailable") return end
-                    call("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",model)
-                    stream=nil model=backup
-                end
+                if stream>=3.5 then fail("Model unavailable","Could not load their appearance. Call again.") end
                 return
             end
             retry-=dt
@@ -625,28 +649,29 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         if not who then g.clear() return end
         if not h then
             reply=nil
-            -- Retry only when the engine did not accept the creation.
-            if model~=backup and err~="spawned ped did not arrive before timeout" and err~="Occupied" then model=backup return end
             fail(err) return
         end
         -- The director already owns this ped. Keep its reply until the
         -- game confirms the join, never queue another spawn while waiting.
-        if w.t<(reply.poll or 0) then return end
-        reply.poll=w.t+.25
-        reply.deadline=reply.deadline or w.t+2.5
+        -- The Crew action can be waiting for GTA while campaign time is held.
+        reply.wait=if reply.wait then reply.wait+dt else 0
+        if reply.wait<(reply.poll or 0) then return end
+        reply.poll=reply.wait+.25
+        reply.deadline=2.5
         if not owned(h) or not reply.askAt and enlisted(h) then dir:untrack(h) reply=nil fail("Occupied") return end
         local gone=dead(h)
         if gone then dir:untrack(h) reply=nil fail("Dead on arrival") return end
         local ready,reason=false,"life check"
         if gone==false then ready,reason=join(h,reply) end
         if not ready then
-            if w.t>=reply.deadline then fail("Could not confirm "..reason,"Could not confirm a friendly escort. Try calling again.") end
+            if reply.wait>=reply.deadline then fail("Could not confirm "..reason,"Could not confirm a friendly escort. Try calling again.") end
             return
         end
         rt.guard={h=h,identity=who,owner=C.player,post="Bodyguard",model=model:upper(),crewSite=0,lastJob=w.jobs,
             party=reply.party,repairAt=if not reply.party then w.t+12 else nil}
         reply=nil
         delay=.25
+        S.crew.dress(who,h,model,call,Ambient)
         bonuses(h)
         if rejoin then
             local hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)

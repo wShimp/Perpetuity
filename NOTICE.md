@@ -1,4 +1,4 @@
-# Perpetuity 0.5.16 Alpha
+# Perpetuity 0.6.0 Experimental
 
 Perpetuity is an independent, unofficial mod for offline Story Mode.
 It contains no game source code from Rockstar Games or Take-Two
@@ -17,8 +17,8 @@ in Licenses and the font notices in Files/Perpetuity/scripts/InPerpetuityFonts.
 
 ## Third-party credits
 
-- [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7) and [Luau](https://github.com/luau-lang/luau) provide the mod runtime and scripting support.
+- [VISE 1.2.2](https://github.com/letilav0/VISE/releases/tag/v1.2.2) and [Luau](https://github.com/luau-lang/luau) provide the mod runtime and scripting support.
 - [Kerosene](https://github.com/ACDevkit/Kerosene) provided model catalog data and the basis for the bank adapter. The release also credits the [ViceHook](https://github.com/0x000NULL/vicehook) contributors.
-- The interface uses [Inter](https://rsms.me/inter/) and [Barlow](https://github.com/jpt/barlow). The VISE UI kit atlas contains Roboto glyphs.
+- The interface uses [Inter](https://rsms.me/inter/) and [Barlow](https://github.com/jpt/barlow). The hand lettering uses [Permanent Marker](https://github.com/google/fonts/tree/main/apache/permanentmarker) by Font Diner under the Apache License 2.0. Contracts use [Patrick Hand](https://github.com/google/fonts/tree/main/ofl/patrickhand) by Patrick Wagesreiter under the SIL Open Font License 1.1. The bundled PatrickHand-Mission.ttf is a local heavier derivative named Perpetuity Letter Bold under the same license. The VISE UI kit atlas contains Roboto glyphs.
 
 The distribution includes the applicable MIT, SIL Open Font License and Apache 2.0 notices. Those licenses apply to their respective components.

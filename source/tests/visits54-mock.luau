@@ -2998,8 +2998,9 @@ fake.native.call=function(name,sig,...)
 end
 w.job=nil w.offerAt=w.t+700
 local original=S.event
-local kind,cast
+local kind,cast,localOwner
 S.event=function(...)
+    localOwner=select(5,...)
     local commit=original(...)
     local e=w.event
     if e then
@@ -3049,6 +3050,7 @@ local function finish()
     for id in pairs(entities) do assert(id==p or id==retain,"actor leak") end
 end
 local source=raise("Informant")
+assert(localOwner==nil,"an empty block keeps the ordinary random draw")
 player.x=source.x+3
 advance(19)
 assert(w.feed[1].who=="Informant")
@@ -3099,8 +3101,124 @@ local offer,reason=S.crew.offer(w,row)
 assert(offer,"cannot hire defector: "..tostring(reason))
 assert(S.crew.hire(w,row) and S.crew.find(w,id))
 assert(b.head.uid~=id)
+-- Ordinary scenes may start past 70 m. Keep the camera trained on
+-- every possible spot, then look away and let the director try again.
+do
+    local project=gameKit.world_to_screen
+    local far=0
+    gameKit.world_to_screen=function(x,y,z)
+        local d=(player.x-x)^2+(player.y-y)^2
+        if d>70^2 and d<=105^2 then far+=1 end
+        return project(x,y,z)
+    end
+    local before=ids
+    cfg.encounters=true w.tension=100 w.encounterAt=0
+    player.x,player.y=site.x+500,site.y
+    screenX=.55
+    for _=1,420 do
+        advance(1)
+        assert(not w.event and ids==before,"ordinary cast appeared in view")
+        if far>=4 then break end
+    end
+    assert(far>=4 and w.encounterAt==0,"far spots must be projected before the director reserves a cast")
+    gameKit.world_to_screen=project
+    screenX=nil
+end
+-- Only PTT are alive on this block. Kolt has a much hotter campaign
+-- and a dead local member but cannot supply the lead for this visit.
+do
+    local ptt,kolt=string.rep("T",16),string.rep("K",16)
+    entities[ptt]={x=site.x+512,y=site.y,z=player.z,model="0x7BF0A84891A9A1CD"}
+    entities[kolt]={x=site.x+482,y=site.y,z=player.z,model=World.groups.Kolt.models[3],dead=true}
+    local old=w.families.Kolt.heat
+    w.families.Kolt.heat=100
+    local localVisit=raise("Hangout")
+    assert(localOwner=="PTT" and localVisit.owner=="PTT" and w.bases[localVisit.site].owner=="PTT")
+    assert(cast[1].owner=="PTT" and S.roster(w,localVisit.site,localVisit.person))
+    assert(w.encounterAt-w.t>=803 and w.encounterAt-w.t<=1080)
+    entities[ptt],entities[kolt]=nil,nil
+    finish()
+    entities[ptt]={x=site.x+512,y=site.y,z=player.z,model="0x7BF0A84891A9A1CD"}
+    entities[kolt]={x=site.x+482,y=site.y,z=player.z,model=World.groups.Kolt.models[3]}
+    raise("Hangout")
+    assert(localOwner==nil,"mixed live membership must preserve the ordinary draw")
+    entities[ptt],entities[kolt]=nil,nil
+    w.families.Kolt.heat=old
+    finish()
+    print("PASS PTT-only local cast despite Kolt heat, dead Kolt ignored, mixed and empty fallback")
+end
 -- Use the live selector, even with no tension and an ordinary event on cooldown.
 S.event=original
+do
+    -- Exercise the native hook, down to one remaining post for the local
+    -- family. Approaching and killing its member cannot vacate that post.
+    local owner="S4S"
+    local home=S.command(w,owner)[1]
+    local b=w.bases[home]
+    local boss=b.head
+    local temporary={}
+    for _,i in ipairs(S.command(w,owner)) do
+        if i~=home then temporary[i]=true w.bases[i].owner="Crew" end
+    end
+    assert(S.rank(w,home)=="Boss")
+    cfg.encounters=true w.tension=100 w.encounterAt=0
+    player.x,player.y=site.x+500,site.y
+    local h=string.rep("N",16)
+    local row={source="game_hook",x=player.x+52,y=player.y,z=player.z,model=World.groups[owner].models[1]}
+    entities[h]=row
+    assert(not hook(row))
+    advance(3)
+    local e=assert(w.event,"native patrol missing")
+    assert(not e.visiting and e.owner==owner and e.site==home and e.uid==boss.uid and e.person~=boss.uid)
+    assert(e.pendingDiscovery and e.member and e.member.look==row.model:upper())
+    assert(not S.roster(w,home,e.person,true),"uncounted passerby filled a post")
+    player.x=row.x-15
+    advance(3)
+    assert(e.approached and S.roster(w,home,e.person,true)==e.member)
+    row.dead=true
+    advance(3)
+    assert(not w.event and b.head==boss and not boss.due and not S.roster(w,home,e.person))
+    entities[h]=nil
+    for i in pairs(temporary) do w.bases[i].owner=owner end
+    finish()
+    print("PASS native game hook, last site, member discovery and death without boss succession")
+end
+do
+    -- Decline every escort creation. The host must never be queued alone
+    -- at the exact memorial spot, and the loss must stay available to retry.
+    w.t+=121
+    w.losses=nil
+    local home=S.command(w,"PTT")[1]
+    S.loss(w,{uid=851,name="Mason Smith"},"PTT",home)
+    w.losses[1].at=w.t-70
+    local q,spot,i=S.memorial(w,"PTT")
+    assert(i==home and S.rank(w,i)=="Boss")
+    w.encounterAt=w.t+9999 w.tension=0 cfg.encounters=true
+    ground=spot.z
+    player.x,player.y,player.z=spot.x+43,spot.y,ground
+    local nativeCall=fake.native.call
+    local failed,alone=0,false
+    fake.native.call=function(name,sig,...)
+        if name=="VISE::_CREATE_PED" then
+            local _,x,y=...
+            failed+=1
+            if (x-spot.x)^2+(y-spot.y)^2<1 then alone=true end
+            return 0
+        end
+        return nativeCall(name,sig,...)
+    end
+    advance(90)
+    assert(failed>0 and not alone and w.losses[1]==q and not findMarker("Nearby encounter"))
+    fake.native.call=nativeCall
+    advance(105)
+    local e=assert(w.event)
+    assert(e.memorial==q and e.person==w.bases[i].head.uid and e.pendingDiscovery)
+    local n=0
+    for h in pairs(entities) do if h~=p then n+=1 end end
+    assert(n>=2)
+    finish()
+    print("PASS no lone funeral host on escort failure, then attended service with real boss")
+end
 w.t+=121 -- let the preceding service clear
 w.losses=nil
 local owner=w.bases[1].owner
@@ -3153,3 +3271,47 @@ do
     finish()
 end
 print("PASS ground fallback, camera-safe staging, mystery labels, identity handoff, informant, ambush, funeral, deal, defection and paid recruitment")
+-- A longer random cooldown must survive the loader's sanity cap without
+-- being scaled again when the same slot activates multiple times.
+local deadline=w.t+1050
+w.encounterAt=deadline
+for i=1,3 do
+    loadNumber+=1
+    advance(40)
+    assert(store.encounterAt==deadline,"changed random street deadline after load "..i)
+end
+print("PASS absolute street deadline across three consecutive reloads")
+
+-- Exercise the placement helper without engine filters on every draw.
+-- Live collision and camera checks can veto a spot or choose a fallback.
+do
+    local services=require("../src/services")
+    local rt={x=0,y=0,z=0}
+    local function point(x,y,z) return {x=x,y=y,z=z,t=0} end
+    local function range(q) return math.sqrt(q.x^2+q.y^2) end
+    local function clear() return true end
+    local near,mid,far,distances=0,0,0,{}
+    for seed=1,997 do
+        local game={rng=seed,t=0}
+        local spots=services.streetSpots(rt,game,false,false,point,clear,error)
+        local d=math.round(range(spots[1]))
+        assert(game.rng==seed and d>=30 and d<=100 and #spots>=2)
+        if d<48 then near+=1 elseif d<72 then mid+=1 else far+=1 end
+        distances[d]=true
+        local close=services.streetSpots(rt,game,false,true,point,clear,error)
+        for _,q in ipairs(close) do assert(range(q)<=60) end
+    end
+    for d=30,100 do assert(distances[d],"unused placement distance "..d) end
+    assert(near==150 and mid==250 and far==597)
+    local game={rng=2,t=0}
+    rt.civilianSites={point(30,0,0),point(36,0,0),point(44,0,0),point(39,0,0)}
+    local farSpot=services.streetSpots(rt,game,false,false,point,clear,error)
+    assert(range(farSpot[1])>=70,"near civilian samples crowded out all farther placements")
+    local function closeOnly(q) return range(q)<46 end
+    local fallback=services.streetSpots(rt,game,false,false,point,closeOnly,error)
+    assert(range(fallback[1])<46)
+    local plan={ax=0,by=0}
+    local field,actual=services.streetSpots(rt,game,true,false,point,clear,function() return plan end)
+    assert(actual==plan and #field==3 and field[1].x==36 and game.rng==2)
+    print("PASS off-camera placement / 997 unobstructed samples / 150 close, 250 medium, 597 far / contract route unchanged")
+end

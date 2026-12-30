@@ -1,6 +1,88 @@
 -- Reinforcements must belong to the current defenders. People resolves
 -- faction models, previously seen members and GTA's own faction labels.
 local raid={}
+-- Ordinary senior officers practice marksmanship. A rival or contract
+-- target already receives its own package. No additional armor or healing.
+function raid.train(p,rank,call)
+    local aim=if rank=="Boss" then 56 elseif rank=="Captain" then 48 elseif rank=="Lieutenant" then 40 else nil
+    if not aim or p.checked or p.prone or p.resident or not p.identity or p.identity.tier or p.lastState=="Wounded" then return end
+    if call("PED::IS_PED_INCAPACITATED","h->b",p.h)~=false then return end
+    local before=call("PED::GET_PED_ACCURACY","h->i32",p.h)
+    if type(before)=="number" and before>=0 and before<aim then
+        call("PED::SET_PED_ACCURACY","h,i32->",p.h,aim)
+    end
+end
+-- A doorway is only a landmark. It may be a back room, a locked gate or
+-- on another level. Never change the lock, collision or mission state.
+local function doorway(call,x,y,z)
+    local id=call("VISE::_DOOR_FIND_NEAREST","f32,f32,f32,f32->u64",x,y,z,10)
+    if type(id)~="string" or id=="" or id=="0x0000000000000000" then return end
+    local ok,u,v,q=call("VISE::_DOOR_GET_POS","u64->b,v3",id)
+    if ok==true and type(q)=="number" and type(u)=="number" and type(v)=="number"
+        and math.abs(q-z)<2.4 and (u-x)^2+(v-y)^2<=100 then return u,v end
+end
+local function bearing(x,y)
+    if x*x+y*y<4 then return "close" end
+    return ({"E","NE","N","NW","W","SW","S","SE"})[math.round(math.atan2(y,x)*4/math.pi)%8+1]
+end
+-- Called from the simulation tick, never the UI. Keep a coarse last sighting
+-- per live handle, and only expose it for a stalled fight or a frozen claim.
+function raid.survey(w,s,rt,call,pos,cl,cfg)
+    if w.t<(s.surveyAt or 0) then return end
+    s.surveyAt=w.t+.8
+    local wanted=nil
+    s.unconfirmed=nil
+    if cl then
+        wanted={}
+        for _,g in ipairs(cl.guards or {}) do
+            if not g.dead and not (cfg.countIncapacitated and g.down) then wanted[g.uid]=true end
+        end
+    end
+    local focus,last,n=nil,nil,0
+    for _,p in ipairs(rt.actors) do
+        if p.role=="raider" or p.owner~=s.owner or p.killed or (wanted and not wanted[p.identity and p.identity.uid]) then continue end
+        if p.down or p.unknown then last=p.area or last continue end
+        if wanted then wanted[p.identity.uid]=nil end
+        if p.prone and (s.battle or cfg.countIncapacitated) then continue end
+        local x,y,z=pos(p.h)
+        if not z then continue end
+        n+=1
+        local side=bearing(x-s.center.x,y-s.center.y)
+        p.area=if side=="close" then "near center" else side.." of site"
+        if not focus or p.role=="head" then focus={x=x,y=y,z=z,h=p.h} end
+    end
+    s.where=nil
+    if wanted then
+        local missing=0
+        for _ in pairs(wanted) do missing+=1 end
+        if missing>0 then s.unconfirmed=missing end
+    end
+    if n>2 or (not cl and not s.engaged and not s.alert) then return end
+    if not focus then
+        if last and (cl or s.unseen) then s.where="Last seen "..last end
+        return
+    end
+    local x,y,z=focus.x,focus.y,focus.z
+    local dx,dy=x-rt.x,y-rt.y
+    local inside=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",focus.h)
+    local floor=if z-rt.z>2.6 then "above" elseif z-rt.z< -2.6 then "below"
+        elseif type(inside)=="number" and inside>0 then "inside" else nil
+    local u,v=doorway(call,x,y,z)
+    local clue="Defender "..bearing(dx,dy).." "..math.round(math.sqrt(dx*dx+dy*dy)).." m"
+    if floor then clue..=" / "..floor end
+    if u and not floor then clue..=" / door "..bearing(u-rt.x,v-rt.y) end
+    s.where=clue
+end
+-- Confirmed incapacitations are reversible until resolution. No change to
+-- the campaign death counters, and an absent handle can never win a raid.
+function raid.result(a,s,holding,attacking,resting,foesDown,allowDown,pending)
+    if not a.wave or pending then return end
+    local lost=a.lost+(if allowDown then resting else 0)
+    local beaten=a.defeated+(if allowDown then foesDown else 0)
+    if not attacking and beaten>=a.wave and (holding or a.defeated>=a.wave) then return false end
+    if not holding and attacking and lost>0 and lost>=s.defenseSize and (a.leaderDown or s.engaged)
+        and (lost>=(a.posts or 3) or (s.guardFailures or 0)>=3) then return true end
+end
 function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radius,crew)
     if w.t<(s.sweepAt or 0) then return end
     s.sweepAt=w.t+.38
@@ -65,6 +147,24 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
         end
     end
     sweep(x,y,z,false)
+    -- Rotate a small slice of VISE's ped snapshot when a battle stalls.
+    -- Pool membership alone never establishes allegiance or clears a post.
+    if s.engaged and capacity<=2 and w.t>=(s.poolAt or 0) then
+        s.poolAt=w.t+2
+        local size=call("VISE::_POOL_SNAPSHOT","i32->i32",0)
+        if type(size)=="number" and size>0 and size<65536 then
+            for j=1,math.min(size,10) do
+                if #rt.actors>=48 then break end
+                local k=(s.poolIndex or 0)%size
+                s.poolIndex=k+1
+                local h=call("VISE::_POOL_SNAPSHOT_AT","i32,i32->h",0,k)
+                if type(h)~="string" or #h~=16 or s.roster[h] or not exists(h) then continue end
+                local u,v,q=pos(h)
+                if not q or (u-c.x)^2+(v-c.y)^2>22^2 or math.abs(q-c.z)>9 then continue end
+                member(h)
+            end
+        end
+    end
 end
 
 -- A combat order can be accepted even when the actor has no shot and
@@ -74,7 +174,7 @@ function raid.advance(w,s,rt,call,pos,engage)
     s.assaultAt=w.t+.44
     local attack,defend={},{}
     for _,p in ipairs(rt.actors) do
-        if p.down or p.prone or p.killed or s.roster[p.h]~=p or p.h==rt.me or (rt.guard and p.h==rt.guard.h) then continue end
+        if p.down or p.unknown or p.prone or p.killed or s.roster[p.h]~=p or p.h==rt.me or (rt.guard and p.h==rt.guard.h) then continue end
         if p.role=="raider" then
             if p.owner==s.owner or (s.battle and p.owner~=s.battle) then continue end
         elseif p.owner~=s.owner then continue end
@@ -120,15 +220,25 @@ function raid.advance(w,s,rt,call,pos,engage)
         end
         if p.against==foe and call("PED::IS_PED_SHOOTING","h->b",p.h)==true then
             local current=not p.station and call("PED::GET_CURRENT_TARGET_FOR_PED","h->h",p.h)
+            if current==foe and w.war and w.war.site==s.i and p.identity and not p.unnamed
+                and p.owner==s.owner and best.p.role=="raider" and best.p.owner==w.war.attacker then
+                p.foughtFor=w.war p.foughtAs=p.identity.uid
+            end
             if not current or current==foe then p.progressAt=w.t p.gap=dist return end
         end
         if dist<=p.gap-2 then p.progressAt=w.t p.gap=dist end
-        local pressing=push and (clear==false and dist>4 or dist>16 and w.t-p.progressAt>3.8)
-        if p.closeAt and w.t<p.closeAt and dist>4 and (clear==false or dist>13) then return end
+        -- A five-meter stopping distance often puts a raider on the wrong
+        -- side of a wall. Let the pathfinder cross the threshold or stairs.
+        local blocked=clear==false and dist>1.5
+        local pressing=push and (blocked or dist>16 and w.t-p.progressAt>3.8)
+        if p.closeAt and w.t<p.closeAt and (blocked or dist>13) then return end
         if pressing and not p.closeAt and w.t>=(p.pushAfter or 0) then
-            p.closeAt=w.t+4.5 p.pushAfter=w.t+6
+            local indoor=blocked and (math.abs(row.z-best.z)>2.6 or dist<9
+                or doorway(call,best.x,best.y,best.z)~=nil)
+            local duration=if indoor then 7 else 4.5
+            p.closeAt=w.t+duration p.pushAfter=p.closeAt+1.5
             p.against=nil p.nextTask=nil
-            call("TASK::TASK_GO_TO_ENTITY","h,h,i32,f32,f32->",p.h,foe,4500,if dist<=7 then 2 else 5,2)
+            call("TASK::TASK_GO_TO_ENTITY","h,h,i32,f32,f32->",p.h,foe,duration*1000,if indoor then 1.25 elseif blocked then 2 else 5,2)
             return
         end
         if p.closeAt then p.closeAt=nil p.progressAt=w.t end
@@ -180,6 +290,23 @@ function raid.advance(w,s,rt,call,pos,engage)
     end
     if #attack>0 then
         for _,row in ipairs(defend) do if not row.taken then order(row,attack,false) end end
+    end
+end
+-- Only observed return fire during this exact raid earns a journal entry.
+-- Keep the marker on the streamed row and out of the save.
+function raid.remember(s,war,base,crew,exists,dead,credit)
+    if not war or war.site~=s.i or s.owner~=crew or base.owner~=crew or base.head.uid~=war.uid then return end
+    local seen={}
+    for h,p in pairs(s.roster) do
+        if p.foughtFor~=war then continue end
+        p.foughtFor=nil
+        local person=p.identity
+        if person and person.uid and person.uid==p.foughtAs and not seen[person.uid] and p.owner==crew and h==p.h
+            and not (p.down or p.unknown or p.prone or p.killed or p.unnamed or p.role=="raider")
+            and exists(h) and dead(h)==false then
+            seen[person.uid]=true
+            credit(person,s.i)
+        end
     end
 end
 return raid

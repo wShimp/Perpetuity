@@ -8,6 +8,7 @@ for i,site in ipairs(C.sites) do if site.label=="Nova Auto Junkyard" then index=
 local site=assert(C.sites[index])
 local function run(legacy)
     local w=S.new(400)
+    S.discover(w,index)
     w.options={sites=false}
     w.job=nil
     w.t=5

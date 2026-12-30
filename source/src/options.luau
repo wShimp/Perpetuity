@@ -1,6 +1,18 @@
 local M={}
 local installed="__PERPETUITY_VERSION__"
 local checkRow=17
+local languageRow=checkRow+1
+local languages={"en","fr","es"}
+local titles={en="English",fr="Français",es="Español"}
+local choices={[3]={"Off","During Focus","Constant"},[4]={"Everyone nearby","Gang members","Nearby leaders","Contract targets"},
+    [18]={titles.en,titles.fr,titles.es}}
+local fields={[3]="names",[4]="who",[5]="opacity",[6]="nameRange",[7]="nameSize",[8]="nameHeight",[18]="language"}
+local opacity={20,30,40,50,60,70,80,90,100}
+local function range(C,k)
+    return if k==5 then opacity elseif k>=6 and k<=8 then C[fields[k].."s"] else nil
+end
+local shortcuts={1,9,13,languageRow}
+local sections={[1]="Gameplay and display",[9]="Alerts and contracts",[13]="System",[languageRow]="Campaign"}
 
 -- A check belongs to the running script, never to a campaign or a save slot.
 local function version(s)
@@ -93,27 +105,32 @@ function M.load(w,padInput,C)
     w.options.easy=o.easy==true
     w.options.diagnostics=o.diagnostics==true
     w.options.sounds=o.sounds~=false
+    w.options.language=if titles[o.language] then o.language else "en"
     w.options.menuKey=padInput.bind(o.menuKey)
 end
-function M.view(v,w,S,cfg,ui,slot,operations,padInput)
+function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     if ui.features then Features.view(v,ui,w) return end
     local o=ui.setting or w.options
     v.editing=ui.setting~=nil
+    v.settingSections=sections
     v.title="Options"
     v.slot=slot
+    v.campaignSlot=ui.progress.owner
     v.installed=installed
     local u=ui.updates
-    v.hotkeys,v.activeKey=padInput.hotkeys,padInput.keyName
+    v.activeKey=padInput.keyName
+    v.binding=ui.binding~=nil
+    v.bindError=ui.bindError
     local seen=0
     for _,i in ipairs(operations) do if S.discovered(w,i) then seen+=1 end end
     v.settings={
-        {"Gameplay","Open","Choose Contracts only or switch features on and off individually for this campaign."},
+        {}, -- Gameplay is the first inline category.
         {"Operation icons",if o.sites then "All locations" else "Tracked only","Tracked sites and disputes always stay on the game map."},
-        {"Floating names",({"Off","During Focus","Constant"})[o.names],"Hold binoculars steady to record a person in People. Their name stays visible within your normal range. Off hides labels and stops new sightings."},
-        {"Show names for",({"Everyone nearby","Gang members","Nearby leaders","Contract targets"})[o.who],"Choose whose names you see. Gang members includes your crew. Everyone nearby also includes civilians and animals you interact with."},
+        {"Floating names",choices[3][o.names],"Center one person in binoculars, a DSLR or a rifle scope for a moment to add them to People. Off hides labels and stops new sightings."},
+        {"Show names for",choices[4][o.who],"Choose whose names you see. Gang members includes your crew. Everyone nearby also includes civilians and animals you interact with."},
         {"Label opacity",o.opacity.."%","Adjust names, roles and disposition together. Lower values make the text more transparent."},
-        {"Name distance",o.nameRange.." m","Applies after lowering binoculars. Binocular range starts at 150 m and increases with zoom up to 300 m. Both require a clear view."},
-        {"Label size",o.nameSize.."%","Resize floating names and details, including through binoculars. The default is 90%. Choose 100% for the original size."},
+        {"Name distance",o.nameRange.." m","Applies after lowering optics. Identification range starts at 150 m and increases with zoom up to 300 m. Both require a clear view."},
+        {"Label size",o.nameSize.."%","Resize floating names and details, including through optics. The default is 90%. Choose 100% for the original size."},
         {"Label height",if o.nameHeight==0 then "0" else string.format("%+d",o.nameHeight),"Raise or lower the whole label above each head. Positive values move it up. Zero restores the usual position."},
         {"Brief alerts",if o.alerts then "On" else "Off","Show jobs, disputes and takeovers. At hostile sites, see the owner and remaining defenders."},
         {"Last credit",if o.receipts then "On" else "Off","Show the latest confirmed BuckMe deposit in the corner of Contracts."},
@@ -122,12 +139,17 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput)
         {"Site diagnostics",if o.diagnostics then "On" else "Off","Show nearby ownership, GTA objectives, regrouping and guard counts in the lower right."},
         {"Menu and event sounds",if o.sounds~=false then "On" else "Off","Play a short sound when you open the menu, receive a contract or hear major news."},
         {"Map Key","Open","See which gang owns each crest and how to recognize raids, encounters and contract markers."},
-        {"Menu hotkey",o.menuKey,"Choose the key that opens and closes Perpetuity in this save slot. The controller shortcut stays the same."},
+        {"Menu hotkey",if ui.binding then "Press a key" else o.menuKey,"Choose the key that opens and closes Perpetuity in this save slot. The controller shortcut stays the same."},
         {"Check for updates",u.state,u.hint},
+        {"Language",titles[o.language] or "English","Choose the language for menus, alerts, conversations, news and John Dog's letters. This preference follows your campaign."},
+        ui.progress.row(if ui.option==checkRow+2 then ui.setting else nil),
         {"Restart mod",if ui.restartConfirm then "Confirm restart" else "Perpetuity",
             ui.restartError or (if ui.restartConfirm then "Restart now? Your campaign will be saved. Nearby characters may return in new positions. Go back to cancel."
                 else "Save and restart Perpetuity without leaving GTA. Contracts, territory and earnings carry over. Nearby encounters can restart."),true},
     }
+    local restart=table.remove(v.settings)
+    if ui.radio then ui.radio.rows(v.settings,20) end
+    table.insert(v.settings,restart)
     if not Features.on(w,"sites") then
         v.settings[2][3]="Operations are paused. Your choice takes effect when you turn them back on in Gameplay."
         v.settings[13][3]=v.settings[2][3]
@@ -142,59 +164,110 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput)
         v.update=u
         v.primary=if u.waiting then nil elseif u.state=="Not checked" then "Check" else "Check again"
     end
-    if ui.setting then v.nav="Value" v.primary="Apply" v.back="Cancel" end
+    if ui.option==languageRow or ui.option==checkRow+2 then v.primary="Choose" end
+    local k=ui.option
+    v.choices=choices[k]
+    v.range=C and range(C,k)
+    if v.choices then v.index=if k==languageRow then table.find(languages,o.language) else o[fields[k]]
+    elseif v.range then v.index=table.find(v.range,o[fields[k]])
+    elseif k==19 and ui.setting then
+        v.index=o.cursor v.choices={}
+        for i,m in ipairs(o.choices) do
+            v.choices[i]=if m.all then "All saves / "..m.to elseif m.to then "Link / "..m.to else "Per save"
+        end
+        v.confirm=o.confirm v.problem=o.problem
+    end
+    v.optionError=ui.optionError
+    if ui.setting then
+        v.nav="Value" v.primary=if ui.setting.confirm then "Confirm" elseif v.range then "Done" else "Choose"
+        v.back=if v.range then "Back" else "Cancel"
+    end
     if ui.restartConfirm then v.back="Cancel" end
 end
 function M.apply(ui,w,S,cfg,map,save,padInput,rt)
-    local o=w.options
-    if ui.option==2 then o.sites=not o.sites map.resetSites(w.job and w.job.active and w.job.site)
-    elseif ui.option>=3 and ui.option<=8 or ui.option==16 then
-        if not ui.setting then ui.setting=table.clone(o) return end
-        w.options=ui.setting
-        if ui.option==16 then
-            if not save() then w.options=o return end
-            padInput.bind(w.options.menuKey,rt.notices)
-            ui.setting=nil
+    local k=ui.option
+    local old,offer=w.options,w.offerAt
+    ui.optionError=nil
+    if k==20 or k==21 then
+        ui.radioError=not ui.radio.toggle(k-19,rt) or nil
+        return
+    elseif k==19 then
+        if not ui.setting then
+            ui.setting=table.clone(old)
+            ui.progress.choose(ui.setting)
+        elseif ui.progress.commit(ui.setting,save,rt.awaiting) then ui.setting=nil end
+        return
+    elseif fields[k] or k==16 then
+        if not ui.setting then
+            ui.setting=table.clone(old)
+            if k==16 then ui.binding=padInput.arm() ui.bindError=nil end
             return
         end
-        ui.setting=nil
-    elseif ui.option==9 then o.alerts=not o.alerts rt.notices=nil
-    elseif ui.option==10 then o.receipts=not o.receipts
-    elseif ui.option==11 then
-        if cfg.hunts then o.searchTips=o.searchTips==false else S.filterOffers(w,not o.discovered) end
-    elseif ui.option==12 then o.easy=not o.easy
-    elseif ui.option==13 then o.diagnostics=not o.diagnostics
-    elseif ui.option==14 then o.sounds=not o.sounds
-    else return end
-    save()
+        local candidate=ui.setting
+        ui.binding=nil ui.setting=nil
+        local field=fields[k] or "menuKey"
+        if candidate[field]==old[field] then return end
+        w.options=table.clone(old)
+        w.options[field]=candidate[field]
+    else
+        local o=table.clone(old)
+        w.options=o
+        if k==2 then o.sites=not o.sites
+        elseif k==9 then o.alerts=not o.alerts
+        elseif k==10 then o.receipts=not o.receipts
+        elseif k==11 then
+            if cfg.hunts then o.searchTips=o.searchTips==false else S.filterOffers(w,not o.discovered) end
+        elseif k==12 then o.easy=not o.easy
+        elseif k==13 then o.diagnostics=not o.diagnostics
+        elseif k==14 then o.sounds=not o.sounds
+        else w.options=old return end
+    end
+    if not save() then
+        w.options,w.offerAt=old,offer
+        if k==16 then ui.bindError=true else ui.optionError=true end
+        return
+    end
+    if k==2 then map.resetSites(w.job and w.job.active and w.job.site)
+    elseif k==9 then rt.notices=nil
+    elseif k==16 then padInput.bind(w.options.menuKey,rt.notices)
+    elseif k==languageRow and ui.localize then ui.localize(w.options.language) end
 end
 function M.input(ui,dy,dx,enter,padInput,C,action)
-    if dy~=0 then ui.restartConfirm=nil ui.restartError=nil end
+    if dy~=0 or dx~=0 then ui.restartConfirm=nil ui.restartError=nil end
+    local k=ui.option
+    local direct=ui.direct
+    ui.direct=nil
+    if direct and not ui.setting then action(true) end
     if ui.setting then
         local temp=ui.setting
-        if enter then action(true)
-        elseif dx~=0 then
-            if ui.option==3 then temp.names=(temp.names-1+dx)%3+1
-            elseif ui.option==4 then temp.who=(temp.who-1+dx)%4+1
-            elseif ui.option==5 then temp.opacity=20+(temp.opacity-20+dx*10)%90
-            elseif ui.option==16 then
-                local keys=padInput.hotkeys
-                temp.menuKey=keys[(table.find(keys,temp.menuKey)-1+dx)%#keys+1]
-            else
-                local field=({"nameRange","nameSize","nameHeight"})[ui.option-5]
-                local values=C[field.."s"]
-                temp[field]=values[(table.find(values,temp[field])-1+dx)%#values+1]
-            end
-        end
-    elseif dy<0 and ui.option==1 then ui.tabs=true
-    elseif dy~=0 then ui.option=math.clamp(ui.option+dy,1,checkRow+1)
-    elseif ui.option==1 then
-        if enter then ui.features=1 padInput.gate() end
+        local values=range(C,k)
+        if values and (direct or dx~=0) then
+            local f=fields[k]
+            local index=if direct then math.round(direct.fraction*(#values-1))+1
+                else math.clamp((table.find(values,temp[f]) or 1)+dx,1,#values)
+            temp[f]=values[index]
+            if direct and direct.drag then return end
+            action(true)
+            -- Keyboard steps commit immediately. Keep the range focused.
+            if not direct and not ui.optionError then ui.setting=temp end
+        elseif k==19 then
+            if direct and direct.index then
+                ui.progress.select(temp,direct.index-temp.cursor)
+                if not direct.browse then action(true) end
+            elseif enter then action(true)
+            elseif dx~=0 then ui.progress.select(temp,dx) end
+        elseif choices[k] and (direct or dx~=0) then
+            local f=fields[k]
+            local old=if k==languageRow then table.find(languages,temp.language) else temp[f]
+            local index=if direct then direct.index else ((old or 1)-1+dx)%#choices[k]+1
+            temp[f]=if k==languageRow then languages[index] else index
+            if direct then action(true) end
+        elseif enter and k~=16 then action(true) end
     elseif ui.option==15 then
         if enter then ui.legend=true padInput.gate() end
     elseif ui.option==checkRow then
         if enter then ui.updates.check() end
-    elseif ui.option==checkRow+1 then
+    elseif ui.option==22 then
         if enter then
             ui.restartError=nil
             if ui.restartConfirm then ui.restartConfirm=nil ui.restart=true

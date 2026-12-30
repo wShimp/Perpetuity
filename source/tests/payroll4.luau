@@ -144,22 +144,80 @@ do
     step(w,0,9*3600-1)
     step(w,1,9*3600)
     local req=assert(S.requestPayment(w,function() return true end,{before=1000,limit=500}))
-    assert(req.amount==500 and S.paymentResult(w,{id=req.id,status="uncertain"})=="uncertain")
+    assert(req.amount==500 and S.paymentResult(w,{id=req.id,status="uncertain"})=="sent")
     w=reload(w,true)
-    assert(w.transfer.id==req.id and w.transfer.amount==500 and w.transfer.before==1000)
+    assert(not w.transfer and w.pending==277 and w.banked==722)
     assert(not w.signingFees and M.budget(w).wages==16 and select(2,M.find(w,id))==1)
     hire(w)
     assert(w.signingFees==50)
     step(w,cycle-1)
-    assert(w.pending==777+100-24-50 and w.banked==222 and not w.signingFees)
-    assert(not S.requestPayment(w,function() error("held transfer replayed") end))
+    assert(w.pending==277+100-24-50 and w.banked==722 and not w.signingFees)
+    assert(not S.requestPayment(w,function() error("settled transfer replayed") end))
     w=reload(w,true)
-    assert(w.transfer.amount==500 and w.transfer.id==req.id)
-    S.review(w,true)
+    S.finishPayment(w)
     assert(w.pending==303 and w.banked==722 and not w.transfer)
     assert(S.paymentResult(w,{id=req.id,status="paid",amount=500,before=1000,after=1500})=="ignored")
     assert(w.pending==303 and w.banked==722)
-    print("PASS packed save, existing manager and reserve without retroactive fees, held payments isolated")
+    print("PASS packed save, existing manager and reserve without retroactive fees, no duplicate payout")
+end
+
+do
+    -- Direct VISE banking is synchronous. Exercise the quote, submission,
+    -- readback and settlement with no game or account access.
+    local services=require("../src/services")
+    local vise={story={},native={resolve=function() return 1 end}}
+    local function check(mode,expected,credited,calls)
+        local balance,sent=1000,0
+        local function call(name,_,amount)
+            if name=="PLAYER::PLAYER_PED_ID" then return "me" end
+            if name=="ENTITY::GET_ENTITY_MODEL" then return "0X6B13B6B43F959856" end
+            if name=="VISE::_BANK_ROOM" then
+                if mode=="offline" then return nil end
+                return if mode=="no room" then 0 elseif mode=="limited" then 50 else 500
+            end
+            if name=="VISE::_GET_BANK_BALANCE" then return balance end
+            assert(name=="VISE::_BANK_CREDIT" and sent==0)
+            sent+=1
+            if mode=="rejected" then return -1 end
+            if mode=="refused" then return 0 end
+            if mode=="partial" then amount=35 end
+            balance+=amount
+            if mode=="lost" then return nil end
+            if mode=="mismatch" then return amount-1 end
+            return amount
+        end
+        local function current()
+            return mode~="before switch" and (mode~="after switch" or sent==0)
+        end
+        local w=S.new(101)
+        w.pending=123 w.payAt=100 w.lastCalendar=100
+        local q=assert(services.quote(vise,call,"me"))
+        local req,state=S.requestPayment(w,function()
+            assert((w.transfer~=nil)==(q.limit>0))
+            return true
+        end,q)
+        if req then
+            local answer=services.deposit(q,req,call,current)
+            state=S.paymentResult(w,answer)
+            assert(S.paymentResult(w,answer)=="ignored")
+        end
+        assert(sent==calls and expected==state and w.payAt>100,mode)
+        assert(w.pending==123-credited and w.banked==credited and not w.transfer,mode)
+        assert((w.receipt and w.receipt.amount)==(if state=="paid" then credited else nil),mode)
+        assert(not S.requestPayment(w,function() error("same-day repeat") end,q))
+    end
+    check("ok","paid",123,1)
+    check("partial","paid",35,1)
+    check("limited","paid",50,1)
+    check("rejected","unavailable",0,1)
+    check("refused","full",0,1)
+    check("offline","unavailable",0,0)
+    check("no room","full",0,0)
+    check("before switch","unavailable",0,0)
+    check("after switch","sent",123,1)
+    check("lost","sent",123,1)
+    check("mismatch","sent",123,1)
+    print("PASS direct bank route, partial credit, refusal, full account, missing reply and slot changes")
 end
 
 do

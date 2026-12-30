@@ -13,52 +13,20 @@ local attackers={
 local defense={[6]=3,[8]=5,[10]=6,[12]=6}
 local minGap,maxGap=8,25
 local function pushGap(war) return maxGap-3*math.clamp(war.support or 0,0,3) end
-local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
-    -- The map pin may sit behind a motel wall or over water at a dock.
-    -- Approach from a flank of a live post on its own floor. Bound the
-    -- snap so a route across the building cannot win the first probe.
-    local function flank(s,n)
-        local count=#rt.actors
-        for j=1,count do
-            local r=rt.actors[1+(n+j-1)%count]
-            if r.owner~=s.owner or r.down or r.killed or r.prone or not exists(r.h) then continue end
-            local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",r.h,true)
-            if not z or (x-s.center.x)^2+(y-s.center.y)^2>38^2 then continue end
-            local axis=math.atan2(rt.y-y,rt.x-x)
-            local offset=1.1+(n%4-1.5)*.32
-            for k=0,5 do
-                local a=axis+(if (k+math.floor(n/4))%2==0 then offset else -offset)+k*.21
-                local radius=if k<2 then 14 elseif k<4 then 10 else 16
-                local u,v=x+radius*math.cos(a),y+radius*math.sin(a)
-                local p=walkable(u,v,z,s.center,if k<2 then nil elseif k<4 then "terrain" else "mesh")
-                if not p or p.interior or math.abs(p.z-z)>2.5 then continue end
-                local d=(p.x-x)^2+(p.y-y)^2
-                if d>=8^2 and d<=19^2 and (p.x-rt.x)^2+(p.y-rt.y)^2>=12^2 then return p end
-            end
-            return
-        end
+local source=require
+local function new(C,NPC,rt,walkable,register,exists,dead,log,call,factory)
+    local deployment=(factory or source("./deployment"))(rt,walkable,call,exists)
+    rt.deployment=deployment
+    -- The saved setting counts guards, not the officer, native workers,
+    -- or animals. Freeze this number when a visit or wave actually begins.
+    local function requested(s,w)
+        if s.owner~=C.player then return end
+        local n=w.bases[s.i].postCount
+        if type(n)=="number" and n==n then return math.clamp(math.floor(n),2,5) end
     end
-    local function point(s,defending)
-        local site=s.center
-        local angle=math.atan2(site.y-rt.y,site.x-rt.x)
-        local n=s.raidProbe or 0
-        s.raidProbe=n+1
-        if not defending then
-            local p=flank(s,n)
-            if p then return p end
-        end
-        -- Prefer one approach with room for the whole group, then widen the
-        -- search around the operation. Each probe uses the contract ground checks.
-        -- The inner three posts need wider angles to clear the director's
-        -- 2.8 m search radius. The next three start on a second ring.
-        local offset=if defending then (n%3-1)*.68 else (n%6-2.5)*.23
-        for k=0,11 do
-            local r=if defending then 5+3*(k%4)+math.min(18,math.floor(n/3)*6) else 19+5*(k%4)
-            local a=angle+math.floor(n/6)*2.399963+offset+(if k<4 then .08*k else k*2.399963)
-            local mode=if k<4 then nil elseif k<6 then "auto" elseif k<9 then "mesh" else "terrain"
-            local p=walkable(site.x+math.cos(a)*r,site.y+math.sin(a)*r,site.z,site,mode)
-            if p and not p.interior then return p end
-        end
+    function deployment.staffing(s,w)
+        local normal=if rt.independent then (defense[attackers[s.i]] or 3)-1 else 1
+        return normal,requested(s,w) or normal
     end
 
     -- Start only once a resident or a newly created lead has been identified.
@@ -68,11 +36,15 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
         -- A friendly guard belongs to this visit, never to an unrelated job.
         local j=if staffing then {} else w.job
         local title=if staffing then "Crew guard" else "Contract guard"
-        local limit=if staffing then (if rt.independent then (defense[attackers[s.i]] or 3)-1 else 1) elseif j.rank=="Boss" then 4 elseif j.rank=="Captain" then 3 else 2
+        local limit=if j.rank=="Boss" then 4 elseif j.rank=="Captain" then 3 else 2
+        if staffing then
+            local _,count=deployment.staffing(s,w)
+            limit=count
+        end
         local nextTry,remaining=w.t,j.escortCount or limit
         local existing,accepting
         local interior
-        local sent,probe,tries,timeouts=0,0,0,0
+        local sent,tries,timeouts=0,0,0
         local missedLook=false
         local function loss()
             j.escortCount=math.max(0,(j.escortCount or limit)-1)
@@ -104,20 +76,7 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
                 end
             end
         end
-        local function nearby(x,y,z)
-            -- The lead can be well outside the compound. A path search can
-            -- also snap far away, so check its result against the actual lead.
-            for k=1,5 do
-                probe+=1
-                local a,r=probe*2.399963,4+probe%5
-                local mode=if k<=2 then nil elseif k==3 then "mesh" else "terrain"
-                local p=walkable(x+r*math.cos(a),y+r*math.sin(a),z,s.center,mode)
-                if p and math.abs(p.z-z)<=3.5 and (p.interior==interior or not staffing and tries>3) then
-                    local d=(p.x-x)^2+(p.y-y)^2
-                    if d>=9 and d<=14^2 then return p end
-                end
-            end
-        end
+        local request
         local function arrived(h,err)
             -- Never claim a resident who walked into the director's query.
             -- A newly spawned escort may already have been seen by the
@@ -126,6 +85,7 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             if not accepting or rt.scene~=s or rt.focus~=lead or (not staffing and w.job~=j)
                 or w.bases[s.i].head.uid~=s.uid or w.bases[s.i].owner~=s.owner then return end
             if not h then
+                deployment.retry(s,request)
                 missedLook=true
                 -- Limit duplicate risk if an accepted creation arrives late.
                 if err=="spawned ped did not arrive before timeout" then timeouts+=1 end
@@ -141,6 +101,7 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             register(s,h,s.owner,"guard")
             if not s.roster[h] then return end
             if staffing then s.roster[h].onDuty=true end
+            deployment.accept(s,request,h)
             enlist(s.roster[h])
             tries=0
             sent+=1
@@ -180,13 +141,26 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             local model=if s.guardModel and sent==0 and not missedLook then s.guardModel
                 elseif alternate and not missedLook and call("STREAMING::HAS_MODEL_LOADED","u64->b",alternate)==true then alternate
                 else models[slot]
+            local outfits=C.groups[s.owner].outfits
+            local returning=s.guardModel and sent==0 and s.returningGuard
+            if outfits and s.owner==C.player and not (returning and returning.originCrew) and not missedLook then
+                local female=C.womanModel(model) or model==outfits[2] or returning and C.isWoman(returning)
+                local chosen=outfits[if female then 2 else 1]
+                if call("STREAMING::HAS_MODEL_LOADED","u64->b",chosen)==true then
+                    model=chosen
+                    -- Match the sentry to this scene, keeping their
+                    -- original saved look intact when the uniform is off.
+                    if returning then s.guardModel=chosen end
+                end
+            end
             if call("STREAMING::HAS_MODEL_LOADED","u64->b",model)~=true then
                 model=models[if slot==2 then 3 else 2]
                 if call("STREAMING::HAS_MODEL_LOADED","u64->b",model)~=true then nextTry=w.t+.25 return end
             end
             tries+=1
-            local p=nearby(x,y,z)
+            local p=deployment.pick(s,true,"escort",{x=x,y=y,z=z,interior=interior,relax=not staffing and tries>3})
             if not p then nextTry=w.t+math.min(1,.25*tries) return end
+            request=p
             existing=table.clone(s.roster)
             accepting=true
             pending:spawn_async({model=model,x=p.x,y=p.y,z=p.z,heading=math.atan2(p.x-x,y-p.y),
@@ -213,7 +187,6 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
                     and exists(row.h) and dead(row.h)==false then
                     s.wave:untrack(row.h)
                     standEasy(row)
-                    row.blip=nil
                     row.role="guard" row.arrived=true
                     -- Only a winning raider who stays on the block becomes
                     -- a sentry. Station orders cannot attack rival posts.
@@ -236,7 +209,6 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
         for n=#rt.actors,1,-1 do
             local row=rt.actors[n]
             if row.role=="raider" then
-                if row.blip and not row.down then rt.marks:remove_blip(row.blip) end
                 s.roster[row.h]=nil
                 table.remove(rt.actors,n)
             else
@@ -253,6 +225,8 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             if rt.cleanupCast then rt.cleanupCast(s.wave) else s.wave:cleanup("delete") end
         end
         s.wave=nil s.sentLeader=nil s.battle=nil s.engaged=nil s.defenseSize=nil s.raiders=0
+        s.unseen=nil s.pendingPost=nil s.resting=nil s.where=nil
+        s.entryBlocked=nil s.sendNext=nil s.positions=nil s.blocked=nil s.searchLanes=nil
         s.intruders=nil s.flank=nil s.watchVisitor=nil
         s.priorLosses=nil s.raidProbe=nil s.raidStart=nil s.nextArrival=nil s.retries=nil s.guardFailures=nil
     end
@@ -338,6 +312,10 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
         -- A saved wave without a post count predates sized raids. It keeps
         -- its original three posts even when the site's new quota is higher.
         local quota=if war.wave then war.posts or 3 else defense[minimum]
+        if not war.wave then
+            local count=requested(s,w)
+            if count then quota=count+1 end
+        end
         -- The opening detail includes residents, injured defenders and
         -- confirmed losses. Never refill a casualty by recounting survivors.
         local posts,onlyStaff=war.lost,true
@@ -360,9 +338,18 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             war.wave=math.clamp(posts+(if lead then 1 else 0),minimum,12)
             log("Turf war / "..s.center.label.." / "..defenders.." defenders present, "..quota.." posts")
             release(w,s,war,math.max(quota,posts+(if lead then 1 else 0)))
+            -- An intercepted column can account for the entire opening
+            -- group. Keep the remaining groups on their ordinary clock.
+            waiting=sent>=war.released
+            if waiting then war.nextPush=w.t+pushGap(war) end
         end
         if sent>=war.wave then return end
         local defending=(posts<quota or lead) and (s.guardFailures or 0)<3
+        -- A missing perimeter post must never starve a committed assault.
+        -- Once a defender is present, alternate with the player's arrivals.
+        if (s.sendNext and (not waiting or w.t>=war.nextPush)) or (not waiting and war.attacker==C.player and defenders>0 and not lead and s.raiders==0) then
+            defending=false
+        end
         -- On re-entry the defending survivors still need their posts even
         -- when every raider in the previous group has already fallen.
         if waiting and not defending then
@@ -372,12 +359,9 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             release(w,s,war,posts)
         end
         lead=lead and defending
-        local p=point(s,defending)
-        if not p and defending then
-            -- Use a wider outdoor position on the same side of the site.
-            p=point(s,false)
-        end
+        local p=deployment.pick(s,defending)
         if not p then
+            if defending then s.sendNext=true else s.entryBlocked=true end
             s.nextArrival=w.t+.5
             if w.t>=(s.raidWarning or 0) then
                 log("Turf war / "..s.center.label.." / looking for a clear arrival point")
@@ -386,6 +370,7 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             return
         end
         local owner=if defending then s.owner else war.attacker
+        s.sendNext=defending and war.attacker==C.player and not waiting
         local models=C.groups[owner].models
         local index=if defending then posts+32 else sent
         local model=if lead then models[1] else models[2+(index+(s.retries or 0))%2]
@@ -398,20 +383,43 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
         end
         if defending and not lead and s.guardModel and posts==1 and (s.retries or 0)==0
             and call("STREAMING::HAS_MODEL_LOADED","u64->b",s.guardModel) then model=s.guardModel end
+        local outfits=C.groups[owner].outfits
+        local returning=defending and not lead and s.guardModel and posts==1 and s.returningGuard
+        if owner==C.player and outfits and (s.retries or 0)==0 and not (lead and w.bases[s.i].head.originCrew)
+            and not (returning and returning.originCrew) then
+            local female=C.womanModel(model) or model==outfits[2] or returning and C.isWoman(returning)
+            local chosen=outfits[if female then 2 else 1]
+            if call("STREAMING::HAS_MODEL_LOADED","u64->b",chosen)==true then
+                model=chosen
+                if returning then s.guardModel=chosen end
+            end
+        end
         s.wave=s.wave or NPC.Director.new({auto_cleanup_on_unload=false})
         s.nextArrival=w.t+.15
         local role=if lead then "officer" elseif defending then "guard" else "raider"
         local existing=table.clone(s.roster)
         local wave=s.wave
+        s.pendingPost=defending
         -- Friendly reinforcements on either side use the same model-specific
         -- census as site staff. They only engage on explicit assault orders.
         local localCrew=owner==C.player
         wave:spawn_async({model=model,x=p.x,y=p.y,z=p.z,heading=math.atan2(p.x-s.center.x,s.center.y-p.y),
             snap_ground=false,behavior="none",block_non_temp_events=localCrew,search_radius=2.8,
-            async_candidates=if localCrew and rt.staffCandidates then rt.staffCandidates(model) else rt.asyncCandidates,timeout_ms=3500},function(h,err)
+            async_candidates=if localCrew and rt.staffCandidates then rt.staffCandidates(model) else rt.asyncCandidates,timeout_ms=if localCrew then 5000 else 3500},function(h,err)
+            if s.wave==wave then s.pendingPost=nil end
             if h and (existing[h] or s.roster[h]) then wave:untrack(h) return end
-            if rt.scene~=s or w.war~=war or s.wave~=wave then return end
+            if rt.scene~=s or w.war~=war or s.wave~=wave then
+                -- Only discard an actor still owned by this canceled director.
+                if h and h~=rt.me and not (rt.guard and rt.guard.h==h)
+                    and not (rt.scene and rt.scene.roster and rt.scene.roster[h])
+                    and wave.peds and table.find(wave:peds(),h) and exists(h) and dead(h)==false
+                    and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==false
+                    and call("ENTITY::GET_ENTITY_MODEL","h->u64",h)==model then wave:delete(h) end
+                return
+            end
             if not h or not exists(h) or dead(h)~=false then
+                deployment.retry(s,p)
+                if not defending then s.entryBlocked=true end
                 if defending then s.guardFailures=(s.guardFailures or 0)+1 end
                 s.retries=(s.retries or 0)+1
                 s.nextArrival=w.t+.5
@@ -421,6 +429,8 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             register(s,h,owner,role)
             local row=s.roster[h]
             if not row or row.owner~=owner or row.role~=role or row.resident then s.wave:untrack(h) return end
+            deployment.accept(s,p,h)
+            if not defending then s.entryBlocked=nil end
             if localCrew and not defending and call("PED::GET_PED_CONFIG_FLAG","h,i32->b",h,33)==true then
                 row.attackFriends=true
                 call("PED::SET_PED_CONFIG_FLAG","h,i32,b->",h,33,false)
@@ -428,7 +438,9 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call)
             -- The director's "none" behavior does not grant equipment.
             -- Only prepare our own newly arrived fighters, never residents.
             local preset=NPC.LOADOUTS and NPC.LOADOUTS.POLICE_OFFICER
-            if not row.station and preset and NPC.give_loadout then pcall(NPC.give_loadout,h,preset) end
+            if (not row.station or not defending) and preset and NPC.give_loadout then
+                row.equipped=pcall(NPC.give_loadout,h,preset)
+            end
             call("PED::SET_PED_COMBAT_ABILITY","h,i32->",h,2)
             for _,k in ipairs({7,8,65}) do call("PED::SET_PED_COMBAT_ATTRIBUTES","h,i32,b->",h,k,k==7) end
             call("PED::SET_PED_FLEE_ATTRIBUTES","h,i32,b->",h,0,false)

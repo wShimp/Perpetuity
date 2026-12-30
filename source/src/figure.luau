@@ -1838,7 +1838,33 @@ local function wildlife(p,name,kind,scaled,shell,link,actual,variant)
         end
     end
 end
-local function construct(pose,animal,region,tag)
+-- Clip the saved bearing to the wireframe around the recorded hit. A
+-- crossing is a display estimate, never evidence of an actual exit wound.
+local function crossing(point,dir)
+    local lo,hi=math.huge,-math.huge
+    local function dot(a,b) return a[1]*b[1]+a[2]*b[2]+a[3]*b[3] end
+    return function(a,b,c)
+        if not a then
+            -- Only a section that encloses the hit, or lies just under
+            -- the measured skin, can contribute a segment.
+            if lo<-.008 and hi>=-.035 and hi-lo>.012 then return {lo,hi} end
+            return
+        end
+        local u,v=diff(b,a),diff(c,a)
+        local h=cross(dir,v)
+        local det=dot(u,h)
+        if math.abs(det)<1e-9 then return end
+        local offset=diff(point,a)
+        local x=dot(offset,h)/det
+        if x<-.00001 or x>1.00001 then return end
+        local q=cross(offset,u)
+        local y=dot(dir,q)/det
+        if y<-.00001 or x+y>1.00001 then return end
+        local t=dot(v,q)/det
+        lo,hi=math.min(lo,t),math.max(hi,t)
+    end
+end
+local function construct(pose,animal,region,tag,projectile)
     local p,bearing=decode(pose,animal)
     local name=species(animal)
     local kind=rigs[name]
@@ -1870,6 +1896,8 @@ local function construct(pose,animal,region,tag)
     local front=unit(cross(side,up))
     local width=if p[6] and p[9] then len(diff(p[6],p[9])) else 0
     local size=if animal then len(diff(p[5],p[1])) else math.clamp(width/.394,.74,1.35)
+    local point=actual and region and ((not animal and p[28]) or p[joint(tag)] or (extra[tag] and p[23]))
+    local segment
     -- Elliptical sections perpendicular to each local bone. Profiles share
     -- vertices along the limb. Front and rear edges shade independently.
     local function shell(a,b,group,profile,n,reference)
@@ -1881,8 +1909,9 @@ local function construct(pose,animal,region,tag)
         if len(axisX)<.1 then axisX=cross(axisY,if math.abs(axisY[1])<.8 then worldX else worldZ) end
         axisX=unit(axisX)
         local axisZ=cross(axisX,axisY)
+        local test=projectile and not animal and group==region and point and p[22] and crossing(point,p[22])
         local prev
-        for _,s in ipairs(profile) do
+        for index,s in ipairs(profile) do
             local row={}
             local center=shift(shift(a,axis,s[1]),axisZ,(s[4] or 0)*size)
             for i=1,n do
@@ -1893,10 +1922,23 @@ local function construct(pose,animal,region,tag)
                 if i>1 then link(row[i-1],t,group,0) end
             end
             link(row[n],row[1],group,0)
+            if test then
+                for i=1,n do
+                    local j=i%n+1
+                    if prev then
+                        test(prev[i],row[i],row[j])
+                        test(prev[i],row[j],prev[j])
+                    end
+                    if index==1 or index==#profile then test(center,row[i],row[j]) end
+                end
+            end
             prev=row
         end
+        if test then
+            local span=test()
+            if span and (not segment or span[2]>segment[2]) then segment=span end
+        end
     end
-    local point=actual and region and ((not animal and p[28]) or p[joint(tag)] or (extra[tag] and p[23]))
     local function result()
         local source=bearing or p[22]
         local estimate
@@ -1930,7 +1972,7 @@ local function construct(pose,animal,region,tag)
         local partial=actual and kind and (not p[2] or not p[3] or (kind=="mammal" or kind=="reptile" or kind=="frog"
             or kind=="wing" or kind=="shell") and not (p[6] and p[8] and p[9] and p[11] and p[12] and p[14] and p[16] and p[18]))
         local anchor=point or estimate
-        return {nodes=nodes,edges=edges,hit=if anchor then node(anchor) else nil,actual=actual,partial=partial,
+        return {nodes=nodes,edges=edges,hit=if anchor then node(anchor) else nil,actual=actual,partial=partial,segment=segment,
             source=if anchor then source else nil,kind=viewKind(name,kind),estimated=estimate~=nil}
     end
     if animal then
@@ -2017,7 +2059,7 @@ local function construct(pose,animal,region,tag)
 end
 -- The pose does not change as the camera moves. Only transform the vertices.
 local cache
-local cool={{.10,.235,.274},{.16,.32,.365},{.22,.43,.484},{.32,.54,.59},{.43,.66,.71},{.58,.78,.81},{.74,.91,.94}}
+local cool={{.24,.48,.44},{.31,.60,.54},{.38,.70,.57},{.46,.79,.62},{.59,.90,.71},{.70,.98,.76},{.91,1,.88}}
 local warm={{.43,.30,.11},{.65,.44,.14},{.83,.56,.18},{1,.69,.20},{1,.78,.24},{1,.86,.4},{1,.94,.69}}
 local hot={{.39,.105,.12},{.58,.16,.15},{.78,.19,.17},{.93,.24,.22},{1,.33,.29},{1,.46,.42},{1,.70,.58}}
 local canvas={.036,.069,.092}
@@ -2120,25 +2162,19 @@ local function project(model,cx,cy,w,h,yaw,zoom)
         if e[5] then table.insert(bands[i],e) end
     end
     model.du,model.dv,model.projection=du,dv,projection
+    model.scale=scale
     model.cx,model.cy,model.w,model.h,model.yaw,model.zoom=cx,cy,w,h,yaw,zoom
 end
 function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom)
     local pose,region,tag=record.pose,record.region,record.bone
-    if not cache or pose~=cache.pose or region~=cache.region or tag~=cache.tag or animal~=cache.animal then
-        cache={pose=pose,region=region,tag=tag,animal=animal,model=construct(pose,animal,region,tag)}
+    if not cache or pose~=cache.pose or region~=cache.region or tag~=cache.tag or animal~=cache.animal or record.projectile~=cache.projectile then
+        cache={pose=pose,region=region,tag=tag,animal=animal,projectile=record.projectile,
+            model=construct(pose,animal,region,tag,record.projectile)}
     end
     local model=cache.model
     if not model then return end
     local large=w>400
-    rect(x,y,w,h,canvas,10)
     local cx,cy=x+w*.5,y+h*.5
-    local interval=if large then 40 else 28
-    for i=-math.floor((w-14)/(2*interval)),math.floor((w-14)/(2*interval)) do line(cx+i*interval,y+7,cx+i*interval,y+h-7,grid) end
-    for i=-math.floor((h-14)/(2*interval)),math.floor((h-14)/(2*interval)) do line(x+7,cy+i*interval,x+w-7,cy+i*interval,grid) end
-    for s=-1,1,2 do for k=-1,1,2 do
-        local a,b=cx+s*(w/2-10),cy+k*(h/2-10)
-        line(a,b,a-s*13,b,bracket,1.6) line(a,b,a,b-k*13,bracket,1.6)
-    end end
     -- F3 redraws every frame. Only reproject, sort and clip if the view changed.
     if model.cx~=cx or model.cy~=cy or model.w~=w or model.h~=h or model.yaw~=yaw or model.zoom~=zoom then
         project(model,cx,cy,w,h,yaw,zoom)
@@ -2161,6 +2197,17 @@ function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom)
             local a,b=i/14,(i+.7)/14
             local u,v,r,t=clip(focus.u+k*du*a,focus.v+k*dv*a,focus.u+k*du*b,focus.v+k*dv*b,x+8,y+8,x+w-8,y+h-8)
             if u then line(u,v,r,t,canvas,stroke+2) line(u,v,r,t,color[7],stroke) end
+        end
+        if model.segment then
+            -- Project the actual 3D segment with the body. Looking down
+            -- the line naturally foreshortens it to the impact marker.
+            local a,b=model.segment[1]*model.scale,model.segment[2]*model.scale
+            local u,v,r,t=clip(focus.u+du*a,focus.v+dv*a,focus.u+du*b,focus.v+dv*b,x+8,y+8,x+w-8,y+h-8)
+            if u and (u-r)^2+(v-t)^2>1 then
+                line(u,v,r,t,canvas,7)
+                line(u,v,r,t,{1,.36,.12},4.5)
+                line(u,v,r,t,{1,.95,.58},2)
+            end
         end
         if large and projection>.12 then
             local scale=1/projection
@@ -2188,6 +2235,6 @@ function F.draw(line,dot,rect,x,y,w,h,record,animal,dead,yaw,zoom)
         end
     end
     return if model.partial then "Partial pose" elseif model.actual then "Recorded pose" else "Reference pose",
-        src~=nil,focus~=nil and not model.estimated,model.estimated
+        src~=nil,focus~=nil and not model.estimated,model.estimated,model.segment~=nil
 end
 return F

@@ -43,7 +43,7 @@ local function flags(bg,fg)
     return table.concat(pixels)
 end
 local function draw(id,x,y,r,c,rect,dot,line,pin)
-    local art=crests[id]
+    local art=if type(id)=="table" then id else crests[id]
     if not art then return end
     local shape=art[1]
     local dark={.063,.098,.149}
@@ -95,4 +95,4 @@ local function mask(x,y,r,bg,c,rect,dot,line)
     end
     rect(x-r*.23,y+.15*r,.46*r,.16*r,bg,r*.06)
 end
-return {art=crests,flags=flags,draw=draw,target=target,mask=mask}
+return {art=crests,flags=flags,draw=draw,preview=draw,target=target,mask=mask}

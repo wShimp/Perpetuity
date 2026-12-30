@@ -2959,6 +2959,33 @@ assert(not table.find(drawn,"New message from John Dog"),"resume replayed an old
 local view,draw=nil,Interface.draw
 Interface.draw=function(ui,v) view=v draw(ui,v) end
 local function tap(k) advance(1,k) advance(1) end
+local camera=require("./wallcamera60")
+local function overview() camera.overview(view,listeners,sw,sh,advance) end
+local function zoomHere()
+    camera.read(view,tap,advance)
+    assert(view.canvas.active and not view.tabs)
+    -- Centre the fixture so its text assertions cover the entire chart.
+    local c=view.canvas
+    local r=require("../src/wallpointer").regions[view.tab]
+    c.x,c.y=r.x,r.y c.pointer.x,c.pointer.y=800,450
+    advance(1)
+end
+local function aimAt(id)
+    local c=view.canvas
+    local P=require("../src/wallpointer")
+    local q=c.states[view.tab].pointer
+    for _,a in ipairs(q.hits) do
+        if a.id==id then
+            local x,y=P.screen(c,view.tab,a.x,a.y)
+            c.x+=(x-math.clamp(x,100,1500))/c.z
+            c.y+=(y-math.clamp(y,90,810))/c.z
+            c.pointer.x,c.pointer.y=P.screen(c,view.tab,a.x,a.y)
+            c.pointer.free=true
+            return true
+        end
+    end
+    return false
+end
 local party=string.rep("G",16)
 local member,changedGroup,boosts=nil,false,0
 local direct
@@ -2971,6 +2998,36 @@ fake.native.call=function(name,sig,...)
         return markers
     end
     local actor=entities[a]
+    if name=="PED::_SET_PRESET_OUTFIT_FOR_PED" then
+        assert(sig=="h,u32->b" and a~=p)
+        actor.outfit=b
+        return true
+    end
+    if name=="PED::SET_PED_COMBAT_ATTRIBUTES" then
+        actor.panic=actor.panic or {}
+        actor.panic[b]=c
+        return
+    end
+    if name=="VISE::_GIVE_ITEM_TO_PED" then
+        assert(a==member and a~=p and sig=="h,u32,i32,i32->i32" and c==1 and d==2)
+        actor.grant=b actor.poll=0
+        return 1
+    end
+    if name=="WEAPON::HAS_PED_GOT_WEAPON" and actor and actor.grant then
+        actor.poll+=1
+        return actor.poll>=2 and actor.grant==b
+    end
+    if name=="WEAPON::SET_CURRENT_PED_WEAPON" then
+        assert(a==member and actor.poll>=2 and c and b==actor.grant)
+        actor.gun=b
+        return
+    end
+    if name=="WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON" then return 88 end
+    if name=="WEAPON::SET_PED_AMMO_BY_TYPE" then
+        assert(a==member and actor.gun and b==88)
+        actor.rounds=c
+        return
+    end
     if name=="PED::_SET_ROBBERY_IGNORES_PED" or name=="TASK::_EASE_PED_OUT_OF_INTIMIDATED_TASK" then
         if (a~=member and a~=direct) or a==p or sig~="h,b->" or b~=true then changedGroup=true return end
         if name=="PED::_SET_ROBBERY_IGNORES_PED" then actor.exempt=true
@@ -3028,57 +3085,91 @@ local first,second=hire(),hire()
 first.female=true
 first.name="Inez Varela"
 first.guardModel=World.women.Guardia[1]:upper()
+first.guardOutfit=0xb0e55e19
 first.trait,first.trust="Bold",3
 assert(S.change(w,1,World.player,w.bases[1].head.uid,"Dispute"))
 local initial=ids
-tap("F3") tap("RB")
-assert(view.team.tab==2 and view.team.n==3 and view.team.rows[3].tag=="Foreman" and view.team.budget.count==2)
-assert(view.team.title==first.name and view.primary=="Manage" and not S.guard.active())
-sees("Maximum accuracy")
-tap("DPAD_RIGHT") tap("DPAD_RIGHT")
-assert(view.team.cursor==4 and view.team.tab==4 and not view.naming)
-sees("Current name")
+tap("F3") overview() tap("DPAD_LEFT") zoomHere()
+local function target(id) return aimAt("cw:"..id) end
+local function choose(id)
+    assert(target(id),"unreachable "..id)
+    tap("A")
+end
+local function shows(part)
+    assert(table.concat(drawn," "):find(part,1,true),part.." missing: "..table.concat(drawn," / "))
+end
+local t=assert(view.teamWall).t
+assert(#t.hires==2 and t.land[1]==1 and t.budget.count==2)
+assert(t.hires[1]==first and not S.guard.active())
+sees("Foreman")
+choose("name")
+assert(t.name and t.capture and not view.naming)
+sees("Select letters below")
 tap("B")
-tap("A")
-assert(view.team.at==2 and view.team.compare and view.primary=="Assign" and ids==initial)
-tap("DPAD_UP")
-assert(view.team.at==1 and view.team.guardChoice and view.primary=="Bring as bodyguard")
-assert(view.team.health==2.5 and view.team.aim==100 and not view.team.active and ids==initial)
-sees("Health") sees("Accuracy") sees("Maximum accuracy")
+choose("hire"..first.uid)
+assert(t.pick[1].uid==first.uid and ids==initial)
+choose("clear")
+choose("person"..first.uid)
+assert(t.person==first.uid and not t.guard and ids==initial)
+sees("Bring as bodyguard")
+shows("Health 2.5x") shows("Accuracy 100") shows("Maximum accuracy")
+assert(target("guard"))
 advance(1,"A")
-assert(S.guard.pending() and view.team.rows[1].note=="On the way" and view.primary=="Cancel call")
+assert(S.guard.pending() and t.pending)
+shows("On the way") sees("Cancel call")
 advance(5)
 local h=assert(member,tostring(logs))
 assert(entities[h].model:upper()==first.guardModel,"bodyguard lost her original appearance")
+assert(entities[h].outfit==first.guardOutfit and not player.outfit)
+assert(entities[h].panic[36] and entities[h].panic[38] and entities[h].panic[42] and not entities[h].panic[8])
 local shield,shieldID=findMarker("Bodyguard - ")
 assert(shield and shield.entity==h,"missing bodyguard marker")
-assert(view.team.active==first.uid and S.guard.active()==first.uid and S.stillHere(first.uid))
-assert(view.team.tab==2 and not view.team.posting and view.primary=="Dismiss bodyguard")
-assert(view.team.rows[1].tag=="BODYGUARD" and view.team.rows[1].note=="On duty")
-assert(not view.team.msg and not S.guard.pending())
-assert(view.team.rows[1].flow==-view.team.budget.wage)
+assert(t.guard==first.uid and S.guard.active()==first.uid and S.stillHere(first.uid))
+assert(t.detail=="person" and t.person==first.uid and not t.msg and not S.guard.pending())
+sees("Dismiss bodyguard") shows("On duty")
+shows("$"..t.budget.wage.." per cycle")
 assert(ids==initial+1 and entities[h].team==777 and boosts==1)
 assert(math.abs(entities[h].z-player.z+.86)<.001,"spawn did not use the loaded floor")
-assert(view.team.health==2.5 and view.team.perk=="Maximum accuracy")
+shows("Health 2.5x") shows("Maximum accuracy")
 assert(entities[h].max==250 and entities[h].hp==250 and not player.max and not player.hp)
 assert(entities[h].accuracy==100 and entities[h].loadouts==1 and not player.accuracy)
 entities[h].hp=61
-tap("DPAD_DOWN") tap("ENTER") tap("UP")
-assert(view.team.guardChoice and not view.primary)
-tap("ENTER") advance(4)
+choose("person"..second.uid)
+assert(t.person==second.uid and not target("guard"))
+sees("Bodyguard already on duty")
+assert(not S.guard.request(second))
+advance(4)
 assert(S.guard.active()==first.uid and member==h and ids==initial+1 and boosts==1 and entities[h].hp==61)
 assert(blips[shieldID]==shield,"bodyguard marker replaced while on duty")
 assert(not S.crew.assign(w,first.uid,1) and not S.crew.release(w,first.uid))
 tap("B")
-assert(view.team.tab==2 and not view.team.posting and #w.crew==2)
-tap("DPAD_RIGHT") tap("DPAD_LEFT") tap("B") tap("DPAD_UP")
-assert(view.team.deployed and view.team.title==first.name)
+assert(not t.detail and #w.crew==2)
+choose("hire"..first.uid)
+assert(t.person==first.uid and t.guard==first.uid)
 entities[h].fighting=true
-tap("ENTER") assert(member==h and S.guard.active()==first.uid)
+choose("guard") assert(member==h and S.guard.active()==first.uid)
 entities[h].fighting=false
-tap("ENTER")
+choose("guard")
 assert(not member and not entities[h] and not S.guard.active() and S.crew.find(w,first.uid)==first)
 assert(not blips[shieldID] and not findMarker("Bodyguard - "),"dismissal left the marker behind")
+do
+    local crew=w.families[World.player]
+    crew.funds=1500
+    choose("look2")
+    assert(first.style==2)
+    sees("$400")
+    choose("arm2") assert(t.confirm and t.msg:find("$400",1,true) and crew.funds==1500)
+    choose("arm2") assert(crew.funds==1100 and first.arm==2)
+    choose("arm2") assert(crew.funds==1100,"repeat charge")
+    choose("guard")
+    advance(8)
+    local guard=entities[member]
+    assert(guard.model:upper()==World.women.Crew[2]:upper() and not guard.outfit)
+    assert(guard.gun==0x2E40179C and guard.rounds==40 and not guard.loadouts and not player.gun)
+    choose("guard") choose("look1") choose("arm1") tap("B")
+    assert(first.style==1 and first.arm==1 and crew.funds==1100 and not S.guard.active())
+    print("PASS reserve purchase, delayed individual weapon and ammo, restored look and gunfire panic settings")
+end
 tap("F3")
 assert(S.crew.assign(w,second.uid,1) and not S.guard.request(second))
 print("PASS roster duty action, trust and trait health, one companion, reserve checks and safe dismissal")
@@ -3493,7 +3584,7 @@ advance(7)
 assert(not member and not S.guard.active() and first.fallen and not S.crew.find(w,first.uid))
 assert(not findMarker("Bodyguard - "),"dead bodyguard left a marker")
 assert(entities[h] and entities[h].dead and S.crew.find(w,second.uid)==second and not changedGroup)
-tap("F3") for _=1,3 do tap("RB") end
+tap("F3") overview() tap("DPAD_RIGHT") tap("DPAD_UP") zoomHere()
 local seen=0
 for _,row in ipairs(view.people) do
     if row.uid==first.uid then

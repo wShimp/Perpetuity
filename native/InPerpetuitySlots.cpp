@@ -7,6 +7,7 @@
 #include "slots.hpp"
 #include "cross.hpp"
 #include "support.hpp"
+#include "wall-pointer.hpp"
 
 namespace {
 namespace slots = inperpetuity::slots;
@@ -19,6 +20,7 @@ vise_handle_t watch{};
 inperpetuity::CrossReader pad{};
 ULONGLONG expires{}, refresh{};
 std::optional<unsigned> previous;
+inperpetuity::Sticks previousAxes{};
 PadMode padMode=PadMode::off;
 
 void VISE_CALL onWatch(void*, vise_str_view_t, vise_str_view_t payload) noexcept {
@@ -39,11 +41,12 @@ void VISE_CALL onTick(void*, double) noexcept {
     if (foreground!=GetCurrentProcessId()) { previous.reset(); return; }
     const auto held=pad.sample(now,padMode);
     if (!held) { previous.reset(); return; }
-    if (held==previous && now<refresh) return;
+    if (held==previous && pad.axes==previousAxes && now<refresh) return;
     char payload[96]{};
-    if (api.emit_event("inperpetuity.pad.cross",pad.response(payload,*held,padMode),
+    if (api.emit_event("inperpetuity.pad.cross",pad.response(payload,*held,padMode,pad.axes),
                        VISE_EVENT_EMIT_DEFERRED | VISE_EVENT_EMIT_EXCLUDE_SELF)==VISE_OK) {
         previous=held;
+        previousAxes=pad.axes;
         refresh=now+300;
     }
 }
@@ -79,6 +82,7 @@ vise_status_t support::start(vise::Host bridge) noexcept {
     const auto rc=bridge.subscribe_event(query,onQuery,nullptr,&subscription);
     if (rc!=VISE_OK) return rc;
     api=bridge;
+    wallpointer::start(api);
     if (bridge.subscribe_event("inperpetuity.pad.watch",onWatch,nullptr,&watch)!=VISE_OK) {
         if (vise_handle_valid(watch)) bridge.unsubscribe_event(watch);
         watch={};
@@ -86,9 +90,10 @@ vise_status_t support::start(vise::Host bridge) noexcept {
     }
     return VISE_OK;
 }
-void support::tick() noexcept { onTick(nullptr,0.0); }
+void support::tick() noexcept { onTick(nullptr,0.0); wallpointer::tick(); }
 void support::stop() noexcept {
     if (!api) return;
+    wallpointer::stop();
     if (vise_handle_valid(watch)) api.unsubscribe_event(watch);
     if (vise_handle_valid(subscription)) api.unsubscribe_event(subscription);
     pad={};

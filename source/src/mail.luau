@@ -83,6 +83,21 @@ local function unpackRows(s)
 end
 function Mail.storage(w)
     local out=Mail.snapshot(w)
+    -- A shared campaign can hold many independent bank records. Preserve
+    -- every receipt and unresolved payment inside the same atomic write.
+    if w.slotLedgers and nodes(w.slotLedgers)>32 then
+        out.buckMeSlots={}
+        for slot,account in pairs(w.slotLedgers) do
+            local scalar=table.clone(account)
+            scalar.receipt=nil scalar.transfer=nil scalar.johnCredits=nil
+            local records={scalar,account.receipt or {empty=true},account.transfer or {empty=true}}
+            if account.johnCredits then
+                table.move(account.johnCredits,1,#account.johnCredits,4,records)
+            end
+            out.buckMeSlots[slot]=pack(records)
+        end
+        out.slotLedgers=nil
+    end
     -- Pack small groups so a long history stays below the per-value node
     -- limit and never needs a separate write or a separate reset key.
     if w.links then
@@ -120,9 +135,55 @@ function Mail.storage(w)
         mem["b"..i]=pack(rows)
     end
     out.memory18=mem
+    -- Expanded rosters with gear and owned-site watches can exceed 1,024
+    -- nodes even after compacting the regular officer records. Keep the
+    -- roster readable and join its optional fields by persistent UID.
+    if nodes(out)>=980 then
+        local function groups(rows)
+            local chunks={}
+            for i=1,#rows,6 do
+                table.insert(chunks,pack(table.move(rows,i,math.min(i+5,#rows),1,{})))
+            end
+            return chunks
+        end
+        if w.crew and w.crew[1] then
+            local extras={}
+            out.crew={}
+            for i,p in ipairs(w.crew) do
+                local key={uid=p.uid,name=p.name,originCrew=p.originCrew,trait=p.trait,trust=p.trust}
+                out.crew[i]=key
+                local add={uid=p.uid}
+                for k,v in pairs(p) do if key[k]==nil then add[k]=v end end
+                table.insert(extras,add)
+            end
+            mem.hires=groups(extras)
+        end
+        local posts={}
+        for i,b in ipairs(out.bases) do
+            if b.watchName or b.watchDog or b.postCount or b.paidPosts then
+                table.insert(posts,{i=i,uid=b.head.uid,owner=b.owner,
+                    watchDog=b.watchDog,watchName=b.watchName,postCount=b.postCount,paidPosts=b.paidPosts})
+                b.watchName=nil b.watchDog=nil b.postCount=nil b.paidPosts=nil
+            end
+        end
+        if posts[1] then mem.watches=groups(posts) end
+    end
     return out
 end
 function Mail.restore(w)
+    if w.buckMeSlots then
+        assert(w.slotLedgers==nil)
+        w.slotLedgers={}
+        for slot,s in pairs(w.buckMeSlots) do
+            local rows=unpackRows(s)
+            local account=rows[1]
+            if not rows[2].empty then account.receipt=rows[2] end
+            if not rows[3].empty then account.transfer=rows[3] end
+            if #rows>3 then account.johnCredits=table.move(rows,4,#rows,1,{}) end
+            w.slotLedgers[slot]=account
+        end
+        w.buckMeSlots=nil
+    end
     if w.contacts then
         w.links={}
         for _,s in ipairs(w.contacts) do
@@ -133,6 +194,28 @@ function Mail.restore(w)
     end
     local mem=w.memory18
     if not mem then return end
+    if mem.hires then
+        local hired={}
+        for _,p in ipairs(w.crew or {}) do hired[p.uid]=p end
+        for _,chunk in ipairs(mem.hires) do
+            for _,row in ipairs(unpackRows(chunk)) do
+                local p=hired[row.uid]
+                if not p then continue end
+                for k,v in pairs(row) do if p[k]==nil then p[k]=v end end
+            end
+        end
+    end
+    for _,chunk in ipairs(mem.watches or {}) do
+        for _,row in ipairs(unpackRows(chunk)) do
+            local b=w.bases[row.i]
+            if b and row.uid==b.head.uid and row.owner==b.owner then
+                b.watchName=b.watchName or row.watchName
+                b.watchDog=b.watchDog or row.watchDog
+                b.postCount=b.postCount or row.postCount
+                b.paidPosts=b.paidPosts or row.paidPosts
+            end
+        end
+    end
     w.displaced=unpackRows(mem.displaced)
     w.locals=unpackRows(mem.locals)
     if mem.guards then w.claim.guards=unpackRows(mem.guards) end
@@ -187,6 +270,10 @@ function Mail.finish(w,j,fee,count,street)
     local key=chapter*2
     if w.letters[1]~=key-1 then return end
     put(w)
+    -- Each of the 50 correspondence slots retains at most one closed job.
+    -- Accepting, deferring and revising payment never arm the stamp.
+    local pending=w.dogStamps or string.rep(".",50)
+    w.dogStamps=pending:sub(1,chapter-1).."x"..pending:sub(chapter+1)
     local notes=(w.dogNotes or ""):gsub("~"..chapter.."|[^~]*","")
     if j.aside then notes="~"..chapter.."|"..j.aside:gsub("~"," ")..notes end
     w.dogNotes=if notes~="" then notes else nil

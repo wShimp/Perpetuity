@@ -1,20 +1,24 @@
--- Perpetuity | VISE 0.9.7 runtime. Keep every native on the game tick.
-local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
+-- Perpetuity | VISE 1.2.2 runtime. Keep every native on the game tick.
+local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local CREW=C.player
     local services=content.services
+    local Home=modules.gameplay.home
     local enabled=S.enabled
     local Incident,Ownership=personnel.encounters,personnel.ownership
     S.storyApi=vise.story
     Display.useGroups(C.groups)
     local function log(text) vise.log("[Perpetuity] "..tostring(text)) end
+    local radio=Radio.open(vise,cfg,log)
+    -- Optional verified appearance provider. Never infer features from a model.
+    local studio=if type(appearance)=="function" then Display.newPortrait(vise.ui) else nil
     local function handle(h) return type(h)=="string" and #h==16 and h~=string.rep("\0",16) end
     local errors={}
     local function call(name,sig,...)
         if name=="PED::GET_CURRENT_TARGET_FOR_PED" or name=="PED::GET_MELEE_TARGET_FOR_PED" then
             if errors[name] or not services.targetReady(call,errors,...) then return nil end
         end
-        local ok,a,b,c=pcall(vise.native.call,name,sig,...)
-        if ok then return a,b,c end
+        local ok,a,b,c,d=pcall(vise.native.call,name,sig,...)
+        if ok then return a,b,c,d end
         if not errors[name] then errors[name]=true log(name.." unavailable: "..tostring(a)) end
         return nil
     end
@@ -40,40 +44,41 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local recovering
     local retry,wait=0,0
     local filters={"All","Gang","Civilian","Animal","Dead","Rivals"}
-    local ui={choice=0,mail=1,filter=1,order=1,family=1,rank=1,person=1,open=false,tab=1,option=1,fam=1,feed=1,gamepad=false}
+    local ui={choice=0,mail=1,filter=2,order=1,family=1,rank=1,person=1,open=false,tab=1,option=1,fam=1,feed=1,gamepad=false}
+    ui.radio=radio
+    local pointer=personnel.pointer.open(vise)
+    local launcher=content.launcher(vise,log)
     ui.updates=components.options.updates(vise)
     local defaults=table.clone(ui)
     local blockGame,guardKeys=ControlPass(vise,log)
     local padInput=Controller(vise.input,cfg,call,log,vise.events)
-    local operations={}
-    for i,p in ipairs(C.sites) do if not p.retired then table.insert(operations,i) end end
+    local operations,allSites,known={},{},{}
+    local familyOrder={C.player,table.unpack(C.rivals)}
+    for i,p in ipairs(C.sites) do if not p.retired then table.insert(allSites,i) end end
     local order,owners={},{}
     for n,id in ipairs(S.teams) do order[id]=n end
     local function groupSites()
-        local changed=false
-        for i,b in ipairs(w.bases) do
-            if owners[i]~=b.owner then changed=true owners[i]=b.owner end
+        local selected=ui.explore and ui.explore.selected
+        local changed=not ui.sorted
+        for _,i in ipairs(allSites) do
+            local owner=w.bases[i].owner
+            local visible=S.mapKnown(w,i) or nil
+            if owners[i]~=owner or known[i]~=visible then
+                changed=true
+                owners[i],known[i]=owner,visible
+            end
         end
         if changed then
-            local selected=if ui.sorted then operations[ui.ops] else nil
+            table.clear(operations)
+            for _,i in ipairs(allSites) do
+                if known[i] then table.insert(operations,i) end
+            end
             table.sort(operations,function(a,b)
                 local x,y=owners[a],owners[b]
                 if x==y then return C.sites[a].label<C.sites[b].label end
                 return (order[x] or 100)<(order[y] or 100)
             end)
-            if selected then ui.ops=table.find(operations,selected) end
-        end
-        -- Land on the contested site once on entry. Keep the cursor stable while browsing.
-        if not ui.sorted then
-            local event=w.war or w.plan or w.claim
-            if event then ui.ops=table.find(operations,event.site) or 1
-            else
-                local earliest=math.huge
-                for k,i in ipairs(operations) do
-                    local due=if w.bases[i].tasks then 0 else w.bases[i].vacantUntil
-                    if due and due<earliest then earliest=due ui.ops=k end
-                end
-            end
+            ui.ops=if selected then table.find(operations,selected) else nil
         end
         ui.sorted=true
     end
@@ -87,15 +92,25 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         -- A slot-local queue, never part of a saved campaign.
         local list=rt.notices or {}
         rt.notices=list
+        local claim=if (title=="Takeover" or title=="Leader down") and w.claim and body:find("Takeover ",1,true) then w.claim else nil
+        if claim then
+            for _,n in ipairs(list) do
+                if n.claim==claim then
+                    n.body=body n.remaining=math.max(n.remaining,4) n.slide=nil
+                    return
+                end
+            end
+            if title=="Takeover" then title=C.sites[claim.site].label end
+        end
         local event=if signal=="War" then w.war elseif signal=="Planned" then w.plan else nil
-        table.insert(list,{title=title,body=body,shortcut=shortcut,pay=pay,offer=offer,signal=signal,event=event,remaining=(seconds or 6)+3})
+        table.insert(list,{title=title,body=body,claim=claim,shortcut=shortcut,pay=pay,offer=offer,signal=signal,event=event,remaining=(seconds or 6)+3})
     end
     local function advanceNotices(dt)
         local list=rt.notices
         if not list then return end
         for i=#list,1,-1 do
             local offer,event=list[i].offer,list[i].event
-            if (offer and (offer~=w.job or offer.active)) or (event and event~=w.war and event~=w.plan) then table.remove(list,i) end
+            if (list[i].claim and w.claim~=list[i].claim) or (offer and (offer~=w.job or offer.active)) or (event and event~=w.war and event~=w.plan) then table.remove(list,i) end
         end
         if not list[1] or ui.open or ui.talk then return end
         -- Only visible cards age. Stagger simultaneous expirations so each one
@@ -127,27 +142,39 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function save(later)
         if rt.blocked or not w then return false end
         rt.extra=nil
-        local ok,done=pcall(function() return storage.set(cfg.saveKey,Mail.storage(w)) end)
+        local ok,done=pcall(function() return storage.set(cfg.saveKey,storage.snapshot(w,Mail.storage)) end)
+        if not ok then storage.failed("serialization exception") end
         rt.noSave=not (ok and done==true)
+        rt.saveRetry=if rt.noSave then vise.perf.now_ms()+5000 else nil
         rt.dirtyAt=w.t+ (if rt.noSave then 5 else 15)
         if not rt.noSave then
             rt.savedSeq=w.seq
             if later then rt.extra=1 rt.serial=w.serial else extra() end
-        elseif not rt.warned then log("Campaign write refused. Payments paused.") rt.warned=true end
+        end
         return not rt.noSave
     end
     local function crewLabel()
         local name=personnel.crewName.clean(w.crewName)
         C.groups[CREW].label=if name=="" then "Your crew" else name
+        S.crew.identity(w)
         if journal then journal.families=nil journal.search=nil end
         Display.useGroups(C.groups)
+        if map.crewStyle then map.crewStyle() end
+    end
+    local function validateSource(value)
+        Mail.restore(value)
+        return S.valid(value)
     end
     local function loadCampaign(seed)
         local ok,value=pcall(storage.get,cfg.saveKey)
-        if ok and value~=nil then ok=pcall(Mail.restore,value) end
-        if not ok or (value==nil and recovering==slot) or (value~=nil and not S.valid(value)) then
+        local prepared,valid=pcall(function()
+            if not ok or storage.readError or (value==nil and recovering==slot) then return false end
+            if value~=nil and not validateSource(value) then return false end
+            return storage.enter(value,S.valid)
+        end)
+        if not prepared or not valid then
             rt.blocked="Cannot read this campaign. Check your InPerpetuity.json backup."
-            log(rt.blocked)
+            log(rt.blocked.." Story "..slot.." / campaign "..storage.owner..". No writes allowed.")
             return false
         end
         w=value or S.new(seed+tonumber(slot:sub(5))*1009)
@@ -161,6 +188,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         S.updateNames(w)
         Mail.init(w)
         local read,news=pcall(storage.get,"worldNews")
+        if not read or (news~=nil and type(news)~="table") then
+            rt.blocked="Cannot read campaign news. Check your InPerpetuity.json backup."
+            log(rt.blocked)
+            return false
+        end
         w.news=if value and read and type(news)=="table" then news elseif enabled(w,"news") then table.clone(w.feed) else {}
         Notices.reset(w,rt)
         if vise.story and vise.story.flow_refresh then pcall(vise.story.flow_refresh) end
@@ -187,11 +219,20 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         S.upgradeMembers(w,journal.index)
         components.options.load(w,padInput,C)
+        ui.progress=storage
+        ui.localize=function(language)
+            ui.scroll=nil
+            modules.locale.select(language,C)
+            radio.language(language)
+            if map.relabel then map.relabel() end
+        end
+        ui.localize(w.options.language)
+        S.finishPayment(w)
         w.requestNo=math.max(w.requestNo or 0,highWater)
         highWater=w.requestNo
         rt.alertSeq=w.seq
         if w.event then w.event=nil end
-        w.encounterAt=math.min(w.encounterAt,w.t+cfg.eventGap+cfg.eventJitter)
+        w.encounterAt=math.min(w.encounterAt,w.t+S.streetDelay(cfg.eventJitter))
         w.fire=math.min(w.fire,cfg.fireMax)
         if type(w.nextClash)=="number" then w.nextClash=math.min(w.nextClash,w.t+cfg.clashGap) end
         if recovering==slot then
@@ -201,7 +242,6 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             notify("Perpetuity loaded",padInput.openHint(),7)
         end
         recovering=nil
-        if w.transfer then notify("Transfer on hold","Check the payment in Contracts.",15) end
         log(slot.." / "..(if value then "resumed" else "new").." campaign / "..w.jobs.." jobs")
     end
     -- C++ results are delivered via the VISE bus. Process storage on the next script tick.
@@ -218,11 +258,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if rt.awaiting and type(r)=="table" and r.id==rt.awaiting and not rt.answer then rt.answer=r end
         end)
     end
-    local function holdPayment()
+    local function finishPayment()
         rt.awaiting=nil rt.answer=nil
-        S.say(w,"Ledger","Payment unconfirmed. Check BuckMe before reviewing it in Contracts.")
-        log("Bank outcome uncertain. No automatic retry.")
+        S.finishPayment(w)
         save()
+    end
+    local function rollover(state)
+        S.say(w,"Ledger",if state=="full" then "Checking is full. Earnings roll over to the next payday."
+            else "BuckMe unavailable. Earnings roll over to the next payday.")
     end
     local function transfer()
         if rt.bankListener and not rt.bankReady and w.t>=(rt.pingAt or 0) then
@@ -238,21 +281,20 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 local r=rt.answer
                 local state=S.paymentResult(w,r)
                 rt.awaiting=nil rt.answer=nil
-                if state=="uncertain" or state=="ignored" then holdPayment() return end
+                if state=="ignored" then finishPayment() return end
                 if state=="paid" then
                     log("Bank request "..r.id.." confirmed +$"..r.amount..". Pending $"..w.pending)
                     rt.bankStatus=nil
-                elseif state~=rt.bankStatus then
+                elseif state~="sent" and state~=rt.bankStatus then
                     rt.bankStatus=state
-                    S.say(w,"Ledger",if state=="full" then "Checking is full. Earnings roll over to the next payday."
-                        else "BuckMe unavailable. Earnings roll over to the next payday.")
+                    rollover(state)
                     log("Bank response: "..state..". Earnings retained.")
                 end
                 save()
-            elseif w.t-rt.lastCredit>=15 then holdPayment() end
+            elseif w.t-rt.lastCredit>=15 or rt.hudTime>=rt.creditUntil then finishPayment() end
             return
         end
-        if not cfg.bank or w.pending<=0 or w.transfer or rt.noSave or rt.noClock or w.t<rt.lastCredit+12 or S.payable(w)<=0 then return end
+        if not cfg.bank or w.internalFunds==true or w.pending<=0 or w.transfer or rt.noSave or storage.deferred or rt.noClock or w.t<rt.lastCredit+12 or S.payable(w)<=0 then return end
         rt.lastCredit=w.t
         local quote=services.quote(vise,call,rt.me)
         if not quote and (not rt.bankReady or not rt.bankListener) then
@@ -263,30 +305,37 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             return
         end
-        local req=S.requestPayment(w,save,quote)
+        local req,skipped=S.requestPayment(w,save,quote)
+        if skipped then rollover(skipped) end
         if not req then return end
         highWater=req.id
-        rt.awaiting=req.id rt.answer=nil
+        rt.awaiting=req.id rt.answer=nil rt.creditUntil=rt.hudTime+15000
+        local function current()
+            local ok,gen=pcall(vise.gameui.save_get,"InPerpetuitySlot")
+            return ok and gen==loadNumber and loadNumber>0 and detected==slot
+        end
+        if not current() or storage.deferred then
+            -- The intent is durable but neither bank route has been called.
+            rt.awaiting=nil
+            S.paymentResult(w,{id=req.id,status="unavailable",amount=0})
+            save()
+            return
+        end
         if quote then
-            local function current()
-                local ok,gen=pcall(vise.gameui.save_get,"InPerpetuitySlot")
-                return ok and gen==loadNumber and loadNumber>0 and detected==slot
-            end
             local r=services.deposit(quote,req,call,current)
             rt.awaiting=nil
             local state=S.paymentResult(w,r)
-            log("BuckMe / "..req.id.." / "..state.." / $"..r.amount)
-            if state=="uncertain" or state=="ignored" then holdPayment() return end
-            if state~="paid" then
-                S.say(w,"Ledger",if state=="full" then "Checking is full. Earnings roll over to the next payday."
-                    else "BuckMe unavailable. Earnings roll over to the next payday.")
+            if state=="ignored" then finishPayment() return end
+            if state~="sent" then
+                log("BuckMe / "..req.id.." / "..state.." / $"..r.amount)
+                if state~="paid" then rollover(state) end
             end
             save()
             return
         end
         log("Bank request "..req.id.." for $"..req.amount)
         local ok=pcall(events.emit,"inperpetuity.bank.request",req)
-        if not ok then holdPayment() end
+        if not ok then finishPayment() end
     end
     -- We only keep a single streamed location alive. Markers and actor handles
     -- belong to this session and are never read from an earlier game load.
@@ -338,18 +387,22 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         initial.keepBody,initial.cleanupCast,initial.releaseBodies=rt.keepBody,rt.cleanupCast,rt.releaseBodies
     end
     local function flush()
+        if rt.scene then Home.clear(context(),rt.scene) end
+        Transit.clear(rt)
         if rt.scene then Ownership.clear(context(),rt.scene) end
         if rt.visit then endVisit() end
         if search then search.clear() end
         map.clearLeader()
         rt.officer=nil rt.tags=nil rt.contact=nil rt.labelMode=nil
         rt.marks:cleanup()
+        rt.dots=nil
         for _,actor in ipairs(rt.actors) do
             if actor.prior or actor.baseGroup or actor.uniform or actor.postBlock then outside.restore(actor.h,actor) end
         end
         if rt.scene and rt.scene.hold then
             for h,row in pairs(rt.scene.hold) do outside.restore(h,row) end
         end
+        if rt.scene and rt.scene.kennel then outside.endKennel(rt.scene,rt) end
         if rt.scene and rt.scene.dogs then
             for h,row in pairs(rt.scene.dogs) do outside.restore(h,row) end
         end
@@ -363,7 +416,19 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         rt.failed=nil
         rt.focus=nil
     end
+    -- Discard the editor and input lease on every exit, including routes,
+    -- forced story interruptions, missing HUD callbacks and capture errors.
+    local function releaseWall()
+        pointer.close()
+        ui.canvas=nil ui.binding=nil ui.setting=nil ui.direct=nil ui.naming=nil
+        ui.changed=true
+        rt.blind=nil rt.releaseAt=nil
+    end
     local function stop()
+        if studio then studio.close() end
+        releaseWall()
+        rt.drawFault=nil rt.blind=nil rt.releaseAt=nil
+        rt.wallHeld=nil rt.wallClock=nil
         services.silence(vise,rt)
         if S.guard then S.guard.clear() end
         rt.localNews=nil
@@ -513,7 +578,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         if not sites then return end
         local b=w.bases[i]
-        if b.vacantUntil or (b.head.due and not b.tasks and spec.slot==1) then return "block" end
+        if b.vacantUntil or (spec.slot==1 and ((b.head.due and not b.tasks) or Transit.away(w,i))) then return "block" end
         if outside.independent and b.owner==CREW then
             if not (w.war and w.war.site==i and w.war.attacker==spec.owner) and outside.post(q,i,original) then return "block" end
             return
@@ -529,7 +594,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if outside.appearance then replacement=outside.appearance(owner,slot,q.x,q.y)
             if slot==1 and not b.head.originCrew then
                 local appointed=C.womanModel(b.head.look)
-                if appointed and loaded[appointed] and table.find(C.groups[owner].models,appointed) then
+                if appointed then appointed=S.crew.uniform(owner,appointed) end
+                if appointed and loaded[appointed] and (table.find(C.groups[owner].models,appointed)
+                    or table.find(C.groups[owner].outfits or {},appointed)) then
                     replacement=appointed
                 end
             end
@@ -547,17 +614,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function original(p)
         -- Hiring clears the old rivalry look. The recruit keeps the same
         -- validated model as a bodyguard and as an assigned foreman.
-        if p and p.originCrew and type(p.guardModel)=="string" then
-            local id=norm(p.guardModel)
-            local hash="0x"..id:sub(3)
-            local gang=C.groups[p.originCrew]
-            if Ambient[id] or C.members[hash] or (gang and gang.models and table.find(gang.models,hash)) then return hash end
-        end
+        if p and p.originCrew then return S.crew.model(p,Ambient) end
         if p and C.womanModel(p.look) then return C.womanModel(p.look) end
         if p and p.look and C.members["0x"..p.look:sub(3)] then return "0x"..p.look:sub(3) end
         if p and p.recruited and Ambient[p.look] then return "0x"..p.look:sub(3) end
     end
     local function leadModel(b)
+        if b.owner==CREW and not b.head.originCrew and (C.groups[CREW].uniform or 1)>1 then
+            return S.crew.uniform(CREW,if C.isWoman(b.head) then C.women[CREW][1] else C.groups[CREW].models[1])
+        end
         local civil=original(b.head)
         if civil then return civil end
         local models=C.groups[b.owner].models
@@ -573,6 +638,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         local function want(owner)
             for _,hash in ipairs(C.groups[owner].models) do wanted[hash]=true end
+            if owner==CREW then for _,id in ipairs(C.groups[CREW].outfits or {}) do wanted[id]=true end end
         end
         local j=w.job
         if j and j.active and not j.hunt then
@@ -657,7 +723,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function openSite(i)
         flush()
         local b=w.bases[i]
-        local a=w.war and w.war.site==i and w.war
+        local a=w.war and w.war.site==i and not Transit.moving(w) and w.war
         local guard=if not b.vacantUntil and b.vets then S.line(w,i)[1] else nil
         rt.scene={i=i,uid=b.head.uid,owner=if b.vacantUntil then CREW else b.owner,handoff=b.vacantUntil,center=C.sites[i],battle=a and a.attacker or nil,
             original=not b.vacantUntil and original(b.head),guardModel=original(guard),returningGuard=guard,
@@ -668,7 +734,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if not exists(h) or h==rt.me or (rt.guard and rt.guard.h==h) or s.roster[h] or dead(h)~=false then return end
         if resident and (people.namedResident(h) or (owner~=s.center.owner and not confirmed)) then return end
         if resident and owner==CREW and outside.independent then
-            if confirmed and not s.handoff then outside.standby(s,h,rt.me) end
+            if confirmed and not s.handoff and s.owner==CREW then
+                local row=outside.standby(s,h,rt.me)
+                if row then people.site(s,row,false,false) end
+            end
             return
         end
         if resident and owner==CREW and role=="officer" then
@@ -679,17 +748,19 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 or distance(x,y,z,s.center)>20 then role="guard" end
         end
         local row={h=h,owner=owner,role=role,resident=resident}
+        row.postModel=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
         row.homePost=owner==CREW and s.owner==CREW and role~="raider"
         row.transferred=resident and confirmed and owner~=s.center.owner
         row.staff=row.transferred and role=="guard"
         s.roster[h]=row
+        if not resident and owner==CREW and role=="officer" then
+            local p=w.bases[s.i].head
+            if p.originCrew then S.crew.dress(p,h,norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h)),call,Ambient) end
+        end
         local returning=not resident and ((role=="officer" and s.original) or (role=="guard" and s.guardModel))
             and Ambient[norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))]
         if returning or owner~=C.sites[s.i].owner then outside.affinity(row,h,rt.me,s.i,true,returning or confirmed,s.battle) end
-        if role=="raider" then
-            s.raiders+=1
-            row.blip=rt.marks:add_entity_blip(h,{style=if owner==CREW then 0xFAAB68A9 else 0x318C617C,scale=.78})
-        end
+        if role=="raider" then s.raiders+=1 end
         table.insert(rt.actors,row)
     end
 
@@ -763,6 +834,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if s.probePosts and w.t>=(s.postAt or 0) then
             s.postAt=w.t+.22
             s.probePosts()
+            for h,row in pairs(s.hold or {}) do
+                if outside.checkPost(s,row,rt.me,w.t,rt.guard) then
+                    people.site(s,row,false,hit(h,rt.me) or hit(h,rt.car))
+                end
+            end
         end
         if s.dogs or waiting then guardDuty(s,waiting) end
         -- A foreman can take several seconds to stream. Keep reconciling
@@ -786,12 +862,26 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
             end
         end
-        if s.handoff or rt.focus or w.claim or w.bases[s.i].head.due or (s.battle and w.war and w.war.leaderDown) then return end
+        if s.handoff or rt.focus or w.claim or w.bases[s.i].head.due or Transit.away(w,s.i)
+            or (s.battle and w.war and w.war.leaderDown) then return end
         local urgent=contracted(s)
         -- A queued creation can appear after the director times out. Check
         -- its requested spot before asking the game for another actor.
         local last=s.missing
-        if (urgent or (s.owner==CREW and not outside.independent)) and last then
+        if s.owner==CREW and outside.independent and last and last.verify and not s.battle
+            and w.t<last.untilTime and w.t>=(last.scanAt or 0) then
+            last.scanAt=w.t+.25
+            local found=last.verify(last.x,last.y,last.z,2.8)
+            if #found==1 and last.before and not last.before[found[1]] then
+                local h=found[1]
+                register(s,h,s.owner,"officer")
+                if s.roster[h] then
+                    s.roster[h].onDuty=true
+                    rt.deployment.accept(s,last,h)
+                    log("Foreman confirmed after delay / "..s.center.label)
+                end
+            end
+        elseif (urgent or (s.owner==CREW and not outside.independent)) and last then
             if s.owner==CREW and Ambient[last.model] then
                 -- An ambient model can also be a customer already at this post.
                 -- Reconcile one new, verified arrival before trying another.
@@ -852,7 +942,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
         end
         if choice then
-            s.missing=nil s.retryAt=nil s.noSpace=nil
+            s.missing=nil s.retryAt=nil s.noSpace=nil s.loadFailed=nil
             choice.role="head"
             rt.focus=choice.h
             if urgent then
@@ -893,11 +983,62 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         map.leader(w,h,s.i,x,y,z)
         rt.officer={h=h,i=s.i,uid=s.uid,wx=x,wy=y,wz=z,owner=s.owner}
     end
-    local raised=content.optics(call)
+    -- VISE has no separate pause-map display flag. These unlabelled entity
+    -- dots only live during local gameplay. Never add a custom map category,
+    -- route, or another dot under an existing leader or contract marker.
+    local function radar(s)
+        if s and (s.handoff or s.owner=="Vacant" or s.owner~=w.bases[s.i].owner
+            or not S.mapKnown(w,s.i) or distance(rt.x,rt.y,rt.z,s.center)>cfg.spawnRange) then s=nil end
+        if not s then
+            if rt.dots then rt.marks:cleanup() rt.dots=nil end
+            return
+        end
+        local dots=rt.dots or {}
+        local home=s.owner==CREW
+        local function mark(row,visitor)
+            local h=row.h
+            if not h or h==rt.me or row.down or row.unknown or row.owner==CREW
+                or (rt.guard and rt.guard.h==h) or (s.hold and s.hold[h]) or map.hasActor(h) then return end
+            if visitor then
+                -- Only confirmed aggressors from the live raid's threat scan.
+                if not home or not s.battle or s.roster[h] or not row.victim or w.t>row.untilTime then return end
+            elseif home then
+                if not s.battle or row.role~="raider" or row.owner~=s.battle then return end
+            elseif row.role=="raider" or row.owner~=s.owner then return end
+            local model=if visitor then row.model else row.postModel
+            if not model or model=="" then return end
+            local entry=dots[row]
+            -- Reuse this visit's live checks. A pending wave can skip runSite.
+            if not entry or row.checkedAt~=w.t then
+                if not exists(h) or dead(h)~=false or norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))~=model then return end
+            end
+            local x,y,z=pos(h)
+            if distance(x,y,z,s.center)>cfg.spawnRange or distance(x,y,z,rt)>cfg.spawnRange then return end
+            if not entry then
+                local id=rt.marks:add_entity_blip(h,{style=0x1857A152,color=Nav.COLORS.RED,scale=.72})
+                if not id then return end
+                entry={id=id}
+                dots[row]=entry
+            end
+            entry.keep=true
+        end
+        for _,row in pairs(s.roster) do mark(row) end
+        if home and s.intruders then for _,row in pairs(s.intruders) do mark(row,true) end end
+        for row,entry in pairs(dots) do
+            if entry.keep then entry.keep=nil
+            else rt.marks:remove_blip(entry.id) dots[row]=nil end
+        end
+        rt.dots=if next(dots) then dots else nil
+    end
+    local raised=personnel.optics(call)
     local survey=content.sight(call,rt,closest,exists,dead,pos,GameKit,log)
     local function updateLabels(fresh)
         local v=rt.view
-        if not v or not rt.ready or ui.open or ui.talk then rt.labelMode=nil return end
+        if not v or not rt.ready or ui.open or ui.talk then
+            if rt.optic then survey(people,nil) rt.optic=nil end
+            rt.labelMode=nil
+            return
+        end
         local o=w.options
         local focus=false
         if o.names~=1 then
@@ -916,11 +1057,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             focus=flag==true or flag==1 or (o.names==2 and now<(rt.drain or 0))
             if focus and not rt.ability then log("Focus labels / "..(if flag==true or flag==1 then "active" else "meter")) end
         end
-        local lens,reach,fov=false,nil,nil
-        if o.names~=1 then lens,reach,fov=raised(rt.me,vise.perf.now_ms()) end
-        if lens~=rt.binoculars then
+        local lens,reach,fov,optic=false,nil,nil,nil
+        if o.names~=1 then lens,reach,fov,optic=raised(rt.me,vise.perf.now_ms()) end
+        if optic~=rt.optic or (lens and rt.opticPed~=rt.me) then
             fresh=true
-            rt.binoculars=lens
+            rt.optic,rt.opticPed=optic,rt.me
             survey(people,nil)
         end
         local retained=o.names==2 and not focus and not lens and next(people.identified)~=nil
@@ -965,7 +1106,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function engage(a,target)
         if a.owner==CREW then
             local scene=rt.scene
-            local peer=(scene and (scene.roster[target] or (scene.dogs and scene.dogs[target]))) or (rt.outside and rt.outside[target])
+            local peer=(scene and (scene.roster[target] or (scene.dogs and scene.dogs[target])
+                or (scene.hold and scene.hold[target]))) or (rt.outside and rt.outside[target])
             if not target or target==rt.me or target==rt.car or (rt.guard and target==rt.guard.h)
                 or (peer and peer.owner==CREW) then return end
             if a.station then
@@ -1040,6 +1182,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     end
     context=function(dt)
         return {call=call,exists=exists,dead=dead,pos=pos,engage=engage,inCombat=inCombat,hit=hit,NPC=NPC,
+            parking=personnel.parking,journal=journal,
             w=w,rt=rt,log=log,vise=vise,dt=dt or .1,S=S,C=C,people=people,notify=notify,ui=ui,pressed=helpPressed}
     end
     local visitors=NPC.Director.new({auto_cleanup_on_unload=false})
@@ -1099,6 +1242,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function walkable(x,y,z,site,source,allowInside)
         local p
         local crewPost=site and rt.scene and rt.scene.center==site and rt.scene.owner==CREW and not rt.scene.battle
+        local raidPost=site and rt.scene and rt.scene.center==site and rt.scene.battle~=nil
         if source=="huntGround" then
             -- A venue is a map landmark, not an exact pedestrian position.
             -- Read loaded collision at street height. A second, local height
@@ -1163,7 +1307,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if distance(rt.x,rt.y,rt.z,p)<(if job or source=="terrain" and not crewPost then 4 else 12) then return nil,"player" end
             if not dry(p) then return nil,"water" end
             if call("PATH::IS_POINT_ON_ROAD","v3->b",p.x,p.y,p.z)~=false then return nil,"road" end
-            if closest(p.x,p.y,p.z,3,crewPost) or exists(call("VEHICLE::GET_CLOSEST_VEHICLE","v3,f32,u64,i32->h",p.x,p.y,p.z,3,0,0)) then return nil,"occupied" end
+            if closest(p.x,p.y,p.z,3,crewPost or raidPost) or exists(call("VEHICLE::GET_CLOSEST_VEHICLE","v3,f32,u64,i32->h",p.x,p.y,p.z,3,0,0)) then return nil,"occupied" end
             if source=="terrain" then
                 for k=0,3 do
                     local a=k*math.pi/2
@@ -1177,9 +1321,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         -- Diner and strip-mall volumes can extend over the entire street.
         -- Only override the volume when both collision queries say outdoors.
         -- The normal overhead, deck and landing checks still apply below.
-        if source=="huntGround" and type(interior)=="number" and interior>0
+        if (source=="huntGround" or raidPost) and type(interior)=="number" and interior>0
             and call("INTERIOR::IS_COLLISION_MARKED_OUTSIDE","v3->b",p.x,p.y,p.z+.85)==true
             and call("INTERIOR::GET_INTERIOR_FROM_COLLISION","v3->i32",p.x,p.y,p.z+.85)==0 then
+            if raidPost then
+                local floor=surface(p.x,p.y,p.z+1.5)
+                if not floor or math.abs(floor-p.z)>.6 then return nil,"ground" end
+            end
             interior=0
         end
         if interior~=0 and interior~=-1 then
@@ -1217,13 +1365,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             call,exists,dead,pos,hit,responsible,engage,spots,inCombat,sample)
     end
     search=openSearch()
-    local raid,accompany,standDown,residents=content.raid(C,NPC,rt,walkable,register,exists,dead,log,call)
+    local raid,accompany,standDown,residents=content.raid(C,NPC,rt,walkable,register,exists,dead,log,call,components.deployment)
     -- Named VISE venue coordinates. These are probes, never unchecked spawn positions.
     local shacks={{-4488.2,-4440.7,2},{-4504.7,-4432.5,4.4},{-4509.9,-4430.2,4.3}}
     -- Most sites already have a cast. Give those actors first refusal. If an
     -- accepted job has no host, try close spots before the outer edge of the site.
     local function ensureTarget(s,dt)
-        if s.handoff then return end
+        if s.handoff or Transit.away(w,s.i) then return end
         local job=contracted(s)
         local j=if job then w.job else w.bases[s.i].head
         -- Let resident replacements report for duty first. During GTA's own
@@ -1233,7 +1381,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             and not (s.battle and w.war and w.war.leaderDown))
         if s.guest and s.guest:pending_count()>0 then
             if (not active and not (s.pendingCrew and s.battle)) or rt.focus then
-                rt.cleanupCast(s.guest) s.guest=nil
+                rt.cleanupCast(s.guest) s.guest=nil s.leadLoading=nil
                 return
             end
             s.guest:tick(dt)
@@ -1278,7 +1426,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         -- At most twelve locations per update. Every batch revalidates live
         -- conditions and queues a successful creation in this same tick.
-        if phase==1 then
+        if not job then
+            p=rt.deployment.pick(s,true,"officer")
+            if not p then s.retryAt=w.t+.6 return end
+        elseif phase==1 then
             if not consider(walkable(site.x,site.y,site.z,site)) then
                 if not indoors or not consider(walkable(site.x,site.y,site.z,site,"mesh")) then
                     for _,k in ipairs({1,2,11,3}) do if route(k) then break end end
@@ -1337,7 +1488,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
             end
         end
-        if phase==4 and best>12 then terrain(8) end
+        if job and phase==4 and best>12 then terrain(8) end
         s.probePhase=nil s.rejected=nil
         if not p then
             s.noSpace=s.noSpace or w.t
@@ -1363,16 +1514,19 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             else leadModel(w.bases[s.i])
         s.guest=s.guest or NPC.Director.new({auto_cleanup_on_unload=false})
         local generation,director=loadNumber,s.guest
-        if staffing and Ambient[norm(lead)] and rt.candidates then
+        if staffing and (Ambient[norm(lead)] or rt.staffCandidates) and rt.candidates then
             local nearby=rt.candidates(p.x,p.y,p.z,6)
             if nearby then
                 p.before={}
                 for _,h in ipairs(nearby) do p.before[h]=true end
             end
         end
+        s.leadLoading=true
         s.pendingCrew=staffing
-        s.guest:spawn_async({model=lead,x=p.x,y=p.y,z=p.z,heading=math.atan2(p.x-site.x,site.y-p.y),async_candidates=if staffing and rt.staffCandidates then rt.staffCandidates(lead) else rt.asyncCandidates,
-            snap_ground=false,search_radius=2.8,behavior="none",block_non_temp_events=staffing,timeout_ms=3500},function(h,err)
+        local verify=staffing and rt.staffCandidates and rt.staffCandidates(lead)
+        s.guest:spawn_async({model=lead,x=p.x,y=p.y,z=p.z,heading=math.atan2(p.x-site.x,site.y-p.y),async_candidates=verify or rt.asyncCandidates,
+            snap_ground=false,search_radius=2.8,behavior="none",block_non_temp_events=staffing,timeout_ms=if staffing then 5000 else 3500},function(h,err)
+            s.leadLoading=nil
             s.pendingCrew=nil
             if generation~=loadNumber or rt.scene~=s or s.guest~=director or not w
                 or w.bases[s.i].head.uid~=s.uid or w.bases[s.i].owner~=s.owner or w.bases[s.i].vacantUntil
@@ -1381,10 +1535,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 return
             end
             if not h or not exists(h) then
+                rt.deployment.retry(s,p)
+                s.loadFailed=true
                 log((if staffing then "Foreman" else "Contract lead").." deferred / "..site.label.." / "..tostring(err))
                 if s.original then s.stock=true end
                 p.model=norm(lead)
                 if not staffing or err=="spawned ped did not arrive before timeout" then s.missing=p end
+                if staffing and s.missing==p then p.verify=verify p.untilTime=w.t+3 end
                 s.retryAt=w.t+(if staffing then 3 else .5)
                 if staffing and s.missing==p and Ambient[p.model] then
                     s.timeouts=(s.timeouts or 0)+1
@@ -1393,6 +1550,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 return
             end
             register(s,h,s.owner,"officer")
+            if s.roster[h] then rt.deployment.accept(s,p,h) end
             if staffing and s.roster[h] then s.roster[h].onDuty=true end
             if not staffing and not p.interior and p.source~="terrain" and p.source~="footpath" then
                 NPC.set_ambient_wander(h,{x=p.x,y=p.y,z=p.z,radius=6,keep_blocking=false})
@@ -1413,10 +1571,12 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local d=distance(rt.x,rt.y,rt.z,q)
         return d>=10 and d<240
     end
-    local function stageClear(p)
+    local function stageClear(p,ordinary)
         local d=distance(rt.x,rt.y,rt.z,p)
         if d<18 then return false end
-        if d>70 then return true end
+        -- Long-range street casts still need an off-camera position.
+        -- Fixed memorial locations and convoy arrivals retain their rules.
+        if d>70 and not ordinary then return true end
         local x,y=GameKit.world_to_screen(p.x,p.y,p.z+1)
         return not (x and y and x>=0 and x<=1 and y>=0 and y<=1)
     end
@@ -1444,7 +1604,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if excluded(rt.x,rt.y) then return end
         local function clear(spot)
             if closest(spot.x,spot.y,spot.z,3) then return false end
-            if not field and not stageClear(spot) then return false end
+            if not field and not stageClear(spot,not service) then return false end
             if j and not field and distance(spot.x,spot.y,spot.z,C.sites[j.site])<=450 then return false end
             if not field and (S.nearWar(w,spot.x,spot.y) or not dry(spot)
                 or call("PATH::IS_POINT_ON_ROAD","v3->b",spot.x,spot.y,spot.z)~=false
@@ -1476,10 +1636,16 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if not to or excluded((from.x+to.x)/2,(from.y+to.y)/2) then return end
         local commit
         if field then S.sighting(w,from.x,from.y,from.z)
-        else commit=S.event(w,from.x,from.y,from.z,nil,nil,false,true,false,true,true,service) end
+        else
+            -- Memorials have a real host. For a random cast, prefer the
+            -- only gang actually present before choosing the lead or site.
+            local owner=if service then nil else Incident.streetOwner(rt,people,closest)
+            commit=S.event(w,from.x,from.y,from.z,owner,nil,false,true,false,true,true,service)
+        end
         local e=w.event
         if not e then return end
-        local v={rows={},actors={},e=e,goal=to,phase="gather",limit=w.t+20,plan=plan or S.outing(w),commit=commit}
+        local v={rows={},actors={},e=e,goal=to,phase="gather",limit=w.t+20,plan=plan or S.outing(w),commit=commit,
+            ordinary=not field and not service}
         if field then
             rt.witnesses={}
             v.observation={center=from,scan=0,aware=0}
@@ -1494,7 +1660,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local function add(p,id,kind,other,civilian)
             if not p or closest(p.x,p.y,p.z,2.6) then return end
             for _,r in ipairs(v.rows) do if distance(p.x,p.y,p.z,r.p)<3.1 then return end end
-            local named=if kind=="lead" and e.kind~="Defection" then who
+            local named=if kind=="lead" and (e.kind~="Defection" or e.member) then who
                 elseif e.quiet then S.roster(w,e.site,e.friend) else nil
             local owner=if other then e.rival else e.owner
             local model=named and original(named)
@@ -1507,12 +1673,23 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 model=C.pickWoman(owner,math.floor(e.ends*10)*37+e.person*13+#v.rows)
                 if model then backup=id end
             end
+            if not civilian and not named then model=S.crew.uniform(owner,model or id) end
             table.insert(v.rows,{p=p,model=model or id,backup=backup,kind=kind,
                 other=other,returnee=named and model~=nil})
         end
         add(from,lead,"lead",false)
+        local function ready()
+            if #v.rows==0 or v.rows[1].kind~="lead" then endVisit() return end
+            if (field or e.kind=="Funeral") and S.rank(w,e.site)=="Boss" then
+                -- Place a real escort before exposing the boss, even if a
+                -- ground probe or the asynchronous ped request fails.
+                if #v.rows<2 then endVisit() return end
+                v.guarded=true
+                table.insert(v.rows,table.remove(v.rows,1))
+            end
+        end
         if not field and Incident.cast(context(),v,from,lead,g,add,walkable,clear) then
-            if #v.rows==0 or v.rows[1].kind~="lead" then endVisit() end
+            ready()
             return
         end
         local route=e.kind=="Walk" or e.kind=="Patrol" or e.kind=="Meeting"
@@ -1532,7 +1709,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if other then v.otherLead=true end
             add(place,id,if contact then "contact" else "walker",other==true)
         end
-        if #v.rows==0 or v.rows[1].kind~="lead" then endVisit() end
+        ready()
     end
 
     local idleTasks={0xA98783F1,0x68AA60CB,0x68299154,0xC62144F0,0xF7356024}
@@ -1617,6 +1794,28 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             S.say(w,"Contracts",S.displayName(w.job).." is out nearby. Hit here for pay only or wait for the base to take turf.")
         end
     end
+    local function audible(h,near,limit)
+        return near<=limit and not rt.car and not ui.open and not ui.talk and not inCombat(h)
+            and call("PED::IS_PED_SHOOTING","h->b",rt.me)~=true
+            and call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",rt.me,h,true,false)==true
+    end
+    local function meeting(e,v,h,peer,x,y,z,near,ready)
+        if v.heard or e.kind~="Meeting" or not e.approached then return end
+        local clear=ready and exists(peer) and dead(peer)==false and audible(h,near,12) and not inCombat(peer)
+        if clear then
+            local bx,by,bz=pos(peer)
+            clear=bz and distance(bx,by,bz,{x=x,y=y,z=z})<=9
+        end
+        local site,line,tip=S.listen(w,e,v,clear)
+        if not site then return end
+        if not rt.pin and not (w.job and w.job.active) then
+            rt.pin=site
+            rt.leadPin=if tip then {site=site,uid=w.bases[site].head.uid} else nil
+            line..=" Location pinned."
+        end
+        if tip then people.memory.lead(S.roster(w,e.site,e.person),site,false) end
+        S.say(w,"Overheard",line,site)
+    end
     local function reunion(v,x,y,z,near)
         local e=v.e
         local a,b=v.actors[1],v.actors[2]
@@ -1659,12 +1858,23 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
             end
             if w.options.alerts then services.recognize(vise,rt,person,S.displayName(person),memory.status(person.uid),v.friend) end
-            cue(S.displayName(person).." noticed you",if memory.status(person.uid) then "Walk away peacefully. Get more than 32 m apart."
+            cue(S.displayName(person).." noticed you",if memory.status(person.uid)=="Ally" and S.sought(w,e) then "Stay in sight on foot within 8 m for 3 seconds for a lead."
+                elseif memory.status(person.uid) then "Walk away peacefully. Get more than 32 m apart."
                 else "Walk away peacefully. Get more than 32 m apart for a truce.")
             if person.trait=="Cautious" and not memory.status(person.uid) then
                 NPC.set_flee_from_player(a.h,rt.me)
             end
         end
+        if v.noticed and not v.heard and w.seek and memory.status(person.uid)=="Ally" then
+            local site,tip=S.listen(w,e,v,audible(a.h,near,8))
+            if site then
+                local name=S.displayName(person)
+                memory.lead(person,site,true)
+                S.news(w,name,tip,site,S.context(person),{person=person})
+                cue(name,tip)
+                rt.dirtyAt=w.t
+            end
+        else v.listening=nil end
         if v.noticed and friend and friend==v.friend and friend.trait=="Loyal" and not v.backed and near<=10 and not inCombat(b.h) then
             v.backed=true
             call("TASK::TASK_GO_TO_ENTITY","h,h,i32,f32,f32->",b.h,a.h,6000,1.6,1.35)
@@ -1672,7 +1882,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         if not v.noticed or near<=32 then return end
         v.settled=true
-        local allied=memory.peace(person)
+        local allied=memory.peace(person,v.heard)
         local name=S.displayName(person)
         local line=name..(if v.friend then " and "..S.displayName(v.friend).." were" else " was").." seen away from "..C.sites[e.site].label.."."
         S.news(w,"Reunion",line,e.site,S.context(person),{person=person,reunion=true,friend=v.friend})
@@ -1738,12 +1948,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if w.t>v.limit then endVisit() return end
             if visitors:pending_count()>0 then return end
             local row=table.remove(v.rows,1)
-            if v.commit and (not row or row.kind~="lead") and (not exists(v.lead) or dead(v.lead)~=false) then
+            if v.guarded and row and row.kind=="lead" then
+                local escort=false
+                for _,a in ipairs(v.actors) do
+                    if exists(a.h) and dead(a.h)==false then escort=true break end
+                end
+                if not escort then endVisit() return end
+            elseif v.commit and (not row or (not v.guarded and row.kind~="lead")) and (not exists(v.lead) or dead(v.lead)~=false) then
                 endVisit() return
             end
             if row then
                 local p=row.p
-                if not e.field and not stageClear(p) then
+                if not e.field and not stageClear(p,v.ordinary) then
                     table.insert(v.rows,1,row)
                     return
                 end
@@ -1764,7 +1980,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                     end
                     if not e.field then
                         local x,y,z=pos(h)
-                        if not z or not stageClear({x=x,y=y,z=z}) then
+                        if not z or not stageClear({x=x,y=y,z=z},v.ordinary) then
                             visitors:delete(h)
                             table.insert(v.rows,1,row)
                             return
@@ -1775,7 +1991,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                         outside.affinity(row,h,rt.me,e.site,true,true)
                     end
                     row.h=h
-                    table.insert(v.actors,row)
+                    table.insert(v.actors,if row.kind=="lead" then 1 else #v.actors+1,row)
                     if row.kind=="contact" then v.contact=h
                     elseif row.kind=="lead" then v.lead=h end
                     call("TASK::TASK_STAND_STILL","h,i32->",h,if row.kind=="contact" then 95000 else 20000)
@@ -1851,12 +2067,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         if distance(x,y,z,v.goal)<5 and not inCombat(v.lead) then
             if v.phase=="walking" then linger(v) end
-            if e.approached and near<=12 and not v.heard and e.kind=="Meeting" then
-                v.heard=true
-                rt.pin=e.site
-                v.leaveAt=w.t+25
-                S.say(w,"Overheard",S.displayName({uid=e.person,name=e.name}).." mentioned "..C.sites[e.site].label..". Location pinned.")
+            if v.phase=="talking" and e.kind=="Patrol" and not e.field and not v.briefed
+                and v.contact and exists(v.contact) and dead(v.contact)==false then
+                Transit.patrol(context(dt),v,near)
             end
+        end
+        if e.kind=="Meeting" and not v.heard then
+            meeting(e,v,v.lead,v.contact,x,y,z,near,v.phase=="talking")
+            if v.heard then v.leaveAt=w.t+25 end
         end
         if (e.field or e.approached) and v.leaveAt and w.t>=v.leaveAt and not inCombat(v.lead) then
             v.leaveAt=nil
@@ -1895,16 +2113,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             local x,y,z=pos(e.h)
             if not x then return end
             local d=distance(x,y,z,{x=rt.x,y=rt.y,z=rt.z})
-            if event.approached and event.kind=="Meeting" and not e.heard and d<12 and not inCombat(e.h) and exists(e.peer) and not dead(e.peer) then
-                local bx,by,bz=pos(e.peer)
-                if distance(bx,by,bz,{x=x,y=y,z=z})<=9 then
-                    e.heard=true
-                    local b=w.bases[event.site]
-                    local place=C.sites[event.site].label
-                    S.say(w,"Overheard",(if b.head.due then "Nobody is running "..place else S.displayName(b.head).." runs "..place)..". Location pinned.")
-                    rt.pin=event.site
-                end
-            end
+            meeting(event,e,e.h,e.peer,x,y,z,d,true)
             if event.approached and d<100 and (inCombat(e.h) or (ui.talk and ui.talk.h==e.h)) then event.ends=math.max(event.ends,w.t+45) end
             if d>240 then w.event=nil end
             return
@@ -1919,13 +2128,17 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             or call("PED::IS_PED_INCAPACITATED","h->b",h)==true then return end
         local peer=nil
         local x,y,z=pos(h)
-        if not z or people.familiar(h,r.model) or distance(x,y,z,rt)<=25 or distance(x,y,z,rt)>115 or not services.clearOfHunt(rt,x,y) then return end
+        if not z or people.familiar(h,r.model) or people.namedResident(h,r.model) or h==rt.me
+            or call("PED::IS_PED_A_PLAYER","h->b",h)==true or distance(x,y,z,rt)<=25 or distance(x,y,z,rt)>115 or not services.clearOfHunt(rt,x,y) then return end
         for n=1,6 do
             local angle=n*math.pi/3
             local candidate=closest(x+math.cos(angle)*3,y+math.sin(angle)*3,z,4)
-            if candidate and candidate~=h and exists(candidate) and not dead(candidate) and not inCombat(candidate) then
-                local other=modelRole[norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",candidate))]
-                if other and other.owner==r.owner and not people.familiar(candidate,norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",candidate))) then peer=candidate break end
+            if candidate and candidate~=h and candidate~=rt.me and exists(candidate) and not dead(candidate) and not inCombat(candidate) then
+                local model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",candidate))
+                local other=modelRole[model]
+                if other and other.owner==r.owner and not people.familiar(candidate,model) and not people.namedResident(candidate,model)
+                    and call("PED::IS_PED_A_PLAYER","h->b",candidate)~=true
+                    and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",candidate)~=true then peer=candidate break end
             end
         end
         S.event(w,x,y,z,r.owner,r.model,peer~=nil,false,false,false,true)
@@ -1940,33 +2153,38 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     local function checkGuard(p,g)
         if g.dead then return end
         if p.lastState=="Wounded" then g.personal=true end
-        if p.killed then g.dead=true g.down=nil
-        elseif not p.down and cfg.countIncapacitated then
+        if p.killed then g.dead=true g.down=nil g.credit=p.killCredit==true
+        elseif not p.down and not p.unknown and cfg.countIncapacitated then
             local down=people.downed(p.h,p)
             if down==true and not g.look then g.look=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",p.h)) end
-            if type(down)=="boolean" then g.down=down end
+            if type(down)=="boolean" then g.down=down if down then g.credit=p.knockCredit==true end end
         end
     end
-    local function claimSite(s)
+    local function claimSite(s,vacant)
         local guards,seen={},{}
+        local credited=false
         for _,p in ipairs(rt.actors) do
             local uid=p.identity and p.identity.uid
             if uid and not seen[uid] and uid~=s.uid and p.role~="raider" and p.owner==s.owner then
-                local g={uid=uid}
+                local g={uid=uid,unnamed=p.unnamed}
                 checkGuard(p,g)
+                if vacant and not g.dead and not g.down then return end
+                if g.dead and g.credit or g.down and p.knockCredit then credited=true end
                 table.insert(guards,g)
                 seen[uid]=true
             end
         end
+        if vacant and not credited then return end
         if S.takedown(w,s.i,s.uid,guards,outside.progress(s.i) or nil) then
             if s.battle then standDown(s) end
+            s.where=nil s.surveyAt=nil
         end
     end
     local function runSite(s,dt,leaving)
         Ownership.tick(context(dt),s)
         local i=s.i
         local b=w.bases[i]
-        local a=w.war and w.war.site==i and w.war
+        local a=w.war and w.war.site==i and not Transit.moving(w) and w.war
         local hostile=s.owner~=CREW
         local watching=w.job and w.job.active and w.job.site==i
         if a and not leaving then
@@ -1975,7 +2193,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local seen,harm,provoked=false,false,false
         local lostHead,playerKill=false,false
         local front,raider=nil,nil
-        local defenders,attackers,resting=0,0,0
+        local defenders,attackers,resting,foesDown=0,0,0,0
         local headReady=false
         if not hostile and rt.focus then s.staffed=true end
         local staffing=not hostile and not s.handoff and w.t-s.since>=4
@@ -1992,9 +2210,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         s.visitor=nil
         local rangeOfSight=if b.head.trait=="Cautious" then 22 elseif b.head.trait=="Hotheaded" then 17 else 14
+        if hostile and S.onWatch(w,i) then rangeOfSight+=4 end
         for _,p in ipairs(rt.actors) do
             if p.down then continue end
-            if not exists(p.h) then
+            local valid=exists(p.h)
+            local killed=if valid then dead(p.h) else nil
+            if valid and p.postModel and p.postModel~="" and (killed or w.t>=(p.verifyAt or 0)) then
+                p.verifyAt=w.t+.5
+                local model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",p.h))
+                p.unreadable=model==""
+                valid=p.unreadable or model==p.postModel
+            end
+            if not valid then
                 p.down=true
                 if p.role=="head" and not w.claim then
                     if hostile then notify("Contact lost","No kill confirmed. Leave and return to retry.") end
@@ -2003,7 +2230,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
                 continue
             end
-            local killed=dead(p.h)
+            p.unknown=p.unreadable or killed==nil
+            if p.unknown then continue end
+            p.checkedAt=w.t
             local mine=hit(p.h,rt.me) or hit(p.h,rt.car)
             if p.onDuty and not p.station and not p.equipped and killed==false and p.owner==CREW and not p.resident then
                 -- Only the director's unarmed staffing spawns use this flag.
@@ -2024,6 +2253,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if intruder and killed==false then engage(p,intruder) end
             if killed then mine=mine or responsible(p.h) end
             people.site(s,p,killed,mine)
+            if killed==false and p.owner==CREW and not p.issued then
+                S.crew.upgrades.field(w,C,S.crew,s,p,rt.me,call)
+            end
+            if hostile and p.owner==s.owner and p.role~="raider" then
+                if mine and (p.hitAt==w.t or killed) and not s.alarm then
+                    S.warnPosts(w,i) s.alarm=true
+                end
+                if p.role=="head" and not killed and not mine and not p.drilled then
+                    p.drilled=true
+                    content.assault.train(p,S.rank(w,i),call)
+                end
+            end
             if mine then
                 -- A damage flag can outlive the fight. People timestamps
                 -- a fresh hit only when it can be attributed to the player.
@@ -2034,8 +2275,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             if killed then
                 p.down=true p.killed=true
+                if hostile and p.owner==s.owner and p.role~="head" and p.role~="raider" and mine then
+                    local x,y,z=pos(p.h)
+                    local killer=call("PED::GET_PED_SOURCE_OF_DEATH","h->h",p.h)
+                    p.killCredit=distance(x,y,z,s.center)<=cfg.radius and
+                        (not handle(killer) or killer==rt.me or killer==rt.car)
+                end
                 if p.onDefeat then p.onDefeat() end
-                if p.blip then rt.marks:remove_blip(p.blip) end
                 if p.role=="head" then
                     lostHead=true
                     playerKill=mine
@@ -2044,8 +2290,12 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                     if p.role=="raider" then a.defeated+=1 else a.lost+=1 end
                     rt.dirtyAt=math.min(rt.dirtyAt,w.t+1)
                 end
-            elseif a and people.downed(p.h,p,true) then
-                if p.role~="raider" then resting+=1 end
+            elseif people.downed(p.h,p,true) then
+                if p.role~="raider" then resting+=1 else foesDown+=1 end
+                if mine and not p.knockCredit then
+                    local x,y,z=pos(p.h)
+                    p.knockCredit=distance(x,y,z,s.center)<=cfg.radius
+                end
             elseif p.role=="raider" then
                 raider=p attackers+=1
             else
@@ -2063,15 +2313,23 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             local before=S.odds(cl)
             for _,p in ipairs(rt.actors) do
                 if not p.identity then continue end
+                local found=false
                 for _,g in ipairs(cl.guards) do
-                    if g.uid==p.identity.uid then checkGuard(p,g) break end
+                    if g.uid==p.identity.uid then checkGuard(p,g) found=true break end
+                end
+                if not found and p.killed and p.killCredit and p.unnamed and p.role~="head" and p.role~="raider" and p.owner==s.owner then
+                    table.insert(cl.guards,{uid=p.identity.uid,unnamed=true,dead=true,credit=true,bonus=true})
                 end
             end
             local odds=S.odds(cl)
             if odds~=before then
+                s.surveyAt=nil
                 rt.dirtyAt=math.min(rt.dirtyAt,w.t+1)
                 if w.options.alerts then notify("Takeover",S.progress(cl),3) end
             end
+        end
+        if not leaving and (a or hostile) then
+            content.assault.survey(w,s,rt,call,pos,cl and cl.site==i and cl,cfg)
         end
         if w.clean and w.clean.site==i and (harm or sample(s)) then
             S.observe(w,i,false,true,false)
@@ -2096,13 +2354,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if front and raider then s.engaged=true end
             -- The clock settles off-site disputes only. A gap between waves
             -- or the delay while the next defender streams in is not a win.
-            local cleared=not front and resting==0 and a.wave and a.lost>0 and a.lost>=s.defenseSize and (a.leaderDown or s.engaged)
-                and (a.lost>=(a.posts or 3) or (s.guardFailures or 0)>=3)
-                and #rt.actors==sampled and (not s.wave or s.wave:pending_count()==0)
-            local repelled=not raider and a.wave and a.defeated>=a.wave
-            if repelled or (raider and cleared) then
+            s.unseen=a.lost+defenders+resting<s.defenseSize
+            s.resting=resting
+            local result=content.assault.result(a,s,front,raider,resting,foesDown,cfg.countIncapacitated,
+                #rt.actors~=sampled or (s.wave and s.wave:pending_count()>0))
+            if result~=nil then
                 if a.playerClaim and enabled(w,"claims") then claimSite(s)
-                else S.resolve(w,not repelled) end
+                else
+                    S.resolve(w,result)
+                    if result==false and not w.war and s.owner==CREW then
+                        content.assault.remember(s,a,w.bases[s.i],CREW,exists,dead,people.memory.defended)
+                    end
+                end
             end
             if not w.war then
                 log("Raid ended / "..s.center.label.." / "..attackers.." vs "..defenders.." standing / "..resting.." down / head "..(if a.leaderDown then "dead" elseif headReady then "present" else "unavailable"))
@@ -2131,6 +2394,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if lostHead then
             if hostile and playerKill and enabled(w,"claims") then claimSite(s)
             else S.successor(w,i,b.head.uid) end
+        elseif hostile and not cl and enabled(w,"claims") and b.head.due and S.vacantPost(w,i)
+            and s.uid==b.head.uid and not s.battle and not s.handoff and not s.pendingPost
+            and defenders==0 and (resting==0 or cfg.countIncapacitated) and #rt.actors>0
+            and distance(rt.x,rt.y,rt.z,s.center)<=cfg.radius then
+            -- A streaming gap or a vanished handle cannot count as a kill.
+            for _,p in ipairs(rt.actors) do
+                if p.owner==s.owner and p.role~="raider" and (p.unknown or p.down and not p.killed or not p.identity) then return end
+            end
+            claimSite(s,true)
         elseif not leaving and not ui.open and not ui.talk then
             content.activity(w,s,rt,NPC,call,exists,dead)
         end
@@ -2155,112 +2427,118 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
                 rt.pin=nil
                 ui.open=false
-            elseif w.job.active and (not ui.cancel or w.t>ui.cancel) then
-                ui.cancel=w.t+4
+            elseif w.job.active and (not ui.cancel or ui.wallTime>=ui.cancel) then
+                ui.cancel=ui.wallTime+4
             else
                 S.pass(w)
-                ui.cancel=nil ui.pane="list" ui.choice=0
-            end
-        elseif ui.fam then
-            local id=S.teams[ui.fam]
-            if ui.branch and w.bases[ui.branch].owner==id then
-                local b=w.bases[ui.branch]
-                if not b.head.due and not S.located(w,ui.branch) then
-                    w.seek=if w.seek==b.head.uid then nil else b.head.uid
-                    save()
-                else
-                    rt.pin=if rt.pin==ui.branch then nil else ui.branch
-                    rt.leadPin=if rt.pin and S.informed(w,rt.pin) then {site=rt.pin,uid=b.head.uid} else nil
-                end
+                ui.cancel=nil ui.pane=nil ui.choice=0
             end
         elseif ui.tab==7 then
             components.options.apply(ui,w,S,cfg,map,save,padInput,rt)
         end
     end
-    -- Navigation follows the visible rows. Horizontal input only changes tabs on the tab bar.
-    local function selectTab(delta)
-        ui.restartConfirm=nil ui.restartError=nil ui.features=nil ui.featureError=nil
-        ui.raidOrder=nil ui.team=nil ui.naming=nil ui.atlas=nil ui.legend=nil ui.siteAction=nil ui.filterCursor=nil ui.setting=nil
-        ui.inspect=nil ui.angle=.38
-        ui.findCol=nil ui.pick=nil
-        if journal then journal.search=nil end
-        if delta~=0 then
-            ui.previous=ui.tab ui.slide=0
-        else ui.slide=1 end
-        ui.ops=1 ui.timeline=nil ui.returnStory=nil ui.sorted=nil ui.routeWarning=nil ui.money=nil ui.reviewing=nil ui.pane=nil ui.scroll=nil
-        local ix=table.find(Display.order,ui.tab) or 1
-        ui.tab=Display.order[(ix-1+delta)%#Display.order+1]
-        ui.confirm=nil ui.cancel=nil ui.branch=nil ui.fam=nil ui.owner=CREW ui.treeFocus=nil ui.familySite=nil
-        ui.secondary=false ui.tabs=true ui.choice=0 ui.mail=1
-        if ui.tab==3 then ui.team=Team.open(w,S,C,journal) end
+    -- Open a section only on a deliberate selection. Retain the cursor and
+    -- lightweight choices, never build or draw inactive sections.
+    local function section(c,id)
+        local s=c.states[id]
+        if s then return s end
+        s=table.clone(defaults)
+        s.open=true s.canvas=c s.tab=if id==0 then 1 else id
+        s.pointer=if id==0 then c.pointer else personnel.pointer.new(false)
+        s.pointer.free=true s.tabs=id==0 s.slide=1 s.filterSlide=1
+        s.gamepad=ui.gamepad s.wallTime=ui.wallTime or 0 s.angle=.38 s.changed=true
+        s.fam=nil s.owner=CREW s.ops=1
+        s.progress=ui.progress s.localize=ui.localize
+        s.filter,s.order,s.family,s.rank=ui.filter,ui.order,ui.family,ui.rank
+        if id==3 then
+            modules.crewWall.open(s,w,S,C,journal,Team,components,personnel.crewName,cfg,people)
+        elseif id==4 then
+            s.explore=personnel.paintMap.open(0,components.siteView,rt)
+            s.explore.away=true
+        elseif id==7 then
+            s.category=1 s.features=1 s.option=2
+        end
+        c.states[id]=s
+        return s
     end
-    -- Both panes use the live ownership table. Store IDs, so a takeover can't
-    -- silently redirect the player to a different officer or operation.
-    local function atlasInput(dx,dy,enter)
-        local a=S.city.overview(w)
-        if ui.atlas=="sites" then
-            if enter then ui.atlas=nil
-            elseif dx>0 then ui.atlas="owners"
-            elseif dy~=0 then ui.ops=(ui.ops-1+dy)%#operations+1 end
-            ui.owner=a.owners[operations[ui.ops]]
+    local function startWall()
+        ui=section(personnel.pointer.canvas(),0)
+        ui.wallTime=0
+    end
+    local function switchSection(c,id)
+        local s=section(c,id)
+        if ui==c.states[7] then personnel.wallOptions.cancel(ui) end
+        if ui.explore then ui.explore.away=true ui.explore.family=nil end
+        if ui.pointer then ui.pointer.hover=nil end
+        personnel.pointer.select(c,id)
+        s.gamepad,s.wallTime,s.changed=ui.gamepad,ui.wallTime,true
+        if id==0 then s.aimed=c.focus~=nil s.tab=c.focus or 1 end
+        ui=s
+        padInput.gate()
+    end
+    local function wallInput(dt,pressed)
+        local c=ui.canvas
+        local localPointer=ui.pointer
+        local p=c.pointer
+        ui.pointer=p
+        local dx,dy,enter,back=pointer.sample(ui,padInput,dt,pressed)
+        ui.pointer=localPointer
+        if p.mouseMoved and not rt.mouseSeen then
+            rt.mouseSeen=true log("Wall cursor / mouse movement received")
+        end
+        if p.stickMoved and not rt.stickSeen then
+            rt.stickSeen=true log("Wall cursor / left stick movement received")
+        end
+        local id,changed
+        id,changed,dx,dy=personnel.pointer.navigate(c,dt,dx,dy,personnel.yard.move)
+        ui.changed=ui.changed or changed
+        if not c.active then
+            ui.aimed=c.focus~=nil ui.tab=c.focus or 1
+            if back then ui.open=false padInput.gate()
+            elseif enter and c.focus then switchSection(c,c.focus) end
             return
         end
-        local id=ui.owner
-        local index=table.find(a.order,id) or 1
-        if dy<0 and index==1 then ui.atlas=nil ui.tabs=true
-        elseif dy~=0 then
-            local last=#a.order-(if a.counts.Vacant==0 then 1 else 0)
-            ui.owner=a.order[math.clamp(index+dy,1,last)]
-        elseif dx<0 or (enter and id=="Vacant") then
-            if a.owners[operations[ui.ops]]~=id then
-                for k,i in ipairs(operations) do
-                    if a.owners[i]==id then ui.ops=k break end
-                end
-            end
-            ui.owner=a.owners[operations[ui.ops]]
-            ui.atlas="sites"
-            if enter then ui.atlas=nil end
-        elseif enter or dx>0 then
-            ui.fam=table.find(S.teams,id)
-            ui.branch=S.command(w,id)[1] ui.lastFamilySite=nil
-            ui.familySite=if a.owners[operations[ui.ops]]==id then operations[ui.ops] else nil
-            ui.routeWarning=nil
-            ui.treeFocus=false
-            ui.atlas=nil
+        local q=ui.pointer
+        if c.back and enter and p.free then
+            switchSection(c,0)
+            return
         end
-    end
-    local function leaveFamily()
-        ui.branch=nil ui.fam=nil ui.treeFocus=nil ui.atlas="owners" ui.familySite=nil ui.routeWarning=nil
-    end
-    local function enterTab(fromDown)
-        ui.tabs=false ui.secondary=false
-        if ui.tab==1 then
-            ui.pane=if fromDown and Mail.rows(w)>0 then "list" else nil
-            ui.choice=0 ui.cancel=nil
-        elseif ui.tab==4 then ui.atlas="owners"
+        if p.drag and id~=6 and c.dragOwner~=3 and c.dragOwner~=4 and c.dragOwner~=5 and c.dragOwner~=7 then return end
+        if ui.tab==5 and ui.findCol and q.click and not q.hover then ui.findCol=nil end
+        if enter and q.free and (not q.hover and not ui.explore) then enter=false end
+        if ui.explore and ui.explore.away and not q.free and not ui.explore.family and not ui.explore.selected then
+            personnel.paintMap.move(ui.explore,{free=true,x=q.x,y=q.y},0,0,0,ui.wallTime,0,components.siteView,C.sites,known,owners,familyOrder)
         end
+        return dx,dy,enter,back
     end
-    local function controls(dt)
+    local function controls(dt,toggle,phone,chord)
         local input=vise.input
         local function pressed(k,b)
-            if k and input.just_pressed(k) then ui.gamepad=false ui.changed=true return true end
+            local alias=if k=="UP" then "W" elseif k=="DOWN" then "S" elseif k=="LEFT" then "A" elseif k=="RIGHT" then "D" else nil
+            if k and (input.just_pressed(k) or (alias and input.just_pressed(alias) and (alias~="A" or not padInput.pressed("A")))) then ui.gamepad=false ui.changed=true return true end
             if b and padInput.pressed(b) then ui.gamepad=true ui.changed=true return true end
             return false
         end
-        local toggle=padInput.keyPressed()
         if ui.talk then
             local t=ui.talk
+            if t.house then
+                if toggle or Home.input(context(dt),t,personnel.pointer,pointer,padInput,pressed,dt,outside,personnel.crewName,save) then
+                    ui.talk=nil ui.changed=true padInput.gate()
+                end
+                return
+            end
             if not people.validTalk(t) or toggle then
                 ui.talk=nil ui.changed=true padInput.gate()
                 return
             end
-            if pressed("BACKSPACE","B") then
+            people.refresh(t)
+            local dy,enter,back=personnel.pointer.interview(pointer,t,ui,padInput,dt,pressed)
+            if back then
                 if t.sub then t.sub=nil else ui.talk=nil end
                 ui.changed=true padInput.gate()
                 return
             end
-            people.refresh(t)
-            if pressed("ENTER","A") then
+            if enter then
                 if t.items[t.row].leave then ui.talk=nil
                 elseif not t.sub and t.items[t.row].mercy then
                     if not people.canSpare(t) then t.confirmMercy=nil
@@ -2278,31 +2556,40 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 end
                 padInput.gate()
             else
-                local _,dy=padInput.move(dt,false,true)
-                if dy~=0 then ui.gamepad=true ui.changed=true
-                elseif pressed("UP") then dy=-1 elseif pressed("DOWN") then dy=1 end
+                if dy~=0 then ui.changed=true end
                 if dy~=0 or (t.confirmMercy and w.t>t.confirmMercy) then t.confirmMercy=nil end
                 if t.sub then t.sub=math.clamp(t.sub+dy,1,#t.approaches) else t.row=math.clamp(t.row+dy,1,#t.items) end
             end
             return
         end
-        local chord=not ui.open and padInput.open(dt)
-        if chord or toggle then
+        if chord or toggle or phone then
+            if phone then launcher.claim() end
             rt.pendingAsk=nil
             ui.gamepad=not not chord ui.changed=true
             padInput.reset()
             padInput.gate()
             ui.open=not ui.open
-            log("Menu toggle / "..(if ui.gamepad then "pad" else padInput.keyName).." / "..tostring(ui.open))
-            ui.tab=1
+            log("Menu toggle / "..(if phone then "phone" elseif ui.gamepad then "pad" else padInput.keyName).." / "..tostring(ui.open))
+            ui.tab=1 ui.aimed=false
             if ui.open then Notices.menu(vise,w,rt) ui.option=1 ui.person=1 ui.feed=1 end
-            selectTab(0)
+            if ui.open then startWall() end
             rt.answerCard=nil
             return
         end
         if not ui.open then
             if w.event and w.event.approached and not rt.car and (pressed("H") or padInput.help()) then
                 rt.helpUntil=w.t+.25
+            end
+            if rt.homeHint and not rt.homeHint.expires and rt.homeHint.key and not rt.ask and not rt.car and not (w.event and w.event.approached) then
+                local pad=padInput.help()
+                if pad or pressed("H") then
+                    local t=Home.open(context(dt),outside,rt.homeHint)
+                    if t then
+                        ui.talk=t ui.gamepad=pad ui.changed=true
+                        padInput.reset() padInput.gate()
+                    end
+                    return
+                end
             end
             if not enabled(w,"questions") then return end
             local pad=padInput.question()
@@ -2344,91 +2631,184 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             return
         end
+        local dx,dy,enter,back=wallInput(dt,pressed)
+        if dx==nil then return end
+        local p=ui.pointer
+        if ui.crewWall then
+            if (dx~=0 or dy~=0) and not ui.crewWall.capture then personnel.pointer.snap(p,dx,dy) end
+            if enter or back then padInput.gate() end
+            if not modules.crewWall.input(ui,w,S,C,journal,rt,dx,dy,enter,back,save,crewLabel,dt) then personnel.pointer.out(ui.canvas) end
+            return
+        end
         if ui.raidOrder then
-            if pressed("BACKSPACE","B") then ui.raidOrder=nil padInput.gate()
-            elseif pressed("ENTER","A") then components.orders.commit(ui,w,S,C,rt,save) padInput.gate() end
+            if dx~=0 or dy~=0 then personnel.pointer.snap(p,dx,dy) end
+            if back or enter and p.hover=="raid:cancel" then ui.raidOrder=nil padInput.gate()
+            elseif enter and (not p.free or p.hover=="raid:send") then components.orders.commit(ui,w,S,C,rt,save) padInput.gate() end
             return
         end
-        if ui.naming then
-            local cancel=pressed(nil,"B")
-            local enter=pressed("ENTER","A")
-            local dx,dy=padInput.move(dt,true,true)
-            if dx~=0 or dy~=0 then ui.gamepad=true end
-            local draft=ui.naming
-            local before=draft.text
-            local result=if cancel then false else personnel.crewName.input(draft,input,dx,dy,enter,ui.gamepad)
-            if before~=draft.text and not enter then ui.gamepad=false end
-            if enter or result~=nil then padInput.gate() end
-            ui.changed=true
-            if result~=nil then
-                if result then
-                    local previous=w.crewName
-                    w.crewName=result
-                    if not save() then
-                        w.crewName=previous
-                        draft.warning="Could not save the new name. Try again."
-                        return
-                    end
-                    crewLabel()
-                end
-                ui.naming=nil
-                Team.back(ui.team)
-            end
-            return
-        end
-        if pressed("BACKSPACE","B") then
+        if back then
             padInput.gate()
-            if ui.features then ui.features=nil ui.featureError=nil
-            elseif ui.setting then ui.setting=nil
+            if ui.features then personnel.pointer.out(ui.canvas)
+            elseif ui.setting then personnel.wallOptions.cancel(ui) ui.canvas.slider=nil
             elseif ui.restartConfirm then ui.restartConfirm=nil
-            elseif ui.returnStory then
+            elseif ui.newsLink and not ui.inspect then
+                ui.feed=table.find(rt.stories,ui.newsLink) or ui.feed
+                ui.newsLink=nil
+            elseif ui.returnStory and not ui.inspect then
                 ui.feed=table.find(rt.stories,ui.returnStory) or ui.feed
                 ui.returnStory=nil
             elseif ui.team and not ui.tabs then
                 if not components.funds.back(ui.team) and not Team.back(ui.team) then
-                    if ui.team.operation then ui.team=nil ui.siteAction=4 else ui.tabs=true end
+                    if ui.team.operation then ui.team=nil ui.siteAction=4 else personnel.pointer.out(ui.canvas) end
                 end
             elseif ui.legend then
                 ui.legend=nil
-            elseif ui.fam then leaveFamily()
-            elseif ui.atlas=="sites" then ui.atlas="owners"
-            elseif ui.atlas then ui.atlas=nil ui.tabs=true
-            elseif ui.timeline then ui.timeline=nil
-            elseif ui.siteAction then ui.siteAction=nil
-            elseif ui.tab==4 and not ui.tabs then
-                ui.atlas="sites" ui.owner=w.bases[operations[ui.ops]].owner ui.routeWarning=nil
+            elseif ui.explore then
+                if ui.timeline then ui.timeline=nil
+                elseif ui.explore.selected then
+                    ui.explore.selected=nil ui.siteAction=nil ui.routeWarning=nil
+                    personnel.paintMap.sync(ui.explore,ui.pointer,familyOrder)
+                else personnel.pointer.out(ui.canvas) end
             elseif ui.inspect then
                 local frames=ui.inspect.report and ui.inspect.report.frames
                 if not ui.selectHit and frames and #frames>1 then ui.selectHit=true ui.zoom=1
                 else ui.inspect=nil ui.selectHit=nil end
-            elseif ui.pick then ui.pick=nil
+            elseif ui.record then ui.record=nil ui.peekAt=nil
+            elseif ui.pick then ui.pick=nil ui.wheelMoved=nil ui.filterStep=0 ui.filterSlide=1
             elseif ui.filterCursor then
-                ui.filterFrom=ui.filterCursor ui.filterCursor=nil ui.filterSlide=0
-            elseif ui.findCol then ui.findCol=nil
-            elseif ui.money then
-                if ui.reviewing then ui.reviewing=nil else ui.money=nil end
-                ui.confirm=nil ui.secondary=false
-            elseif ui.cancel and ui.cancel>w.t then ui.cancel=nil ui.choice=0
+                ui.filterStep=0 ui.filterCursor=nil ui.filterSlide=1
+            elseif ui.findCol then ui.findCol=nil ui.filterStep=0
+            elseif ui.cancel and ui.cancel>ui.wallTime then ui.cancel=nil ui.choice=0
             elseif ui.confirm~=nil and ui.untilTime>w.t then ui.confirm=nil ui.secondary=false
+            elseif not ui.tabs then personnel.pointer.out(ui.canvas)
             else ui.open=false end
             return
         end
-        local cycle=if pressed("Q","LB") then -1 elseif pressed("E","RB") then 1 else 0
-        if cycle~=0 then
-            selectTab(cycle)
-            if ui.gamepad and ui.tab~=4 then enterTab() end
-            padInput.gate()
+        if ui.explore then
+            local cam,p=ui.explore,ui.pointer
+            local layer,geo=personnel.paintMap,components.siteView
+            groupSites()
+            local hit=p and p.free and p.hover or ""
+            local over=tonumber(hit:match("^site:(%d+)$"))
+            local click=p and p.click
+            local step=p and p.zoom or 0
+            if not p then
+                step=padInput.mapZoom(dt)
+                if step==0 and (pressed("PLUS") or pressed("ADD")) then step=1
+                elseif step==0 and (pressed("MINUS") or pressed("SUBTRACT")) then step=-1 end
+            end
+            if not p and dx==0 and dy==0 and not enter then
+                dx,dy=padInput.move(dt,false,false)
+                if dx~=0 or dy~=0 then ui.gamepad=true end
+            end
+            if step~=0 or dx~=0 or dy~=0 or enter or (p and p.free) then ui.changed=true end
+            if enter then padInput.gate() end
+            if p and p.drag and ui.canvas and ui.canvas.dragOwner==4 then
+                cam.selected,cam.popup,ui.routeWarning,ui.siteAction=nil,nil,nil,nil
+                layer.move(cam,p,0,0,0,ui.wallTime or 0,dt,geo,C.sites,known,owners,familyOrder)
+                return
+            end
+            local site=cam.selected
+            if site and (not known[site] or w.bases[site].owner~=cam.owner) then
+                cam.selected=nil ui.team=nil ui.timeline=nil ui.siteAction=nil ui.routeWarning=nil
+                return
+            end
+            if ui.team then
+                local row=tonumber(hit:match("^post:(%d+)$"))
+                if row and row~=ui.team.at then
+                    dy=row-ui.team.at
+                    enter=false
+                elseif click and hit~="post:apply" and not row then return end
+                if Team.input(ui.team,w,S,C,journal,0,dy,enter) then
+                    save()
+                    ui.team=nil ui.siteAction=4
+                    if p and not p.free then p.focus="site:4" end
+                elseif p and not p.free then
+                    p.focus=if ui.team.confirm then "post:apply" else "post:"..ui.team.at
+                end
+                return
+            end
+            if p and p.free and cam.popup then
+                local q=cam.popup
+                local hold
+                hold,over=layer.over(q,p)
+                if not known[q.id] or w.bases[q.id].owner~=q.owner then
+                    cam.popup=nil
+                    return
+                end
+                if step~=0 or layer.otherPin(q,p,dt) or not hold and (p.x-q.px)^2+(p.y-q.py)^2>22^2 then
+                    site=nil cam.popup=nil cam.selected=nil ui.siteAction=nil ui.timeline=nil ui.routeWarning=nil
+                elseif hold then
+                    if not enter or not over then return end
+                    site=q.id cam.selected=site cam.owner=q.owner ui.siteAction=over
+                    ui.ops=table.find(operations,site)
+                elseif site then return end
+            end
+            if ui.timeline then
+                if enter and over==2 then ui.timeline=nil ui.siteAction=2
+                elseif enter and (not click or over==1) then rt.gpsSite=site end
+                return
+            end
+            if site and not (p and p.free and not over and (cam.family or hit:match("^family:") or (click and hit:match("^pin:")))) then
+                local b=w.bases[site]
+                if over then ui.siteAction=over
+                elseif dy~=0 then
+                    ui.siteAction=math.clamp(ui.siteAction+dy,1,if b.owner=="Vacant" then 3 else 4)
+                    if p then p.focus="site:"..ui.siteAction end
+                    ui.routeWarning=nil
+                elseif dx<0 or step~=0 or (click and not over) then
+                    cam.selected=nil ui.siteAction=nil ui.routeWarning=nil
+                    if not click then layer.sync(cam,p,familyOrder) end
+                    if step==0 then return end
+                end
+                if enter and ui.siteAction then
+                    if ui.siteAction==1 then rt.gpsSite=site
+                    elseif ui.siteAction==2 then
+                        ui.timeline=true
+                        if p and not p.free then p.focus="site:1" end
+                    elseif ui.siteAction==3 then
+                        if b.owner~="Vacant" and not b.head.due and not S.located(w,site) then
+                            w.seek=if w.seek==b.head.uid then nil else b.head.uid
+                            save()
+                        else
+                            rt.pin=if rt.pin==site then nil else site
+                            rt.leadPin=if rt.pin and S.informed(w,site) then {site=site,uid=b.head.uid} else nil
+                        end
+                    elseif ui.siteAction==4 then
+                        if b.owner==CREW then
+                            ui.team=Team.forSite(w,S,C,journal,site)
+                            if p and not p.free then p.focus="post:1" end
+                        else
+                            ui.raidOrder=components.orders.quote(w,S,C,site)
+                            if p and not p.free then p.focus="raid:send" end
+                        end
+                    end
+                end
+                if cam.selected then return end
+            end
+            cam.selected=nil ui.siteAction=nil ui.routeWarning=nil
+            layer.move(cam,p,dx,dy,step,ui.wallTime or 0,dt,geo,C.sites,known,owners,familyOrder)
+            if enter then
+                if cam.family then
+                    local family=cam.family
+                    local crew=section(ui.canvas,3)
+                    modules.crewWall.focus(crew,family,nil)
+                    switchSection(ui.canvas,3)
+                    return
+                end
+                local i=layer.target(cam,geo,C.sites,known)
+                if i then
+                    ui.ops=table.find(operations,i)
+                    cam.selected=i cam.owner=w.bases[i].owner
+                    ui.siteAction=1
+                    if p and not p.free then p.focus="site:1" end
+                end
+            end
             return
         end
-        local dx=if pressed("LEFT") then -1 elseif pressed("RIGHT") then 1 else 0
-        local dy=if pressed("UP") then -1 elseif pressed("DOWN") then 1 else 0
-        local enter=pressed("ENTER","A")
-        if enter then
-            dx=0 dy=0 padInput.gate()
-        elseif dx==0 and dy==0 then
-            dx,dy=padInput.move(dt,ui.tabs or ui.inspect~=nil or ui.atlas~=nil or ui.fam~=nil,not ui.tabs)
-            if dx~=0 or dy~=0 then ui.gamepad=true ui.changed=true end
-        end
+        if enter then padInput.gate() end
+        if ui.tab==1 or ui.tab==6 then dx,dy,enter=modules.paperWall.input(ui,w,rt,dx,dy,enter) end
+        if ui.tab==7 and not ui.legend then dx,dy,enter=personnel.wallOptions.input(ui,dx,dy,enter) end
         if ui.features then
             if dy~=0 then
                 ui.features=components.features.move(ui.features,dy)
@@ -2463,188 +2843,98 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if ui.tab==1 and not ui.tabs then
             local count=Mail.rows(w)
             local live=w.job and (w.job.active or enabled(w,"contracts")) and ui.mail==1 and S.live(w,w.job)
-            local pane=ui.pane or (if live then "actions" elseif count>0 then "text" else "tools")
-            local scroll=ui.scroll
-            local function focus(p)
-                ui.pane=p ui.choice=0 ui.cancel=nil
-                padInput.gate()
-            end
-            if ui.money then
-                if w.transfer~=ui.money or rt.awaiting then
-                    ui.money=nil ui.reviewing=nil ui.confirm=nil ui.secondary=false
-                elseif not ui.reviewing then
-                    if enter then ui.reviewing=true
-                    elseif dy<0 then ui.money=nil padInput.gate() end
-                elseif dx~=0 then ui.secondary=dx>0 ui.confirm=nil
-                elseif enter then
-                    local paid=not ui.secondary
-                    if ui.confirm==paid and ui.untilTime>w.t then
-                        S.review(w,paid)
-                        ui.money=nil ui.reviewing=nil ui.confirm=nil ui.secondary=false rt.lastCredit=w.t
-                        save()
-                    else ui.confirm=paid ui.untilTime=w.t+5 end
+            -- Responses and live mission actions belong to this exact sheet.
+            if dy~=0 then
+                local selected=math.clamp(ui.mail+dy,1,math.max(1,count))
+                if selected~=ui.mail then
+                    ui.mail=selected ui.flipAt=ui.wallTime ui.flipDir=dy ui.scroll=nil
+                    ui.pane=nil ui.choice=0 ui.cancel=nil
                 end
-                return
-            elseif dy>0 and w.transfer and not rt.awaiting and (pane=="actions" or pane=="tools"
-                or (not live and pane=="text" and scroll.at>=scroll.last) or (pane=="list" and ui.mail>=count)) then
-                ui.money=w.transfer ui.secondary=false ui.cancel=nil ui.confirm=nil padInput.gate()
-                return
-            end
-            if pane=="actions" then
-                if not live then focus("list")
-                elseif dy<0 then
-                    if scroll and scroll.last>0 then focus("text")
-                    else ui.tabs=true padInput.gate() end
-                elseif dx<0 and ui.choice==0 then focus("list")
-                elseif dx~=0 then
-                    local last=if w.job.active and w.job.hunt then 2 else 1
-                    ui.choice=math.clamp(ui.choice+dx,0,last) ui.cancel=nil
-                elseif enter and ui.choice==1 and w.job.active and w.job.hunt then
+            elseif enter and live then
+                if ui.choice==1 and w.job.active and w.job.hunt then
                     local ok,reason=search.retry(w)
-                    ui.retryJob=w.job ui.retryUntil=w.t+8
+                    ui.retryJob=w.job ui.retryUntil=ui.wallTime+8
                     ui.retryNote=if ok then "Checking the ground for a new spot." else reason or "Waiting for a safe spot."
-                elseif enter then action(ui.choice==0) end
-            elseif pane=="list" then
-                if dy<0 and ui.mail==1 then ui.tabs=true
-                elseif dy>0 and ui.mail>=count then return
-                elseif dy~=0 then ui.mail+=dy ui.scroll=nil
-                elseif dx>0 or enter then focus(if live then "actions" else "text") end
-            elseif pane=="text" then
-                if enter and live then focus("actions")
-                elseif dx<0 then focus("list")
-                elseif dy<0 and scroll.at<=0 then ui.tabs=true
-                elseif dy>0 and scroll.at>=scroll.last then
-                    if live then focus("actions") end
-                elseif dy~=0 then scroll.at=math.clamp(scroll.at+dy,0,scroll.last) end
-            else
-                if dy<0 then
-                    if count==0 then ui.tabs=true else focus("list") end
-                elseif dx>0 and count>0 then focus(if live then "actions" else "text") end
+                else action(ui.choice==0) end
             end
             return
         end
-        if ui.tabs then
-            if dx~=0 then selectTab(dx)
-            elseif dy>0 or enter then enterTab(dy>0) padInput.gate() end
-            return
-        end
-        if ui.tab==3 then
-            local opening=ui.team.cursor and (enter or (dy>0 and dx==0))
-            if opening then padInput.gate() end
-            if ui.team.tab==5 and not ui.team.cursor and (dx==0 or ui.team.funds) then
-                components.funds.input(ui.team,w,S,C,rt,dy,enter,save)
-            elseif opening and ui.team.cursor==Team.naming then
-                ui.naming=personnel.crewName.open(C.groups[CREW].label)
-            elseif Team.input(ui.team,w,S,C,journal,dx,dy,enter) then save() end
-        elseif ui.fam then
-            if dx<0 and not ui.treeFocus and ui.familySite and S.teams[ui.fam]~=CREW then
-                if w.bases[ui.familySite].owner==S.teams[ui.fam] then
-                    ui.raidOrder=components.orders.quote(w,S,C,ui.familySite)
-                    padInput.gate()
-                end
-            else components.siteView.familyInput(ui,w,S,C,rt,dx,dy,enter,action,leaveFamily) end
-        elseif ui.tab==4 then
-            local site=operations[ui.ops]
-            local owned=w.bases[site].owner==CREW
-            if ui.team then
-                if not owned or site~=ui.team.manage then ui.team=nil ui.siteAction=nil
-                elseif Team.input(ui.team,w,S,C,journal,dx,dy,enter) then
-                    save()
-                    ui.team=nil ui.siteAction=4
-                end
-            elseif ui.atlas then
-                atlasInput(dx,dy,enter)
-            elseif ui.siteAction then
-                if enter then
-                    if ui.siteAction==1 then rt.gpsSite=operations[ui.ops]
-                    elseif ui.siteAction==2 then ui.timeline=true
-                    elseif ui.siteAction==4 then
-                        if owned then ui.team=Team.forSite(w,S,C,journal,site)
-                        else ui.raidOrder=components.orders.quote(w,S,C,site) end
-                    else ui.atlas="owners" ui.owner=w.bases[site].owner end
-                    ui.siteAction=nil ui.routeWarning=nil
-                elseif dx<0 then ui.siteAction=nil
-                elseif dy~=0 then ui.siteAction=math.clamp(ui.siteAction+dy,1,if w.bases[site].owner=="Vacant" then 3 else 4) end
-            elseif dy<0 and ui.ops==1 and not ui.timeline then ui.atlas="sites" ui.owner=w.bases[site].owner ui.routeWarning=nil
-            elseif dy~=0 then ui.ops=math.clamp(ui.ops+dy,1,#operations) ui.routeWarning=nil
-            elseif ui.timeline then
-                if enter then rt.gpsSite=operations[ui.ops] end
-            elseif enter or dx>0 then ui.siteAction=1 ui.routeWarning=nil padInput.gate() end
-        elseif ui.tab==7 then
+        if ui.tab==7 then
             components.options.input(ui,dy,dx,enter,padInput,C,action)
-        elseif ui.tab==5 then
-            if ui.inspect then
-                local frames=ui.inspect.report and ui.inspect.report.frames
-                if enter then
-                    if frames and #frames>1 then ui.selectHit=not ui.selectHit ui.zoom=1
-                    else ui.inspect=nil end
-                elseif ui.selectHit then
-                    if dy~=0 then
-                        ui.frame=(ui.frame-1+dy)%#frames+1
-                        ui.angle=Figure.openAngle(frames[ui.frame],Figure.subject(ui.inspect))
-                    end
-                else
-                    ui.angle=(ui.angle+dx*math.pi/12)%(2*math.pi)
-                    ui.zoom=math.clamp(ui.zoom-dy*.25,1,3)
+        elseif ui.tab==5 or ui.newsLink then
+            if ui.newsLink then return end
+            local hot=if p.free then p.hover or "" else ""
+            local target=tonumber(hot:match("^person:(%d+)$"))
+            local field,dir=hot:match("^filter:(%d+):([+-])$")
+            local first=p.peopleFirst
+            if enter and hot=="people:scroll" then
+                local list=rt.view and rt.view.list
+                if list and list.thumb and math.abs(p.y-list.y-list.thumb-list.size*.5)>list.size*.5 then
+                    first=personnel.pointer.scrollPeople(list,p.y)
                 end
-            elseif dx~=0 and (ui.filterCursor or not ui.findCol) then
-                ui.filterFrom=ui.filterCursor or ui.filter
-                ui.filterCursor=(ui.filterFrom-1+dx)%#filters+1 ui.filterSlide=0
-            elseif ui.filterCursor then
-                if enter or dy>0 then
-                    local q=journal:preview(ui)
-                    if ui.filter~=q.filter then ui.angle=.38 end
-                    ui.filter,ui.person=q.filter,q.person
-                    ui.order,ui.family,ui.rank=q.order,q.family,q.rank
-                    ui.filterCursor=nil ui.findCol=nil
-                    padInput.gate()
-                elseif dy<0 then
-                    ui.filterFrom=ui.filterCursor ui.filterCursor=nil ui.filterSlide=0
-                    ui.findCol=nil ui.tabs=true
-                    padInput.gate()
-                end
+            end
+            if first and ui.total and ui.total>0 then
+                local offset=ui.person-(ui.first or 1)
+                ui.person=math.clamp(first+offset,1,ui.total)
+                ui.first=first ui.onFilter=nil ui.changed=true
+            elseif target and (not ui.findCol or enter) then
+                ui.person=target ui.onFilter=nil
+                if enter then ui.findCol=nil end
+            elseif (enter and hot=="filters") or (not p.free and ui.onFilter and enter) then
+                ui.findCol=if ui.findCol then nil else 0
+                ui.onFilter=nil
             elseif ui.findCol then
-                local col=ui.findCol
-                local controls=journal:filters(C,S.teams,ui)
-                local key=controls.field
-                if ui.pick then
-                    if enter then
-                        ui[key]=ui.pick ui.pick=nil ui.person=1 ui.angle=.38
-                    elseif dy~=0 then ui.pick=(ui.pick-1+dy)%controls.size+1 end
-                elseif enter then ui.pick=ui[key]
-                elseif dy<0 then ui.filterCursor=ui.filter padInput.gate()
-                elseif dy>0 then ui.findCol=nil padInput.gate()
-                elseif dx~=0 then ui.findCol=math.clamp(col+dx,1,if controls.enabled then 3 else 1) end
-            elseif enter and rt.view and rt.view.people then
-                local p=rt.view.people[rt.view.selected]
-                if p and (p.owner~="Animal" or Figure.supports(Figure.subject(p)) or (p.report and p.report.pose)) then
-                    ui.inspect=table.clone(p)
-                    if p.report then
-                        local pet=p.owner=="Animal" and (Figure.species(Figure.subject(p)) or "Animal")
-                        ui.inspect.report=components.injuries(p.report,pet)
+                local q=journal:filters(C,S.teams,ui)
+                if field and enter then ui.findCol=tonumber(field) dx=if dir=="+" then 1 else -1
+                elseif dy~=0 then
+                    ui.findCol+=dy
+                    if ui.findCol<0 then ui.onFilter=true ui.findCol=nil
+                    elseif ui.findCol>(if q.enabled then 3 else 1) then ui.findCol=nil end
+                elseif enter and not p.free then ui.findCol=nil end
+                if dx~=0 then
+                    if ui.findCol==0 then
+                        ui.filterCursor=(ui.filter-1+dx)%#filters+1
+                        local spec=journal:preview(ui)
+                        ui.filter,ui.order,ui.family,ui.rank=spec.filter,spec.order,spec.family,spec.rank
+                        ui.filterCursor=nil
+                    else
+                        q=journal:filters(C,S.teams,ui)
+                        ui[q.field]=(ui[q.field]-1+dx)%q.size+1
                     end
-                    ui.zoom=1 ui.frame=1
-                    ui.angle=Figure.openAngle(p.report,Figure.subject(p))
-                    ui.selectHit=p.report and p.report.frames and #p.report.frames>1 or false
+                    ui.person=1 ui.first=1
                 end
-            elseif dy<0 and ui.person==1 then ui.findCol=1 padInput.gate()
-            elseif dy~=0 and not (journal.search and not journal.search.done) then
-                ui.person=math.clamp(ui.person+dy,1,math.max(1,ui.total or 0)) ui.angle=.38
+            else
+                if ui.onFilter then
+                    if dy>0 then ui.onFilter=nil end
+                elseif dy<0 and ui.person<=1 then ui.onFilter=true
+                elseif dy~=0 then ui.person=math.clamp(ui.person+dy,1,math.max(1,ui.total or 0)) end
             end
         elseif ui.tab==6 then
+            local news=rt.view
+            if dx~=0 and news and news.linkedStory and news.earlier then
+                ui.newsAction=dx>0
+                return
+            end
+            if enter and news and news.linkedStory and (not news.earlier or ui.newsAction) then
+                local story=news.linkedStory
+                if rt.stories[ui.feed]==story and journal:lookup(story.actor) then ui.newsLink=story end
+                return
+            end
             if enter and rt.stories then
                 local link=S.city.related(rt.stories,ui.feed)
                 if link then
                     ui.returnStory=ui.returnStory or rt.stories[ui.feed]
-                    ui.feed=link
+                    ui.feed=link ui.newsAction=nil
                 end
-            elseif dy~=0 then ui.returnStory=nil end
-            if dy<0 and ui.feed==1 then ui.tabs=true
-            else ui.feed=math.clamp(ui.feed+dy,1,math.max(1,ui.total or 0)) end
+            elseif dy~=0 then
+                ui.returnStory=nil ui.newsAction=nil
+                ui.newsFromEnd=dy==-1 and ui.feed>1
+            end
+            ui.feed=math.clamp(ui.feed+dy,1,math.max(1,ui.total or 0))
         end
     end
 
-    local menuKeys={cfg.key,cfg.intelKey,"ENTER","BACKSPACE","DELETE","SPACE","UP","DOWN","LEFT","RIGHT","Q","E"}
+    local menuKeys={cfg.key,cfg.intelKey,"ENTER","BACKSPACE","DELETE","SPACE","UP","DOWN","LEFT","RIGHT","W","A","S","D","LMB","RMB"}
     local menuButtons={"A","B","X","Y","LB","RB","RS","DPAD_DOWN","DPAD_UP","DPAD_LEFT","DPAD_RIGHT"}
     -- Only the buttons held on the closing frame can keep the release guard
     -- alive. Starting a different gameplay action must not extend capture.
@@ -2666,35 +2956,70 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local wasOpen=ui.open or ui.talk~=nil
         -- Input can be available even if VISE skips the DX12 overlay.
         -- A hidden menu must not keep steering or movement captured.
-        if wasOpen and rt.hudTime and (not rt.hudSeen or rt.hudTime-rt.hudSeen>400) then
-            rt.blind=(rt.blind or 0)+math.clamp(dt,0,.15)
-            if rt.blind>=1.5 then
-                rt.blind=nil ui.open=false ui.talk=nil ui.releasing=false ui.naming=nil
+        local now=rt.hudTime
+        if wasOpen and (rt.drawFault or not rt.hudSeen or now-rt.hudSeen>400) then
+            rt.blind=rt.blind or now
+            if rt.drawFault or now-rt.blind>=1500 then
+                -- Discard only the failed wall. The next opener creates a
+                -- fresh canvas without touching the campaign or the bank.
+                ui.open=false ui.talk=nil ui.releasing=false ui.naming=nil ui.canvas=nil
                 if previousTalk then people.talking(nil) end
-                padInput.listen(false) padInput.reset()
-                log("Menu closed / no HUD callback. Check VISE frame_gen_compat and DX12.")
-                if vise.subtitle and vise.subtitle.show then
-                    pcall(vise.subtitle.show,"Perpetuity released controls. Check the VISE overlay.",4200)
+                releaseWall() padInput.listen(false) padInput.reset()
+                if rt.drawFault then
+                    log("Menu reset / HUD draw failed / "..rt.drawFault)
+                    if vise.subtitle and vise.subtitle.show then
+                        pcall(vise.subtitle.show,modules.locale.text("Perpetuity menu reset. Press "..padInput.keyName.." to reopen."),3500)
+                    end
+                else
+                    log("Menu closed / no HUD callback. Waiting for VISE rendering to resume.")
+                    if vise.subtitle and vise.subtitle.show then
+                        pcall(vise.subtitle.show,modules.locale.text("Perpetuity released controls. Waiting for the overlay. Retry with "..padInput.keyName.."."),4000)
+                    end
                 end
+                rt.blind=nil rt.drawFault=nil rt.releaseAt=nil
                 return true
             end
         else rt.blind=nil end
         ui.changed=false
         padInput.sample(wasOpen or ui.releasing==true or type(ui.releasing)=="table",rt.car,dt,rt.ask)
-        if ui.releasing then ui.releasing=closingKeys(ui.releasing) end
-        if not ui.releasing then controls(math.clamp(dt,0,.5)) end
-        if previousTalk~=ui.talk then people.talking(ui.talk) end
+        if ui.open and ui.binding then
+            local key=padInput.capture(ui.binding)
+            if key~=nil then
+                if key==false then personnel.wallOptions.cancel(ui)
+                else ui.setting.menuKey=key action(true) end
+                guardKeys(true,dt) blockGame()
+                return true
+            end
+        end
+        local toggle=not (ui.open and ui.binding) and padInput.keyPressed()
+        local chord=not wasOpen and padInput.open(dt)
+        local phone=rt.phoneLaunch and not wasOpen and not services.interruption(vise,call)
+        if ui.releasing then
+            rt.releaseAt=rt.releaseAt or now
+            ui.releasing=closingKeys(ui.releasing)
+            if toggle or phone or chord or now-rt.releaseAt>=1500 then
+                if ui.releasing and not toggle and not phone and not chord then log("Menu reset / release timeout") end
+                ui.releasing=false padInput.reset()
+            end
+        end
+        if not ui.releasing then
+            rt.releaseAt=nil
+            controls(math.clamp(dt,0,.5),toggle,phone,chord)
+        end
+        if ui.open and ui.canvas and ui.canvas.out then switchSection(ui.canvas,0) end
+        if previousTalk~=ui.talk and not (ui.talk and ui.talk.house) and not (previousTalk and previousTalk.house) then people.talking(ui.talk) end
         if not wasOpen and (ui.open or ui.talk) then
             padInput.sample(true)
             padInput.gate()
         end
+        if not ui.open and not ui.talk and (wasOpen or ui.canvas) then releaseWall() end
         local capturing=ui.open or ui.talk or wasOpen or ui.releasing
         guardKeys(capturing,dt)
         if capturing then
             blockGame()
             if wasOpen and not ui.open and not ui.talk then ui.releasing=closingKeys() end
         end
-        return ui.changed or (ui.open and ui.tab==7 and ui.updates.refresh())
+        return ui.changed or (ui.open and not ui.tabs and ui.tab==7 and ui.updates.refresh())
     end
 
     local function timeLeft(deadline)
@@ -2703,7 +3028,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if m>=1440 then return string.format("%dd %02dh in game",math.floor(m/1440),math.floor(m/60)%24) end
         return string.format("%dh %02dm in game",math.floor(m/60),m%60)
     end
-    local function buildView()
+    local function buildRegion()
         local v={open=ui.open,tab=ui.tab,kicker="",title="",lines={},foot="",hint="",toast=nil}
         if rt.blocked then v.toast={title="Perpetuity paused",body=rt.blocked} return v end
         if not w or not rt.ready then return v end
@@ -2711,16 +3036,21 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local labels=ui.setting or w.options
         v.opacity=labels.opacity/100
         v.nameSize,v.nameHeight=labels.nameSize,labels.nameHeight
-        if rt.answerCard and w.t<rt.answerCard.untilTime then v.answer=rt.answerCard end
+        if rt.answerCard and (ui.wallTime or 0)<rt.answerCard.untilTime then v.answer=rt.answerCard end
         local pad=ui.gamepad
         v.buttons=if pad then padInput.labels() else nil
         local yes=if pad then v.buttons.accept else "Enter"
         v.tabs=ui.tabs v.secondarySelected=ui.secondary
+        v.pointer=if ui.open then ui.pointer else nil
+        v.wall=true v.aimed=ui.aimed v.wallTime=ui.wallTime or 0
+        if ui.open and not ui.tabs and (ui.tab==4 or ui.tab==3 or ui.team) and rt.x and rt.y then
+            v.mapPlayer={x=rt.x,y=rt.y} v.fog=rt.fog
+        end
         v.previous=ui.previous v.slide=ui.slide
         v.pad=pad
-        if ui.talk then v.talk=ui.talk return v end
-        v.back=if ui.fam then "Owners" else "Close"
-        if (ui.cancel and ui.cancel>w.t) or (ui.confirm~=nil and ui.untilTime>w.t) then v.back="Cancel" end
+        if ui.talk then v.talk=ui.talk v.pointer=ui.talk.pointer v.tabs=false return v end
+        v.back=if ui.fam then "Owners" elseif ui.tabs then "Close" else "Wall"
+        if (ui.cancel and ui.cancel>v.wallTime) or (ui.confirm~=nil and ui.untilTime>w.t) then v.back="Cancel" end
         local function dist(i) return range(distance(rt.x,rt.y,rt.z,C.sites[i])) end
         local function bonus(job,k)
             if k=="clean" and job.flags.clean and w.clean and w.clean.uid==job.uid then
@@ -2731,13 +3061,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             return (if job.flags[k] then "+$"..job.reward.."  " else "Lost   /   ")..S.titles[k]
         end
-        if rt.noSave then v.toast={title="Storage unavailable",body="Payments paused. Check vise.log."}
+        if rt.noSave then v.toast={title="Save "..(storage.failure or "failed"),body="Payments paused. Retrying in 5s. Check disk space and vise.log."}
+        elseif storage.deferred then v.toast={title="History save delayed",body="Payments paused. Retrying. Check disk space and vise.log."}
         elseif rt.notices and rt.notices[1] then v.notices=rt.notices end
         if not v.open then
             local scene=rt.scene
             if scene and w.options.diagnostics then v.diagnostic=scene.info
             elseif scene and w.options.alerts then
-                v.siteCard=components.siteView.card(w,rt,C,S,cfg,distance(rt.x,rt.y,rt.z,scene.center))
+                v.siteCard=components.siteView.card(w,rt,C,S,cfg,distance(rt.x,rt.y,rt.z,scene.center),timeLeft)
             end
             if (w.plan or a) and v.notices then
                 for _,n in ipairs(v.notices) do
@@ -2750,15 +3081,20 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             v.tags=rt.tags v.contact=rt.contact
             v.ask=rt.ask
+            v.homeHint=not rt.ask and rt.homeHint
+            if v.homeHint and v.homeHint.expires then
+                local g=v.homeHint
+                g.u,g.v=GameKit.world_to_screen(g.x,g.y,g.z)
+            end
             return v
         end
         v.broker=cfg.broker
-        if ui.tab==1 and not ui.tabs and w.echoPending then
+        if ui.tab==1 and not ui.tabs and w.echoPending and ui.canvas.active and ui.canvas.focus==1 then
             for i=1,Mail.rows(w) do
                 local key,closed=Mail.thread(w,i)
                 if key==97 and closed then
                     ui.mail=i ui.scroll=nil ui.cancel=nil rt.gpsJob=nil
-                    if ui.pane~="list" then ui.pane="text" end
+                    ui.pane=nil
                     break
                 end
             end
@@ -2768,20 +3104,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         v.crewLabel=C.groups[CREW].label
         v.held=0
         for _,b in ipairs(w.bases) do if b.owner==CREW then v.held+=1 end end
-        if clash and v.tab~=1 then
+        if clash and S.mapKnown(w,clash.site) and (v.tab~=1 or ui.tabs) then
             v.conflict={site=clash.site,place=C.sites[clash.site].label,kind=if a then "War" else "Planned",
                 attacker=C.groups[clash.attacker].label,defender=C.groups[w.bases[clash.site].owner].label,
                 short=not a and S.raidWait(w,true),wait=not a and S.raidWait(w),
                 overtime=a and w.t>=a.ends,
                 time=if not a then S.raidTime(w) elseif w.t>=a.ends then "Live" else clock(a.ends-w.t)}
-            if a and a.wave and rt.scene and rt.scene.i==a.site and rt.scene.battle then
-                local attackers,defenders,due=components.siteView.raidCounts(a,rt.scene,rt.actors)
-                v.conflict.attackers=attackers
-                v.conflict.defenders=defenders
-                v.conflict.reserve=if due>0 then due.." more to arrive" else "Final wave"
+            if a and rt.scene and rt.scene.i==a.site and rt.scene.battle==a.attacker then
+                v.conflict.attackers,v.conflict.defenders=components.siteView.raidCounts(a,rt.scene,rt.actors)
             end
         end
-        if rt.noSave then v.alert="Storage unavailable. Payments paused." end
+        if rt.noSave or storage.deferred then v.alert="Save failed. Retrying. Check vise.log before leaving." end
+        if ui.tabs then v.crewLabel=C.groups[CREW].label return v end
         if v.tab==1 then
             local paused=not enabled(w,"contracts") and not (j and j.active)
             v.total=Mail.rows(w)
@@ -2843,9 +3177,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                     v.contract.tier=S.targetTier(j,head)
                     if journal.rivalIds[j.uid] then v.subject..="    /    Rival" end
                     if r then v.contract.memory=r.tag.."   /   "..r.cue end
-                    v.primary=if not j.active then "YES" elseif not kind then "Close" elseif moving then "GPS target" elseif h then "GPS area" else "GPS site"
-                    v.secondary=if ui.cancel and ui.cancel>w.t then "Confirm abandon" elseif j.active then "Abandon" else "NO"
-                    v.jobHint=if not j.active then "No deadline. Choose NO to defer for two game hours." elseif h then S.contracts.hint(w,j) elseif moving then "On foot   /   Pay only"
+                    v.primary=if not j.active then "Accept" elseif not kind then "Close" elseif moving then "GPS target" elseif h then "GPS area" else "GPS site"
+                    v.secondary=if ui.cancel and ui.cancel>v.wallTime then "Confirm abandon" elseif j.active then "Abandon" else "Decline"
+                    v.jobHint=if not j.active then "No deadline. Decline to defer for two game hours." elseif h then S.contracts.hint(w,j) elseif moving then "On foot   /   Pay only"
                         elseif rt.focus and rt.scene and rt.scene.i==j.site then "Nearby   /   Use Focus"
                         elseif rt.scene and rt.scene.i==j.site and rt.scene.noSpace then "Checking nearby ground"
                         elseif rt.scene and rt.scene.i==j.site and rt.scene.guest then "Locating target"
@@ -2854,11 +3188,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                         v.jobHint=S.contracts.hint(w,j) or v.jobHint
                     end
                     if h and j.active and w.options.easy and not h.found then
-                        v.jobHint="Identify the target with Focus or binoculars."
+                        v.jobHint="Use Focus, binoculars, a DSLR or a rifle scope."
                     end
                     if h and j.active then
                         v.retrySpawn=true
-                        if ui.retryJob==j and ui.retryUntil>w.t then
+                        if ui.retryJob==j and ui.retryUntil>v.wallTime then
                             v.answer=nil
                             v.jobHint=if search.lead(w) then (if h.found then j.name.." is in the area." else S.hunts.reminder) else ui.retryNote
                         elseif ui.pane=="actions" and ui.choice==1 then
@@ -2880,27 +3214,24 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             if not ui.scroll then ui.scroll={at=if v.closing then 999 else 0,last=0} end
             v.scroll=ui.scroll
-            v.pane=if ui.tabs then "" else ui.pane or (if v.primary then "actions" elseif v.total>0 then "text" else "tools")
-            v.choice=ui.choice
+            v.pane=if ui.tabs then "" else ui.pane or (if v.primary then "actions" elseif v.total>0 then "list" else "tools")
+            v.choice=ui.choice v.flipAt=ui.flipAt v.flipDir=ui.flipDir
             v.empty=if paused then v.jobHint elseif not cfg.hunts and w.options.discovered then "Visit a gang operation to discover contract sites." else "Waiting for the next offer."
             v.record=w.jobs.." completed    /    Reputation "..w.rep
-            v.ledger="BuckMe  $"..w.pending.." pending   /   "..(if rt.noClock then "Waiting for clock" else S.payTime(w))
+            v.ledger=if w.internalFunds then "Perpetuity  $"..w.pending.." held   /   Crew > Funds" else "BuckMe  $"..w.pending.." pending   /   "..(if rt.noClock then "Waiting for clock" else S.payTime(w))
             v.credit="$"..w.banked.." paid"
             if w.options.receipts and w.receipt then v.credit..="   /   Last credit  +$"..w.receipt.amount end
-            if w.transfer and not rt.awaiting then
-                v.review="Review  $"..w.transfer.amount
-                if ui.money==w.transfer and not ui.reviewing then
-                    v.pane="payment" v.back="Contracts"
-                elseif ui.money==w.transfer then
-                    v.pane="review" v.back="Cancel"
-                    v.paid=if ui.confirm==true and ui.untilTime>w.t then "Confirm paid" else "Received"
-                    v.retry=if ui.confirm==false and ui.untilTime>w.t then "Confirm retry" else "Retry"
-                end
-            end
             return v
-        elseif v.tab==5 then
+        elseif v.tab==5 or ui.newsLink then
             if ui.inspect then
-                v.inspect=ui.inspect v.zoom=ui.zoom v.back="People" v.frame=ui.frame v.selectHit=ui.selectHit
+                if ui.peekAt then
+                    if not (vise.input.is_down("ENTER") or padInput.down("A")) then ui.peekAt=nil
+                    elseif (ui.wallTime or 0)-ui.peekAt>.24 then
+                        local frame=modules.liveView.find(context(),GameKit,ui.inspect.uid)
+                        if frame then frame.show=true frame.name=ui.inspect.name v.live=frame end
+                    end
+                end
+                v.inspect=ui.inspect v.zoom=ui.zoom v.back=if ui.newsLink or ui.record then "Record" else "People" v.frame=ui.frame v.selectHit=ui.selectHit
                 local r=ui.inspect.report
                 if r and r.frames and #r.frames>1 then
                     if not ui.selectHit then v.back="Hit history" end
@@ -2908,20 +3239,43 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 else v.primary="Done" end
                 return v
             end
+            local rows,total,loading
+            if ui.record then
+                v.record=true v.memo=ui.memo or 0 v.back="People"
+                rows={table.clone(ui.record)}
+                v.people=rows v.selected=1 v.first=1 v.total=1
+            elseif ui.newsLink then
+                local row=not journal.locked and journal:lookup(ui.newsLink.actor)
+                v.linkedHeadline=ui.newsLink.headline or ui.newsLink.place or ui.newsLink.who
+                v.linkedBody=ui.newsLink.copy or ui.newsLink.text
+                v.back="News"
+                if not row then v.people={} return v end
+                rows={row}
+                v.people=rows v.selected=1 v.first=1 v.total=1
+            else
             local q=journal:preview(ui)
-            local first=math.max(1,q.person-5)
-            local rows,total,loading=journal:find(C,S.teams,q,first,6)
-            v.find=journal:filters(C,S.teams,q) v.find.loading=loading
-            if not loading and q.person>math.max(1,total) then
-                q.person=math.max(1,total)
-                first=math.max(1,q.person-5)
-                rows=journal:find(C,S.teams,q,first,6)
+            v.find=journal:filters(C,S.teams,q)
+            v.list=personnel.pointer.peopleList(v.find)
+            local count=v.list.count
+            local first=math.clamp(ui.first or 1,math.max(1,q.person-count+1),math.max(1,q.person))
+            rows,total,loading=journal:find(C,S.teams,q,first,count)
+            v.find.loading=loading
+            v.find.teams=S.teams v.allPeople=journal.total or 0 v.locked=journal.locked
+            if not loading then
+                q.person=math.min(q.person,math.max(1,total))
+                local origin=math.clamp(first,1,math.max(1,total-count+1))
+                if origin~=first then first=origin rows=journal:find(C,S.teams,q,first,count) end
+                personnel.pointer.peopleRange(v.list,first,total)
+                v.list.drag=ui.canvas.dragOwner==5
             end
+            ui.first=first v.onFilter=ui.onFilter
+            if not ui.tabs and not ui.pointer.free then ui.pointer.focus=if ui.onFilter then "filters" elseif ui.findCol then "filter:"..ui.findCol..":+" else "person:"..q.person end
             if q==ui and not loading then ui.total=total end
             v.first=first v.total=total
             v.people=rows v.filter=q.filter v.selected=q.person-first+1
-            v.filterFrom=ui.filterFrom v.filterSlide=ui.filterSlide
+            v.filterStep=ui.filterStep v.filterSlide=ui.filterSlide
             v.nav="Person" v.foot=if journal.locked then "Journal unavailable" elseif loading then "Sorting..." elseif total==0 then "No encounters" else "Person   "..q.person.." / "..total
+            end
             for _,p in ipairs(rows) do
                 -- Only decorate the decoded page. Crew records can outlive
                 -- their entry in the recent relationship history.
@@ -2938,8 +3292,29 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             local p=rows[v.selected]
             if p then
+                -- Anatomy is a derived view of one recorded pose. Never
+                -- write estimates into the report or the actor's health.
+                local subject=Figure.subject(p)
+                p.report=components.injuries(p.report,subject)
+                local track=p.report and p.report.track
+                if p.uid~=ui.pathUid or track~=ui.pathTrack then
+                    ui.pathUid,ui.pathTrack=p.uid,track
+                    ui.angle=Figure.openAngle(p.report,subject)
+                end
                 local recruit=p.owner==CREW and S.crew.find(w,p.uid)
                 v.memory=people.memory.view(p.uid,recruit)
+                if v.memory and recruit then v.memory.trust=recruit.trust end
+                if ui.canvas.active and ui.canvas.focus==5 and not loading and not ui.tabs and p.owner~="Animal" and not ui.filterCursor and not ui.findCol and not ui.inspect then
+                    v.live=modules.liveView.find(context(),GameKit,p.uid)
+                    if v.live then
+                        v.live.name=p.name
+                        v.live.show=false
+                    end
+                end
+                if studio and ui.canvas.active and ui.canvas.focus==5 and not loading and p.owner~="Animal" and not ui.tabs and storage then
+                    local ok,d=pcall(appearance,storage.owner,loadNumber,p.uid)
+                    if ok and type(d)=="table" then v.likeness=d v.studio=studio end
+                end
                 local old=C.groups[(recruit and recruit.originCrew) or (v.memory and v.memory.priorCrew)]
                 if old then v.formerGang=old.label end
             end
@@ -2948,94 +3323,106 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 v.primary=if frames and #frames>1 then "Hit history" else "Inspect"
                 v.nav=v.foot
             end
-            if ui.filterCursor then
-                v.filterCursor=ui.filterCursor
-                v.back="Cancel" v.nav="Category" v.primary="Results"
-            elseif ui.findCol then
-                v.back=if ui.pick then "Cancel" else "Results"
-                v.nav=if ui.pick then "Choose" elseif v.find.enabled then "Field" else "Category / Results"
-                v.primary=if ui.pick then "Apply" else "Choose"
+            if ui.record then
+                if ui.peekAt then
+                    if not (vise.input.is_down("ENTER") or padInput.down("A")) then ui.peekAt=nil
+                    elseif v.live and (ui.wallTime or 0)-ui.peekAt>.24 then v.live.show=true end
+                end
+                v.nav=nil return v
             end
+            if ui.newsLink then v.nav=nil return v end
+            v.primary=if p and not loading then "Record" else nil
+            if ui.findCol then v.nav="Sort & filter" v.primary="Done" end
         elseif v.tab==7 then
             if ui.legend then
-                v.legend=S.city.overview(w)
+                groupSites() v.legend=S.city.overview(w,known)
                 v.tabs=false v.back="Options" v.primary="Done"
                 return v
             end
-            components.options.view(v,w,S,cfg,ui,slot,operations,padInput)
-        elseif ui.raidOrder then
-            components.orders.view(v,ui.raidOrder,w,S,C,rt,dist)
-        elseif v.tab==4 and not ui.fam then
+            components.options.view(v,w,S,cfg,ui,slot,allSites,padInput,C)
+            if not ui.tabs then personnel.wallOptions.view(ui,v) end
+        elseif v.tab==4 then
             groupSites()
-            v.sites=C.sites v.owners=owners
-            if ui.team then
-                if ui.team.manage==operations[ui.ops] and w.bases[ui.team.manage].owner==CREW then
-                    Team.view(v,ui.team,w,S,C,journal)
-                    return v
+            local layer,geo=personnel.paintMap,components.siteView
+            local cam=ui.explore
+            local atlas=S.city.overview(w,known)
+            v.known=known v.sites=C.sites v.atlas=atlas
+            if w.seek then
+                for i,b in ipairs(w.bases) do
+                    if known[i] and b.head.uid==w.seek and not b.head.due and not S.located(w,i) then v.seeking=i break end
                 end
-                ui.team=nil ui.siteAction=nil
             end
-            if ui.siteAction==4 and w.bases[operations[ui.ops]].owner=="Vacant" then ui.siteAction=nil end
-            if ui.tabs or ui.atlas then
-                v.atlas=S.city.overview(w)
-                v.back=if ui.tabs then "Close" elseif ui.atlas=="sites" then "Owners" else "Tabs"
-                v.primary="Choose owner"
-                if ui.atlas then
-                    local a=v.atlas
-                    if ui.atlas=="sites" then
-                        a.selectedSite=operations[ui.ops]
-                        ui.owner=a.owners[a.selectedSite]
-                        v.primary="Browse sites"
-                    else
-                        if ui.owner=="Vacant" and a.counts.Vacant==0 then ui.owner=CREW end
-                        v.primary=if ui.owner=="Vacant" then "Browse sites" else "Open family"
-                    end
-                    a.selectedOwner=ui.owner
-                end
+            if not cam then return v end
+            v.explore=cam
+            cam.popup=nil
+            v.back="Wall" v.nav="Move"
+            local site=cam.selected
+            if site and (not known[site] or w.bases[site].owner~=cam.owner) then
+                site=nil cam.selected=nil ui.team=nil ui.timeline=nil ui.siteAction=nil ui.routeWarning=nil ui.raidOrder=nil
+            end
+            site=site or layer.target(cam,geo,C.sites,known)
+            local owner=cam.family or (site and atlas.owners[site])
+            atlas.selectedOwner=owner
+            if owner and owner~="Vacant" then
+                v.familyTip={id=owner}
+                S.bank.summary(w,v.familyTip,if owner==CREW then S.crew.budget(w) else nil)
+                v.familyTip.siteCount=atlas.counts[owner]
+            end
+            if cam.family then v.primary="Crew" end
+            if not site then return v end
+            local b=w.bases[site]
+            local r=components.siteView.operation(w,C,S,map,rt,site,dist,timeLeft)
+            v.mapSite=r
+            if cl and cl.site==site then
+                local p=C.sites[site]
+                local away=math.max(0,math.ceil(cfg.exitRange-distance(rt.x,rt.y,rt.z,p)))
+                v.progress=S.progress(cl)
+                v.exit=if cl.tasks then "Finish site objectives ("..cl.tasks..")" else "Move "..away.." m farther away"
+            end
+            if ui.raidOrder then
+                components.orders.view(v,ui.raidOrder,w,S,C,rt,dist)
                 return v
             end
-            v.back="Map"
-            if cl then
-                local site=C.sites[cl.site]
-                local left=math.max(0,math.ceil(cfg.exitRange-distance(rt.x,rt.y,rt.z,site)))
-                v.progress=S.progress(cl)
-                v.exit=site.label.."   /   "..(if cl.tasks then "Finish site objectives ("..cl.tasks..")" else "Move "..left.." m farther away")
+            if ui.team then
+                Team.view(v,ui.team,w,S,C,journal)
+                return v
             end
-            local rows=if cl then 7 else 8
-            local first=math.clamp(ui.ops-3,1,#operations-rows+1)
-            v.ops={} v.first=first v.total=#operations v.selected=ui.ops-first+1
-            v.nav="Operation" v.primary="Actions"
-            v.siteAction=ui.siteAction
-            if ui.siteAction then
-                v.nav="Action" v.primary="Select" v.back="List"
-                if ui.siteAction==2 then
-                    local old=S.city.timeline(w,operations[ui.ops])[2]
-                    v.hint=if old then "Previous   /   "..(S.displayName(old) or old.label) else "No earlier leaders recorded."
-                elseif ui.siteAction==3 then
-                    v.hint="Campaign totals and changes in ownership across Leonida."
-                elseif ui.siteAction==4 then v.hint=if w.bases[operations[ui.ops]].owner==CREW then "Choose a manager from your roster and compare income and defense." else "Review the deployment cost before sending your crew."
-                end
-            end
+            v.back="Map" v.nav="Action" v.warning=ui.routeWarning
             if ui.timeline then
-                v.back="Sites"
-                v.primary="GPS site"
-                v.timeline=S.city.timeline(w,operations[ui.ops])
-                v.lastHit=S.contracts.last(w,operations[ui.ops])
+                v.timeline=S.city.timeline(w,site)
                 for _,entry in ipairs(v.timeline) do
-                    local site=operations[ui.ops]
-                    local hidden=entry.uid~=0 and entry.uid==w.bases[site].head.uid and not S.located(w,site)
+                    local hidden=entry.uid~=0 and entry.uid==b.head.uid and not S.located(w,site)
                     entry.name=if hidden then "Officer unidentified" else S.displayName(entry)
                     entry.age=S.city.age(w.world-entry.at)
                 end
+                v.primary="GPS site"
+                v.mapCommands={"GPS site","Back"}
+                if layer.popup(v,cam,geo,ui.canvas,personnel.pointer) then
+                    local _,over=layer.over(v.popup,ui.pointer)
+                    v.siteAction=if ui.pointer.free then over else 1
+                end
+                return v
             end
-            v.warning=ui.routeWarning
-            for k=first,math.min(first+rows-1,#operations) do
-                local i=operations[k]
-                table.insert(v.ops,components.siteView.operation(w,C,S,map,rt,i,dist,timeLeft))
+            local tracking
+            if b.owner~="Vacant" and not b.head.due and not S.located(w,site) then
+                tracking=if w.seek==b.head.uid then "Stop looking" else "Seek lead"
+            else tracking=if rt.pin==site then "Clear pin" else "Pin site" end
+            v.mapCommands={"GPS site","Site history",tracking,
+                if b.owner==CREW then "Assign Crew" elseif b.owner~="Vacant" then "Order raid" else nil}
+            local popup=layer.popup(v,cam,geo,ui.canvas,personnel.pointer)
+            if popup and ui.pointer and ui.pointer.free then
+                local _,over=layer.over(popup,ui.pointer)
+                v.siteAction=over
+                v.primary=v.mapCommands[over] or "Actions"
+                return v
             end
+            if not cam.selected then v.primary="Actions" return v end
+            ui.siteAction=math.clamp(ui.siteAction or 1,1,#v.mapCommands)
+            v.siteAction=ui.siteAction v.primary=v.mapCommands[ui.siteAction]
         elseif v.tab==3 then
+            if modules.crewWall.view(v,ui,w,S,C,journal,rt) then return v end
             if ui.naming then
-                v.naming=ui.naming v.back="Cancel" v.primary=if pad then "Select" else "Save"
+                v.naming=ui.naming v.back="Cancel" v.primary="Select"
                 return v
             end
             Team.view(v,ui.team,w,S,C,journal)
@@ -3043,68 +3430,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if v.team.site then v.team.distance=dist(v.team.site) end
             if ui.tabs then v.back="Close"
             elseif ui.team.cursor then
-                v.back="Cancel"
+                v.back=if ui.team.tab==6 and ui.team.cursor==6 then "Wall" else "Cancel"
                 v.primary=if ui.team.cursor==Team.naming then "Edit name" else "Open"
-            end
-        elseif ui.fam then
-            local id=S.teams[ui.fam]
-            local f=w.families[id]
-            local land=S.command(w,id)
-            if not table.find(land,ui.branch) then ui.branch=land[1] ui.treeFocus=false end
-            v.kicker=string.format("FAMILY   %02d / %02d",ui.fam,#S.teams)
-            v.title=C.groups[id].label
-            local tree={id=id,crew=id==CREW,lieutenants=S.lieutenants(#land),selected=table.find(land,ui.branch or 0),posts={},pinned=rt.pin==ui.branch}
-            v.tree=tree
-            tree.profile=C.groups[id].profile
-            tree.focus=ui.treeFocus
-            tree.crewNote=if w.hq then "Home   /   "..C.sites[w.hq].label else "No home base selected"
-            S.bank.summary(w,tree,if id==CREW then S.crew.budget(w) else nil)
-            tree.results=f.wins..(if f.wins==1 then " win" else " wins").."   /   "..f.loss..(if f.loss==1 then " loss" else " losses")
-            if id~=CREW then
-                local r=S.relation(w,id,CREW)
-                tree.stance=(if r<=cfg.warLine then "At war" elseif r<=cfg.clashLine then "Hostile" else "Uneasy").." ("..r..")"
-            end
-            for _,i in ipairs(land) do
-                local b=w.bases[i]
-                local known=b.head.due or S.located(w,i)
-                local sought=not known and w.seek==b.head.uid
-                table.insert(tree.posts,{role=S.rank(w,i),name=S.displayName(b.head),due=b.head.due,unknown=not known,sought=sought,
-                    site=if known then C.sites[i].label elseif sought then "Seeking lead" else "Location unknown",
-                    down=known and cl and cl.site==i,job=known and j and j.site==i,war=known and a and a.site==i,planned=known and w.plan and w.plan.site==i})
-            end
-            components.siteView.familySites(v,ui,w,S,C,rt,map,land,dist,timeLeft)
-            if tree.selected then
-                local officer=w.bases[ui.branch].head
-                if officer.due then
-                    tree.trait="Leadership vacant"
-                    tree.grudge=w.bases[ui.branch].tasks or timeLeft(officer.due)
-                    tree.history=if w.bases[ui.branch].tasks then "Site objectives pending." else "The post will stay open until a replacement takes command."
-                else
-                    v.memory=people.memory.view(officer.uid,if officer.originCrew then officer else nil)
-                    tree.temper=officer.trait
-                    local history=journal:detail(officer.uid)
-                    tree.trait=officer.trait.."   /   "..officer.wins..(if officer.wins==1 then " win" else " wins")
-                    tree.grudge=if officer.originCrew then "Trust   "..officer.trust.." / 5" else "Grudge   "..officer.grudge.." / 5"
-                    tree.history=if officer.recruited then "Former civilian"
-                        elseif history and history.outcome=="Dead" then "Dead"
-                        elseif people.injury(officer.uid) then "Injured"
-                        elseif officer.beat then "Beat you "..(if officer.beat==1 then "once" else officer.beat.." times")
-                        elseif officer.hurtAt then "Survived your attack"
-                        elseif officer.promoted then officer.promoted
-                        elseif journal.index[officer.uid] then "Seen before" else "No prior contact"
-                    if officer.rankAt then tree.history="Promotion in "..timeLeft(officer.rankAt) end
-                end
-                if not ui.treeFocus then return v end
-                v.nav="Officer "..tree.selected.." / "..#land
-                local row=tree.posts[tree.selected]
-                if row.unknown then
-                    tree.pinned=false
-                    v.primary=if row.sought then "Stop looking" else "Seek lead"
-                    v.kicker="FAMILIES   /   CHAIN OF COMMAND"
-                else
-                    v.primary=if tree.pinned then "Clear pin" else "Pin site"
-                    v.kicker=if tree.pinned then "PINNED   /   "..row.site else "FAMILIES   /   CHAIN OF COMMAND"
-                end
             end
         else
             v.nav="Story"
@@ -3115,15 +3442,29 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
             local list=rt.stories
             ui.feed=math.clamp(ui.feed,1,math.max(1,#list))
-            local first=math.max(1,ui.feed-5)
+            local first=math.clamp(ui.feed-2,1,math.max(1,#list-5))
             v.first=first v.total=#list ui.total=#list
             v.news={}
             v.history=ui.feed-first+1
+            local story=list[ui.feed]
+            if not ui.newsScroll or ui.newsScroll.story~=story then
+                ui.newsScroll={story=story,line=if ui.newsFromEnd then math.huge else 0}
+            end
+            ui.newsFromEnd=nil
+            v.newsScroll=ui.newsScroll
+            if not ui.tabs and story and not story.localReport and type(story.actor)=="number"
+                and not journal.locked and journal.index[story.actor] then
+                v.linkedStory=story
+            end
             local link=S.city.related(list,ui.feed)
             if link then
                 local earlier=list[link]
                 v.earlier=earlier.headline or earlier.place or earlier.who
                 v.primary="Earlier report"
+            end
+            if v.linkedStory then
+                v.newsAction=not v.earlier or ui.newsAction
+                if v.newsAction then v.primary="View person" end
             end
             if ui.returnStory then v.back="Return" end
             for i=first,math.min(#list,first+5) do
@@ -3139,6 +3480,19 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     end
 
 
+    local function buildView()
+        local c=ui.open and ui.canvas
+        if not c or not rt.ready or rt.blocked then return buildRegion() end
+        local current=if c.active then c.focus else 0
+        local v=buildRegion()
+        if current~=0 then c.views[current]=v end
+        modules.paperWall.view(v,ui,w,rt)
+        if current~=0 then personnel.pointer.commit(c,current) end
+        local frame=table.clone(v)
+        frame.canvas=c frame.pointer=c.pointer
+        return frame
+    end
+
     local function siteClocks(id)
         local function remaining(at)
             if not w.lastCalendar or type(at)~="number" then return "?" end
@@ -3152,7 +3506,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     end
     local function stream(dt)
         local i,d=nearest()
-        if not enabled(w,"sites") then d=math.huge end
+        if not enabled(w,"sites") then d=math.huge
+        elseif d<=math.min(75,cfg.radius) and not S.discovered(w,i) then S.discover(w,i) end
         -- Recheck before leaving and again on a return visit. A pending site
         -- does not hold up other contracts or share state across save slots.
         local k=if w.claim then w.claim.site else i
@@ -3161,6 +3516,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         if (w.claim or (base.tasks and d<=cfg.leaveRange)) and (leaving or w.t>=(rt.taskAt or 0)) then
             rt.taskAt=w.t+.75
             local tasks=outside.progress(k)
+            local compound=C.sites[k].compound
+            rt.regroupAt=if base.tasks and compound and call("MISC::_IS_STATE_FLAG_OF_COMPOUND_SET","u32,i32->b",compound,10)==true then k else nil
             if tasks~=nil then
                 if w.claim then w.claim.tasks=tasks or nil
                 elseif tasks then base.tasks=tasks
@@ -3182,7 +3539,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local s=rt.scene
         if s and s.i then
             local b=w.bases[s.i]
-            local a=w.war and w.war.site==s.i and w.war.attacker or nil
+            local a=w.war and w.war.site==s.i and not Transit.moving(w) and w.war.attacker or nil
             local far=distance(rt.x,rt.y,rt.z,s.center)>cfg.leaveRange
             local switch=not (a and not far) and i~=s.i and d<=cfg.spawnRange and not w.claim and not s.alert
                 and (i==rt.pin or (w.job and w.job.active and w.job.site==i)
@@ -3263,6 +3620,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if not rt.visit.commit then tickVisit(dt) end
             if rt.visit then endVisit("operation") end
         end
+        if rt.scouts or rt.trackingRaid or Transit.moving(w) then
+            local clearArea=cfg.encounters and cfg.streetGroups and enabled(w,"sites") and not hunt
+                and not rt.scene and d>cfg.leaveRange and not rt.visit and not rt.enc and not w.event
+                and not w.claim and not (w.job and w.job.active) and not rt.street
+            rt.trackingRaid=Transit.moving(w)
+            if Transit.watch(context(dt),map,walkable,stageClear,closest,clearArea,services.calm,dry) then return end
+        end
         if not rt.scene and d<=cfg.spawnRange then
             if w.job and w.job.active and w.job.site==i and not w.job.scouted then w.job.outing=nil end
             map.encounter(w,nil)
@@ -3325,8 +3689,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         rt.actors={} rt.bankListener=listener
         -- Both directors close over the runtime that owns the active cast.
         search=openSearch()
-        raid,accompany,standDown,residents=content.raid(C,NPC,rt,walkable,register,exists,dead,log,call)
-        ui=table.clone(defaults)
+        raid,accompany,standDown,residents=content.raid(C,NPC,rt,walkable,register,exists,dead,log,call,components.deployment)
+        ui=table.clone(defaults) rt.fog=nil known={} table.clear(operations)
         w,journal,people=nil,nil,nil
         S.guard=nil S.displayName=nil S.trusted=nil
         S.onPromotion=nil S.onRecruit=nil S.stillHere=nil S.onDisplaced=nil S.defer=nil
@@ -3340,10 +3704,24 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local ok,gen=pcall(vise.gameui and vise.gameui.save_get,"InPerpetuitySlot")
         if not ok or type(gen)~="number" then gen=0 end
         if rt.blocked and gen==0 then return false end
-        if gen~=loadNumber then
+        if gen~=loadNumber or rt.finishSave then
             if slot then
-                if w and rt.answer and not rt.blocked then S.paymentResult(w,rt.answer) end
-                if w and not rt.blocked then save() end
+                if rt.finishSave then
+                    rt.finishSave-=dt
+                    if rt.finishSave>0 then return false end
+                end
+                if w and rt.answer and not rt.blocked then
+                    S.paymentResult(w,rt.answer)
+                    rt.answer=nil rt.awaiting=nil
+                end
+                if w and not rt.blocked and (not save() or storage.deferred) then
+                    -- Never load a stale second copy of this campaign while a
+                    -- failed write or an uncommitted payment is in memory.
+                    if not rt.stopped then stop() rt.stopped=true end
+                    rt.finishSave=5
+                    rt.waiting="Saving "..storage.owner.." failed. Retrying before switching. Check vise.log."
+                    return false
+                end
                 if not rt.stopped then stop() end
                 clearSession()
                 storage=nil
@@ -3367,18 +3745,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         slot=detected
         rt.waiting=nil
-        local prefix=slot.."."
-        storage={
-            get=function(k) return vise.storage.get(prefix..k) end,
-            set=function(k,v)
-                local now=vise.perf.now_ms
-                local t=now()
-                local ok=vise.storage.set(prefix..k,v)
-                local ms=now()-t
-                if ms>=5 then log(string.format("Save %s %.1f ms",k,ms)) end
-                return ok
-            end
-        }
+        storage=Progress.open(vise,slot,cfg.saveKey,log,validateSource)
+        if not storage then rt.blocked="Cannot read campaign links. Check your InPerpetuity.json backup." end
         return true
     end
     -- Keep the slot binding and event subscriptions. Recreate the directors
@@ -3400,6 +3768,46 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         ui.releasing=true
         return true
     end
+    -- The wall can issue routing commands even while the simulation is held.
+    local function routes(phase)
+        local siteRequest=components.siteView.requestedSite(rt.gpsSite,ui,w,S,operations)
+        local req=rt.gpsSite
+        if type(req)=="table" and req.crew and ui.tab==3 and ui.crewWall and ui.crewWall.gps==req.id
+            and w.bases[req.id] and w.bases[req.id].owner==req.owner and S.mapKnown(w,req.id) then siteRequest=req.id end
+        rt.gpsSite=nil
+        if siteRequest then
+            local ok,msg=map.siteGPS(w,siteRequest)
+            if ok then
+                if not w.options.sites then rt.pin=siteRequest rt.leadPin=nil end
+                ui.open=false ui.releasing=true releaseWall()
+                if w.options.alerts then notify("GPS requested",C.sites[siteRequest].label,4) end
+            else ui.routeWarning=msg end
+        end
+        local lead,tx,ty,tz=search.lead(w)
+        if phase>=3 or ui.open then map.update(w,rt.pin,rt.x,rt.y,lead,tx,ty,tz,not ui.open and padInput.down("DPAD_DOWN")) end
+        for index,owner in ipairs(C.rivals) do
+            local memorial,place=S.memorial(w,owner,nil,nil,true)
+            map.memorial(w,memorial,place,index)
+        end
+        local request=rt.gpsJob
+        rt.gpsJob=nil
+        if request and not (ui.open and ui.tab==1 and ui.mail==1 and not ui.tabs and ui.choice==0) then request=nil end
+        local routed,why=map.navigate(w,request)
+        if request then
+            if routed then
+                ui.open=false ui.releasing=true ui.cancel=nil rt.answerCard=nil releaseWall()
+                local _,kind=map.destination(w)
+                local p=C.sites[request.site]
+                if w.options.alerts then
+                    notify("GPS requested",if kind=="Search" then "Search near "..request.hunt.label elseif kind=="Target" then S.displayName(request).."   /   Target"
+                        else p.label..(if p.storefront then "   /   "..p.storefront else ""),4)
+                end
+            else
+                rt.answerCard={title="GPS",body=why or "Select the contract icon on the map.",untilTime=(ui.wallTime or 0)+6}
+            end
+        end
+        rt.marks:tick()
+    end
     local function update(dt)
         errors.camera=nil
         errors.clock=rt.tick or 0
@@ -3412,10 +3820,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             -- Never persist a new person ahead of the campaign's UID counter.
             if rt.serial==w.serial then extra(part) end
         end
+        if w and not rt.blocked and rt.ready then radio.sync(rt) end
         -- Check before any repeated-timer return, even if the map has frozen the world clock.
         local hidden=call("MISC::_GET_PAUSE_STATE_FLAGS","->b")==true
             or call("GRAPHICS::_IS_ANIMPOSTFX_STACKHASH_PLAYING","u32->b",0xF4089660)==true
         if hidden then
+            radar(nil)
+            rt.marks:tick()
             services.waitFor(rt,log,"pause or map screen")
             if not rt.hidden then
                 padInput.listen(false) padInput.reset()
@@ -3431,8 +3842,18 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         -- VISE may run many callbacks between two GTA frames. Detect a
         -- suspended script from the last unpaused callback, even on a repeat.
         if vise.perf and vise.perf.now_ms then rt.hudTime=vise.perf.now_ms() end
+        local menuDt=content.pauseWall.elapsed(rt,rt.hudTime,dt)
+        if ui.open then dt=menuDt end
         -- Menu input and control suppression must run even when the game timer repeats.
-        if ui.open and ui.tab==5 and not ui.inspect then ui.angle=((ui.angle or .38)+math.min(dt,.1)*.32)%(2*math.pi) end
+        if ui.open and ui.tab==5 and rt.view and rt.view.people and rt.view.people[rt.view.selected] then ui.angle=((ui.angle or .38)+math.min(dt,.1)*.32)%(2*math.pi) end
+        if ui.open then
+            ui.wallTime=(ui.wallTime or 0)+math.min(dt,.15)
+            if rt.view then
+                rt.view.wallTime=ui.wallTime
+                local c=rt.view.canvas
+                if c and c.active and c.views[c.focus] then c.views[c.focus].wallTime=ui.wallTime end
+            end
+        end
         if ui.open and ui.slide and ui.slide<1 then
             ui.slide=math.min(1,ui.slide+dt/.16)
             if rt.view then rt.view.slide=ui.slide end
@@ -3445,21 +3866,36 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if rt.canResume then
                 local keyboard=padInput.keyPressed()
                 if not keyboard then padInput.sample(false,rt.car,dt) end
-                if keyboard or padInput.open(dt) then
+                if keyboard or padInput.open(dt) or rt.phoneLaunch then
                     blockGame()
                     restart()
                 end
             end
             return
         end
-        if w and rt.ready and (handleInput(dt) or (ui.open and ui.tab==5 and journal and journal.search and not journal.search.done)) then
+        -- The wall can hold both clocks. Finish an already submitted
+        -- request and allow a failed save to recover while Funds is open.
+        -- Do not start a new bank transaction from the menu.
+        local refreshed=false
+        if ui.open and w and rt.ready then
+            if rt.awaiting and (rt.answer or rt.hudTime>=rt.creditUntil) then
+                transfer()
+                refreshed=true
+            elseif rt.saveRetry and rt.hudTime>=rt.saveRetry then
+                save(true)
+                refreshed=true
+            end
+        end
+        if w and rt.ready and (handleInput(dt) or refreshed or (ui.open and ui.tab==5 and journal and journal.search and not journal.search.done)) then
             if ui.restart then
                 ui.restart=nil
                 if restart() then return end
             end
             rt.view=buildView()
+            if not ui.open then modules.paperWall.view(rt.view,ui,w,rt) end
             if w.seq~=rt.savedSeq and not rt.noSave then save() end
         end
+        if ui.open then radar(nil) rt.marks:tick() end
         if tick~=nil then
             local prev=rt.tick
             rt.tick=tick
@@ -3467,7 +3903,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             if prev and tick==prev then updateLabels(false) return end
             if prev then dt=math.clamp((tick-prev)/1000,0,0.5) end
         end
-        if w and rt.ready then advanceNotices(math.clamp(dt,0,.25)) end
+        if w and rt.ready and not ui.open then advanceNotices(math.clamp(dt,0,.25)) end
         rt.elapsed+=math.clamp(dt,0,0.5)
         local me=call("PLAYER::PLAYER_PED_ID","->h")
         if not exists(me) then
@@ -3519,7 +3955,27 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         end
         if rt.me and rt.me~=me then stop() end
         rt.me,rt.x,rt.y,rt.z=me,x,y,z
+        if not ui.open or (not ui.tabs and (ui.tab==4 or ui.tab==3)) then
+            rt.fog=personnel.paintMap.survey(rt.fog,call,components.siteView,rt,ui.open)
+        end
+        if not rt.ready then radio.start() radio.sync(rt) end
         rt.ready=true
+        -- Continue checking for death, missions and slot changes above. Running
+        -- world logic with zero dt still triggers arrivals and instant events.
+        local held,resume=content.pauseWall.hold(rt,w,ui.open,call)
+        if held then
+            if S.guard and (not rt.guard or rt.guard.aidCheck or rt.guard.supply) then S.guard.tick(delta) end
+            map.bodyguard(w,rt.guard,pos)
+            search.pending(w,delta)
+            if rt.awaiting and rt.answer then transfer() end
+            routes(3)
+            if w.t>=rt.dirtyAt or (not rt.noSave and w.seq~=rt.savedSeq) then save(true) end
+            rt.view=buildView()
+            if not ui.open then modules.paperWall.view(rt.view,ui,w,rt) end
+            updateLabels(false)
+            return
+        end
+        if resume then delta=0 end
         rt.releaseBodies(false)
         if vise.story then rt.testPopulation(w.t) end
         rt.namedResident=people.namedResident
@@ -3539,6 +3995,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         map.bodyguard(w,rt.guard,pos)
         if rt.driveCleanup then Incident.sweep(context(delta)) end
         if rt.ownershipCleanup then Ownership.sweep(context(delta)) end
+        if rt.propCleanup then Home.sweep(context(delta)) end
+        if rt.convoyFront or rt.convoyRear then Transit.sweep(context(delta)) end
         local cal=call("CLOCK::_GET_SECONDS_SINCE_BASE_YEAR","->i32")
         local hour=call("CLOCK::GET_CLOCK_HOURS","->i32")
         rt.noClock=type(cal)~="number"
@@ -3571,6 +4029,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         local t1=now and now()
         if sites then outside.update(w,rt,NPC,people.namedResident) end
         stream(delta)
+        if sites and not ui.open and not ui.talk then outside.kennel(w,rt,NPC,delta) end
+        if sites and rt.scene and rt.scene.owner==CREW then Home.update(context(delta),rt.scene) end
+        if not ui.open and not ui.talk and not ui.releasing and not rt.homeUse then outside.welcome(w,rt) end
         if not w.event or w.event.field or w.event.approached then map.encounter(w,nil) end
         local t2=now and now()
         local scene=rt.scene
@@ -3584,10 +4045,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                     -- A new job moves the list. Keep the selected record under the reader.
                     ui.mail=math.min(Mail.rows(w),ui.mail+1)
                 elseif ui.mail==1 then
-                    if ui.pane~="list" then ui.pane=nil end
+                    ui.pane=nil ui.flipAt=ui.wallTime
                     ui.scroll=nil
                 end
-            elseif previousJob and not w.job and ui.pane=="actions" then ui.pane="list" end
+            elseif previousJob and not w.job and ui.pane=="actions" then ui.pane=nil ui.choice=0 end
         end
         local phase=rt.bootPhase or (if cfg.startupSeconds>0 then 1 else 3)
         rt.bootPhase=math.min(phase+1,3)
@@ -3603,40 +4064,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
                 rt.pin=nil rt.leadPin=nil
             end
         end
-        local siteRequest=components.siteView.requestedSite(rt.gpsSite,ui,w,S,operations)
-        rt.gpsSite=nil
-        if siteRequest then
-            local ok,msg=map.siteGPS(w,siteRequest)
-            if ok then
-                if not w.options.sites then rt.pin=siteRequest rt.leadPin=nil end
-                ui.open=false ui.releasing=true
-                if w.options.alerts then notify("GPS requested",C.sites[siteRequest].label,4) end
-            else ui.routeWarning=msg end
-        end
-        local lead,tx,ty,tz=search.lead(w)
-        if phase>=3 or ui.open then map.update(w,rt.pin,rt.x,rt.y,lead,tx,ty,tz,not ui.open and padInput.down("DPAD_DOWN")) end
-        for index,owner in ipairs(C.rivals) do
-            local memorial,place=S.memorial(w,owner,nil,nil,true)
-            map.memorial(w,memorial,place,index)
-        end
-        local request=rt.gpsJob
-        rt.gpsJob=nil
-        if request and not (ui.open and ui.tab==1 and ui.mail==1 and not ui.tabs and ui.choice==0) then request=nil end
-        local routed,why=map.navigate(w,request)
-        if request then
-            if routed then
-                ui.open=false ui.releasing=true ui.cancel=nil rt.answerCard=nil
-                local _,kind=map.destination(w)
-                local p=C.sites[request.site]
-                if w.options.alerts then
-                    notify("GPS requested",if kind=="Search" then "Search near "..request.hunt.label elseif kind=="Target" then S.displayName(request).."   /   Target"
-                        else p.label..(if p.storefront then "   /   "..p.storefront else ""),4)
-                end
-            else
-                rt.answerCard={title="GPS",body=why or "Select the contract icon on the map.",untilTime=w.t+6}
-            end
-        end
-        rt.marks:tick()
+        routes(phase)
+        radar(if ui.open then nil else rt.scene)
         local t4=now and now()
         if rt.alertSeq~=w.seq and w.feed[1] then
             local added=math.min(#w.feed,w.seq-rt.alertSeq)
@@ -3646,6 +4075,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             for i=added,1,-1 do
                 local e=w.feed[i]
                 if not w.options.alerts and e.who~="Ledger" then continue end
+                if rt.quiet and (e.who=="Wire" or e.who=="DriveBy" or e.who=="Patrol") and not e.signal then continue end
                 if e.letter=="offer" then
                     local j=w.job
                     if not j or j.active then continue end
@@ -3669,10 +4099,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
         transfer()
         if w.t>=rt.dirtyAt or (not rt.noSave and w.seq~=rt.savedSeq) then save(true) end
         rt.view=buildView()
+        if not ui.open then modules.paperWall.view(rt.view,ui,w,rt) end
         updateLabels(true)
         if not rt.started then
             rt.started=true
             log("Free roam active / "..slot.." / "..journal.total.." people / "..padInput.opener())
+            if vise.input and vise.input.pad_backend then
+                local ok,backend=pcall(vise.input.pad_backend)
+                if ok then log("VISE controller / "..tostring(backend)) end
+            end
         end
         if now then
             local t5=now()
@@ -3689,7 +4124,22 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
     vise.on_tick(function(dt)
         local now=vise.perf.now_ms
         local t=now()
+        if rt.hudRestart then
+            log("HUD drawing resumed / handler "..rt.hudRestart)
+            rt.hudRestart=nil
+        end
+        rt.phoneLaunch=launcher.poll(t,(rt.ready and rt.started) or rt.canResume)
         local ok,reason=pcall(update,dt)
+        launcher.finish(ok and rt.ready and not rt.hidden and ui.open)
+        if studio then
+            local v=rt.view
+            local p=ok and rt.ready and not rt.hidden and not rt.blocked and not rt.waiting
+                and ui.open and (ui.tab==5 or ui.newsLink) and not ui.inspect and v and v.likeness
+                and v.people and v.people[v.selected]
+            if p and storage and slot and rt.hudSeen and t-rt.hudSeen<=400 then
+                studio.tick(t,storage.owner,loadNumber,p.uid,v.likeness)
+            else studio.close() end
+        end
         local cost=now()-t
         if cost>=20 and t>=(rt.hitchAfter or 0) then
             rt.hitchAfter=t+1500
@@ -3713,18 +4163,53 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit)
             end
         end
     end)
-    vise.ui.on_hud(function()
-        rt.hudSeen=rt.hudTime
+    local function renderHud()
         -- Rendering may continue after the frontend suspends all game ticks.
         if rt.hidden or (rt.hudTime and vise.perf.now_ms()-rt.hudTime>160) then return end
         if rt.waiting then Display.draw(vise.ui,{toast={title="Perpetuity",body=rt.waiting}})
         elseif rt.blocked then Display.draw(vise.ui,buildView())
-        elseif rt.ready and rt.view then Display.draw(vise.ui,rt.view,ui.angle) end
-    end)
+        elseif rt.ready and rt.view then
+            if ui.open or ui.talk then
+                if rt.drawFault then return end
+                local ok,why=pcall(Display.draw,vise.ui,rt.view,ui.angle)
+                if not ok then rt.drawFault=tostring(why) return end
+            else Display.draw(vise.ui,rt.view,ui.angle) end
+            rt.hudSeen=rt.hudTime
+        end
+    end
+    -- VISE permanently removes a handler after a VM budget fault and only
+    -- accepts registrations at startup. Reserves run before the active one.
+    -- A missing draw between two actual HUD dispatches signals retirement.
+    -- A paused or absent overlay cannot consume a reserve.
+    modules.paperWall.ink=Ink.bind(vise.ui,function() return Display.prepareInk(rt.view) end)
+    local owner,serial=1,0
+    -- Leave capacity for the runner's ui_kit_draw hook and the ink jobs.
+    for slot=4,1,-1 do
+        local seen=-1
+        vise.ui.on_hud(function()
+            if slot~=owner then
+                if slot~=owner+1 then return end
+                if seen~=serial then seen=serial return end
+                owner=slot
+                rt.hudRestart=slot
+                if ui.open or ui.talk then
+                    rt.drawFault=rt.drawFault or "VISE retired HUD callback"
+                end
+            end
+            serial+=1
+            renderHud()
+        end)
+    end
     vise.on_unload(function(reason)
-        if w and not rt.blocked and journal and (rt.extra or journal.dirty or journal.reportsDirty or w.news[1]~=rt.newsWritten) then save() end
+        launcher.unload()
+        if modules.paperWall.ink then modules.paperWall.ink.release() end
+        radar(nil) rt.marks:tick()
+        if studio then studio.close() end
+        pointer.close()
+        if w and not rt.blocked and journal and (rt.noSave or rt.extra or journal.dirty or journal.reportsDirty or w.news[1]~=rt.newsWritten) then save() end
         if reason~="shutdown" and not rt.stopped then
             stop()
+            if rt.propCleanup then Home.shutdown(context()) end
         end
     end)
     log("Loading __PERPETUITY_VERSION__. Waiting for free roam.")

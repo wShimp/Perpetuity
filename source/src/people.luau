@@ -10,6 +10,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     local recent={}
     local sitePoseAt
     local function rememberPose(h,a,site)
+        if rt.lightReports then return end
         local uid=a.identity.uid
         if P.poses[uid] or journal:detail(uid) then return end
         -- Streamed groups can all cross 60 m in one update. Only defer
@@ -26,35 +27,42 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     end
     local transient={}
     local identified,observing={},false
-    P.identified=identified
+    P.identified=identified P.transient=transient P.campaign=w
     -- Keep the same short window as Recruit. One compact string costs a
     -- single storage node and cannot carry a live entity across a reload.
     local faces={}
     if type(w.metLooks)=="string" then
-        for uid,hex in w.metLooks:gmatch("(%d+):(%x+)") do
+        for uid,hex,sex,preset in w.metLooks:gmatch("(%d+):(%x+)%.?([mf]?)%.?(%x*)") do
             local id="0X"..hex
             if Ambient[id] then
-                table.insert(faces,{uid=tonumber(uid),model=id})
+                table.insert(faces,{uid=tonumber(uid),model=id,sex=sex,outfit=tonumber(preset,16)})
                 if #faces==36 then break end
             end
         end
     end
-    local function metLook(uid,id)
+    local function outfit(h)
+        local n=call("PED::_GET_EQUIPPED_OUTFIT_FOR_PED","h->u32",h)
+        if type(n)=="number" and n>0 and n<0xffffffff and n%1==0 then return n end
+    end
+    local function metLook(uid,id,h)
         for n,row in ipairs(faces) do
             if row.uid==uid then table.remove(faces,n) break end
         end
         if id then
-            table.insert(faces,1,{uid=uid,model=id})
+            local male=call("PED::IS_PED_MALE","h->b",h)
+            table.insert(faces,1,{uid=uid,model=id,sex=if male==false then "f" elseif male then "m" else "",outfit=outfit(h)})
             if #faces>36 then table.remove(faces) end
         end
         local fields={}
-        for n,row in ipairs(faces) do fields[n]=row.uid..":"..row.model:sub(3) end
+        for n,row in ipairs(faces) do
+            fields[n]=row.uid..":"..row.model:sub(3).."."..row.sex.."."..(if row.outfit then string.format("%X",row.outfit) else "")
+        end
         w.metLooks=if #fields>0 then table.concat(fields,",") else nil
     end
     journal.personalName=S.personalName
     local nativeName=Names(call,S.factionLabels)
     local function encounter(h,owner,model)
-        local name,info,identified,faction=nativeName(h)
+        local name,info,identified,faction=nativeName(h,model)
         if owner=="Civilian" and faction and not name and call("PED::_IS_PED_A_COP","h->b",h)~=true then owner=faction end
         -- Reserve a separate UID range only for confirmed persistent records.
         -- Two people with the same name or ped model remain distinct.
@@ -96,7 +104,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             return name~=nil and Figure.species(name)~="Dog"
         end
         if a and a.nativeName then return true end
-        local name,persistent,_,label=nativeName(h)
+        local name,persistent,_,label=nativeName(h,model or norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h)))
         return name~=nil or persistent~=nil,label
     end
     local pending={}
@@ -131,6 +139,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     P.downed=reports.downed
     S.stillHere=function(id)
         if S.guard and S.guard.active()==id then return true end
+        local a=w.war
+        if a and a.bossUid==id and S.away and S.away(w,a.origin) then return true end
         if pending[id] then return true end
         if rt.scene then
             if rt.scene.uid==id then return true end
@@ -152,6 +162,9 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             local model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",a.h))
             local spec=modelRole[model]
             if spec and spec.owner==a.owner then a.identity.look=model end
+        end
+        if a.identity.look and exists(a.h) and norm(a.identity.look)==norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",a.h)) then
+            a.identity.guardOutfit=outfit(a.h)
         end
         journal:record({uid=a.identity.uid,name=a.identity.name,owner=a.owner,role=a.post or "Member",
             site=0,status="Met",t=math.floor(w.t),reunion=true})
@@ -199,9 +212,14 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     end
     S.onCrew=function(p,i,status)
         local released=status=="Released"
-        if status=="Joined" and not p.guardModel then
+        if status=="Joined" and p.originCrew=="Civilian" then
             for _,a in ipairs(faces) do
-                if a.uid==p.uid then p.guardModel=a.model metLook(p.uid) break end
+                if a.uid==p.uid then
+                    p.guardModel,p.guardOutfit=a.model,a.outfit
+                    if a.sex~="" then p.female=a.sex=="f" or nil end
+                    metLook(p.uid)
+                    break
+                end
             end
         end
         if released then
@@ -467,6 +485,10 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     end
     function P.site(s,p,killed,mine)
         local seen=transient[p.h]
+        if p.station and p.staff and seen and not p.identity and seen.model==p.model and not seen.nativeName
+            and not seen.crewSite and seen.lastState~="Dead" and seen.owner==s.center.owner then
+            p.identity=seen.identity p.post="Member" p.unnamed=true
+        end
         if s.battle and seen and not p.identity and p.role=="guard" and seen.owner==p.owner
             and seen.model==norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",p.h)) then
             p.identity=seen.identity
@@ -479,6 +501,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if p.staff then
             if not p.identity then
                 p.identity=fresh(p.h,p.owner)
+                p.unnamed=true
                 p.post="Member"
             end
             if not mine and not p.lastState and not hit(rt.me,p.h) and not (p.h==tracked and negative(p.h))
@@ -499,6 +522,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 for k=first,#s.line do
                     if C.isWoman(s.line[k])~=male then index=k break end
                 end
+                p.unnamed=index==nil or nil
                 p.identity=if index then table.remove(s.line,index) else fresh(p.h,p.owner,male,woman)
             end
         end
@@ -563,7 +587,10 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             and identified[a.h]~=a.identity.uid then return end
         observe(a,if lead then e.site else 0,role,gone,hurt)
         if hurt and gone==false then watch(a,if a.owner==b.owner then e.site else nil) end
-        if not lead and a.owner==b.owner and a.lastState then
+        -- Defectors leave the branch. A new patrol leader joins it only on
+        -- real contact, without replacing an established veteran.
+        local recruit=lead and a.identity==e.member and e.kind~="Defection" and not gone and #(b.vets or {})<8
+        if (not lead or recruit) and a.owner==b.owner and a.lastState then
             if gone then
                 if not a.removed then S.replace(w,e.site,a.identity.uid) a.removed=true end
             elseif not a.known then
@@ -574,9 +601,22 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     end
 
     local target=buffer.create(16)
+    -- Reserve only the actual escort passenger. The other occupants
+    -- remain ordinary raiders and cannot inherit the boss's name.
+    local function passenger(h)
+        local v=rt.scouts
+        local p=v and v.boss
+        if p and (not h or p.h==h) and v.attack==w.war and w.bases[p.branch].head==p.identity
+            and w.bases[p.branch].owner==p.owner then return p end
+    end
+    local function boarding(h)
+        return rt.scouts and rt.scouts.reserved and rt.scouts.reserved.h==h
+    end
     local function managed(h)
+        if passenger(h) or boarding(h) then return true end
         if rt.guard and rt.guard.h==h then return true end
-        if rt.scene and rt.scene.roster[h] then return true end
+        if rt.scene and (rt.scene.roster[h] or (rt.scene.hold and rt.scene.hold[h])
+            or (rt.scene.dogs and rt.scene.dogs[h] and rt.scene.dogs[h].purchased)) then return true end
         if rt.enc and (rt.enc.h==h or rt.enc.peer==h) then return true end
         if rt.visit then for _,a in ipairs(rt.visit.actors) do if a.h==h then return true end end end
         return false
@@ -593,9 +633,19 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if managed(h) then return end
         local a=affiliation(h,id)
         if a and (a.nativeName or a.crewSite) then return end
-        local name,persistent,_,label=nativeName(h)
+        local name,persistent,_,label=nativeName(h,id)
         if name or persistent then return end
         return if a and a.owner~="Civilian" then a.owner else label
+    end
+    -- Recheck live handles and models even for previously identified NPCs.
+    function P.streetMember(h)
+        if not P.subject(h) or dead(h)~=false then return end
+        local x,y,z=pos(h)
+        if not z or (x-rt.x)^2+(y-rt.y)^2+(z-rt.z)^2>32^2 then return end
+        local id=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+        if id=="" then return end
+        local group=P.raidOwner(h,id)
+        if group and group~=C.player and w.families[group] then return group end
     end
     -- An actual attack matters even if the attacker has no gang label.
     -- Keep this independent of the journal, interaction lock and discoveries.
@@ -717,6 +767,21 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 watch(r,r.h)
             end
         end
+        -- A mechanic on a borrowed compound post is a protected member,
+        -- never an extra fighter. Only watch one such post per pass.
+        local staff=s and s.owner==C.player and not s.handoff and s.hold
+        local function worker(h)
+            local r=staff and staff[h]
+            return r and r.h==h and r.site==s.i and r.staff and r.station and r.resident and r.homePost
+                and r.group and liveCrew(r) and call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)==r.group
+        end
+        local post
+        if staff then
+            local h=s.watchStaff
+            h=(h and staff[h] and next(staff,h)) or next(staff)
+            s.watchStaff=h
+            if h and worker(h) then post=h watch(staff[h],h) end
+        end
         offer(suspect) suspect=nil
         offer(visitor) offer(tracked)
         if battle then
@@ -741,7 +806,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             offer(closest(x+17*math.cos(angle),y+17*math.sin(angle),z,11))
         end
         local function friend(v)
-            return v and (v==rt.me or v==rt.car or (team[v] and liveCrew(team[v])))
+            return v and (v==rt.me or v==rt.car or (team[v] and liveCrew(team[v])) or worker(v))
         end
         local function victim(h)
             if fresh[h] then return fresh[h] end
@@ -756,6 +821,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             if attacking(h,rt.me) then return rt.me end
             if attacking(h,body) then return body end
             if attacking(h,witness) then return witness end
+            if attacking(h,post) then return post end
         end
         local function respond(h,v,u,b,q,guardOnly)
             for _,r in ipairs(members) do
@@ -813,7 +879,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::_IS_PED_A_COP","h->b",h)~=false
                 or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
                 or call("PED::GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)==0x4FC29B0A then continue end
-            local name,persistent,_,label=nativeName(h)
+            local name,persistent,_,label=nativeName(h,id)
             if name or persistent then continue end
             local owner=if a and w.families[a.owner] then a.owner else label
             local rival=owner and owner~=C.player and w.families[owner] and S.relation(w,C.player,owner)<0
@@ -866,7 +932,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::_IS_PED_A_COP","h->b",h)~=false
             or call("PED::IS_PED_HUMAN","h->b",h)~=true or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false then return end
         -- GTA sometimes identifies a faction on an otherwise generic model.
-        local name,persistent,_,label=nativeName(h)
+        local name,persistent,_,label=nativeName(h,id)
         local owner=if a then a.owner else label
         if name or persistent or not owner or owner==s.owner or not w.families[owner] or S.relation(w,s.owner,owner)>=0 then return end
         for _,r in ipairs(rt.actors) do
@@ -926,7 +992,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 a.post="Police officer"
             end
         elseif a.nameAt and w.t>=a.nameAt then
-            local name=nativeName(h)
+            local name=nativeName(h,id)
             if name then
                 a.identity.name=name a.nativeName=true a.nameAt=nil
                 if a.lastState then record(a.identity,a.owner,a.post or (if a.owner=="Civilian" then "Local" else "Member"),0,a.lastState) end
@@ -955,8 +1021,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         local status=if killed then "Dead" elseif hurt or a.injured then "Wounded" elseif a.owner=="Civilian" and hostile then "Seen" elseif met then "Met" else a.lastState or "Seen"
         if status~=a.lastState and a.lastState~="Dead" then
             a.lastState=status
-            if a.owner=="Civilian" and not a.nativeName and not a.post and Ambient[id] then
-                if status=="Met" then metLook(a.identity.uid,id)
+            if a.owner=="Civilian" and not a.post and Ambient[id] then
+                if status=="Met" then metLook(a.identity.uid,id,h)
                 elseif status=="Dead" and #faces>0 then metLook(a.identity.uid) end
             end
             if status=="Met" or status=="Seen" then rememberPose(h,a) end
@@ -977,6 +1043,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if model=="" then return end
         local s=rt.scene
         local a=s and s.roster[h]
+        if s and s.hold and s.hold[h] then return end
         local scene=a and s.i
         if a and not a.identity then P.site(s,a,false,false) end
         if not a and rt.visit then
@@ -986,7 +1053,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             a=if rt.enc.h==h then rt.enc elseif rt.enc.peer==h then rt.enc.contact else nil
         end
         local job=if a and not scene then w.event else nil
-        a=a or transient[h]
+        if boarding(h) then return end
+        a=a or passenger(h) or transient[h]
         if not a then
             local spec=rt.outside and rt.outside[h]
             if not spec or spec.model~=model then spec=modelRole[model] end
@@ -1034,6 +1102,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             react(h,a)
         end
         if rt.guard and rt.guard.h==h then observeTarget(rt.guard) return end
+        if rt.scene and rt.scene.hold and rt.scene.hold[h] then observeTarget(rt.scene.hold[h]) return end
         for _,a in ipairs(rt.actors) do if a.h==h then observeTarget(a) return end end
         if rt.visit then for _,a in ipairs(rt.visit.actors) do if a.h==h then observeTarget(a) return end end end
         if rt.enc then observeTarget(if rt.enc.h==h then rt.enc else rt.enc.contact) end
@@ -1167,9 +1236,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             end
             row.odds,row.reason=odds,why
             row.seconds=if why=="wait" then value else nil
-            -- Convert the effective score back to the visible fear meter.
-            row.required=if (why=="fear" or why=="repeatAsk") and value<=100 and value-cooperation<=100
-                then value-cooperation else nil
+            row.required=if (why=="fear" or why=="repeatAsk") and value<=100 then value else nil
         end
         t.press=t.actor.pressed==true
     end
@@ -1258,6 +1325,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             best=score
         end
         for _,a in ipairs(rt.actors) do consider(a.h,a) end
+        local boss=passenger()
+        if boss then consider(boss.h,boss) end
         if rt.visit then for _,a in ipairs(rt.visit.actors) do consider(a.h,a) end end
         if rt.enc then
             consider(rt.enc.h,rt.enc)
@@ -1294,6 +1363,19 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         end
         return hint
     end
+    -- Prefer a question the witness can actually answer. On a quieter day
+    -- aim at a reachable threshold. Never preselect a truce or a departure.
+    local function nextTopic(t)
+        local closest,need
+        for i,item in ipairs(t.items) do
+            local ch=item.topic and t.chances[i]
+            if ch and ch.odds>0 then t.row=i return end
+            if ch and ch.required and (not need or ch.required<need) then
+                closest,need=i,ch.required
+            end
+        end
+        if closest then t.row=closest end
+    end
     function P.question(retry)
         local found,reason,waiting=candidate(retry)
         if not found then return nil,reason or "No downed rival nearby.",waiting end
@@ -1324,15 +1406,19 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         reports.observe(h,source,false,hit(h,rt.me),found.down)
         if not journal.index[t.uid] then record(person,owner,t.rank,i,"Wounded") end
         P.refresh(t)
+        nextTopic(t)
         t.prompt=reactions.line(if t.fear>=55 then "greeting" else "guarded",owner)
         local remembered=memory.tactic(person)
         if type(remembered)=="number" and remembered<=3 and approaches[remembered] and not source.pressed then
             t.remembered=remembered
-            t.approaches=table.clone(approaches)
-            t.approaches[remembered]={approaches[remembered][1].."   /   Recognized (-8 willingness)"}
+            t.prompt=if remembered==1 then "Same routine as last time? I remember how that went."
+                elseif remembered==2 then "I told you what I knew last time. What changed?"
+                else "You already tried that on me. Ask me straight."
+            -- Repetition is shown in the risk column, leaving the tactic readable.
         end
         local read=S.rivalRead(t.uid)
         if read then
+            t.motive=read.tag
             t.prompt=if read.tag=="Betrayed" then "You promised me a way out last time."
                 elseif read.tag=="Revenge" then "Leave my friend's name out of this."
                 elseif read.tag=="Survived a hit" then "Same client as last time?"
@@ -1350,10 +1436,37 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if item.press then
             if t.sub then
                 if not a.pressed and t.sub<=3 then memory.tactic(a.identity,t.sub) end
+                local before=t.resolve
+                local back=t.sub==4
                 reactions.press(t)
-            elseif a.pressed then t.prompt=reactions.line("done")
-            else t.sub=1 end
+                if not back then
+                    fear(t)
+                    if not (t.pointer and t.pointer.free) then nextTopic(t) end
+                    local d=t.resolve-before
+                    t.result="Willingness   "..before.." > "..t.resolve.."   ("..(if d>0 then "+" else "")..d..")"
+                    t.revealed=nil
+                    return
+                end
+            elseif a.pressed then t.prompt=reactions.line("done") t.revealed=nil
+            else
+                t.sub=1
+                t.preview={}
+                for i=1,3 do
+                    local kind,n=reactions.terms(t,i)
+                    t.preview[i]=if kind=="repeat" then "Recognized   -8 willingness" elseif kind=="bluff" then n.."% bluff risk"
+                        elseif kind=="fear" then "+"..n.." fear" else "+"..n.." cooperation"
+                end
+            end
         elseif item.topic then
+            t.result=nil
+            local row=t.chances[t.row]
+            if row and (row.reason=="fear" or row.reason=="repeatAsk") then
+                t.revealed=nil
+                t.prompt=if not row.required then "I'm done talking about that."
+                    elseif t.press then "You've got my answer. Ask me something else."
+                    else "You're going to have to give me a reason."
+                return
+            end
             local r=journal:detail(t.uid,true)
             if not t.asked then
                 t.asked=true
@@ -1376,6 +1489,14 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     local relations={[0]="No relation","Respects you","Likes you","Ignores you","Dislikes you","Hates you"}
     function P.disposition(h,uid,rival)
         local bond=memory.status(uid)
+        -- A personal truce survives a faction battle. During the attack,
+        -- report the opposing duty instead of marking an enemy as friendly.
+        local s=rt.scene
+        local a=s and s.roster and s.roster[h]
+        if bond and a and a.identity and a.identity.uid==uid and a.owner~=C.player and not a.down
+            and ((s.battle==C.player and a.owner==s.owner and a.role~="raider")
+                or (s.owner==C.player and s.battle==a.owner and a.role=="raider")
+                or call("PED::IS_PED_IN_COMBAT","h,h->b",h,rt.me)==true) then return "Hostile" end
         if bond then return bond end
         if rival then return "Rival" end
         local native=relations[call("PED::GET_RELATIONSHIP_BETWEEN_PEDS","h,h->u32",h,rt.me)]
@@ -1405,14 +1526,16 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             and call("PED::IS_PED_HUMAN","h->b",h)==true
     end
     function P.sight(h,x,y,z)
-        if not P.subject(h) then return end
+        if boarding(h) or not P.subject(h) then return end
         local model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
         if model=="" then return end
         local a,site=nil,0
+        local boss=passenger(h)
+        if boss then a=boss site=boss.branch end
         if rt.guard and rt.guard.h==h then a=rt.guard end
         if not a and rt.scene then
             local s=rt.scene
-            a=s.roster[h] or (s.bind and s.bind(h,model,x,y,z))
+            a=s.roster[h] or (s.hold and s.hold[h]) or (s.bind and s.bind(h,model,x,y,z))
             if a then
                 site=s.i
                 if not a.identity and a.staff then P.site(s,a,false,false) end
@@ -1446,6 +1569,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         if site==0 and a.crewSite then site=a.crewSite end
         if prior then
             prior.t=math.floor(w.t) prior.reunion=true
+            if a.station and a.staff then prior.owner=a.owner end
             if prior.status=="Seen" and site~=0 then prior.site=site prior.role=role end
             journal:record(prior)
         else
@@ -1481,6 +1605,8 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         local h=locked
         if not h or h==rt.me then return end
         local a=if not w.features or S.enabled(w,"ambient") then transient[h] else nil
+        a=passenger(h) or a
+        if rt.scene and rt.scene.hold then a=rt.scene.hold[h] or a end
         if rt.guard and rt.guard.h==h then a=rt.guard end
         for _,p in ipairs(rt.actors) do if p.h==h then a=p break end end
         if rt.visit then for _,p in ipairs(rt.visit.actors) do if p.h==h then a=p break end end end
@@ -1498,7 +1624,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         local h=t.h
         if not fresh and not exists(h) then t.x=nil return end
         local x,y,z=t.wx,t.wy,t.wz
-        local animal=t.owner=="Animal"
+        local animal=t.owner=="Animal" or t.dog
         if not fresh then x,y,z=pos(h) end
         if not P.closeEnough(x,y,z,h) then t.x=nil return end
         if animal then z+=.7 else
@@ -1552,6 +1678,10 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             local group=C.groups[a.owner]
             local info=if group then group.label.." / "..(a.post or "Member") elseif a.owner=="Animal" then "Wildlife" else a.post or "Civilian"
             if dog and C.groups[dog.owner] then info=C.groups[dog.owner].label.." / Guard dog" end
+            if dog and dog.purchased then
+                table.insert(tags,{h=h,uid=uid,wx=x,wy=y,wz=z,name=dog.identity.name,owner=dog.owner,info=info,dog=true})
+                return
+            end
             local note=journal:detail(uid)
             local state=P.injury(uid)
             if a==rt.guard and a.needsAid then info..=if a.usedAid then " / Down" else " / Needs aid"
@@ -1560,11 +1690,18 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             elseif note and note.personal then info..=" / Remembers you"
             elseif a.lastState=="Wounded" then info..=" / Wounded"
             elseif a.lastState=="Met" and not group then info..=" / Met" end
-            table.insert(tags,{h=h,uid=uid,wx=x,wy=y,wz=z,name=S.displayName(a.identity),owner=if dog then dog.owner else a.owner,
+            table.insert(tags,{h=h,uid=uid,wx=x,wy=y,wz=z,name=S.displayName(a.identity),owner=if dog then dog.owner else a.owner,dog=dog~=nil,
                 info=info,disposition=if a.owner~="Animal" then P.disposition(h,uid,a.identity.tier) else nil})
         end
         if rt.guard then add(rt.guard.h,rt.guard) end
+        local pet=rt.scene and rt.scene.kennel and rt.scene.kennel.pet
+        if pet then add(pet.h,pet) end
+        local boss=passenger()
+        if boss then add(boss.h,boss) end
         for _,a in ipairs(rt.actors) do add(a.h,a) end
+        if rt.scene and rt.scene.hold then
+            for h,a in pairs(rt.scene.hold) do add(h,a) end
+        end
         if rt.visit then for _,a in ipairs(rt.visit.actors) do add(a.h,a) end end
         if rt.enc then
             add(rt.enc.h,rt.enc)

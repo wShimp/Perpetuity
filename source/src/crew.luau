@@ -1,6 +1,8 @@
 -- One record per hire. Reserves live in w.crew, managers occupy the actual head post.
 return function(C,S)
-    local M={limit=12}
+    local loadModule=require
+    local upgrade=Upgrades or loadModule("./upgrades")
+    local M={limit=12,upgrades=upgrade,capacity=upgrade.capacity}
     -- Payroll is for named hires only. A posted recruit still earns a wage.
     -- Local scripted guards and the automatic relief manager are not hires.
     local wage,signing=8,50
@@ -16,6 +18,183 @@ return function(C,S)
         for n,p in ipairs(w.crew or {}) do if p.uid==id then return p,0,n end end
         for i,b in ipairs(w.bases) do if b.head.uid==id and manager(b) then return b.head,i end end
         return nil
+    end
+    -- Never let an unavailable or untrusted model turn every recruit into
+    -- the first man on the roster. The fallback is stable for this UID.
+    -- A crew identity lives in the campaign as small selections. Only the
+    -- active campaign's catalog gets display and spawn data, never vice versa.
+    M.palette={
+        {"Mint",0x5EF5C4},{"Coral",0xFF816B},{"Sky",0x6AC6FF},{"Violet",0xCA9DFF},
+        {"Gold",0xFFD258},{"Rose",0xFF94C0},{"Lime",0xB0E65B},{"Pearl",0xECE4D0},
+    }
+    M.marks={
+        {"Pennant",{"hexagon",0x7F,0x7E,0x7C,0x7E,0x7F,0x60,0x60,0x60}},
+        {"Bolt",{"shield",0x0E,0x1C,0x38,0x7E,0x3C,0x18,0x30,0x20}},
+        {"Anchor",{"circle",0x18,0x24,0x18,0x7E,0x18,0x99,0x7E,0x18}},
+        {"Skull",{"rounded",0x3C,0x7E,0xFF,0x99,0x99,0xFF,0x5A,0x5A}},
+        {"Eye",{"hexagon",0x00,0x3C,0x66,0x99,0x99,0x66,0x3C,0x00}},
+        {"Star",{"circle",0x18,0x18,0x7E,0xFF,0x3C,0x3C,0x66,0x42}},
+    }
+    -- Alternative ambient models are from the same verified civilian
+    -- catalog as the original crew. No story actors or mission characters.
+    M.looks={
+        {"Mixed"},
+        {"Streetwear","0x2D0764B63AE0CB7E","0xDA38B803052ADE88"},
+        {"Hip-hop","0xCB497456903293DE","0x09BA59DF13C72376"},
+        {"Downtown","0xF469F100A0C99134","0x3BB7CAE8B80323BC"},
+        {"Nightlife","0x5811C7659F82FBAB","0xD7BEF0BF9AEDC957"},
+        {"Formal","0x37E46824DE0001A9","0x05FE32FB3876D61D"},
+        {"Sportswear","0x8663B8E201A1154E","0x5398651FC7A6673A"},
+    }
+    M.styles={"Original"}
+    for i=2,#M.looks do M.styles[i]=M.looks[i][1] end
+    table.insert(M.styles,"Crew look")
+    M.options={
+        {key="crewColor",label="Color",items=M.palette},
+        {key="crewMark",label="Emblem",items=M.marks},
+        {key="crewLook",label="Crew look",items=M.looks},
+        {key="crewDress",label="Recruits",items={{"Keep original looks"},{"Follow crew look"}}},
+    }
+    function M.rgb(hex)
+        return {bit32.rshift(hex,16)/255,bit32.extract(hex,8,8)/255,bit32.band(hex,255)/255}
+    end
+    function M.identity(w)
+        local g=C.groups[crew]
+        g.hex=(M.palette[w.crewColor] or M.palette[1])[2]
+        g.tint=M.rgb(g.hex)
+        g.crest=(M.marks[w.crewMark] or M.marks[1])[2]
+        g.uniform=if M.looks[w.crewLook] then w.crewLook else 1
+        g.matchRecruits=w.crewDress==2
+        local pair=M.looks[g.uniform]
+        g.outfits=if g.uniform>1 then {pair[2],pair[3]} else nil
+    end
+    function M.uniform(owner,model)
+        local g=C.groups[owner]
+        if owner~=crew or not g.outfits then return model end
+        return g.outfits[if C.womanModel(model) or model==g.outfits[2] then 2 else 1]
+    end
+    local function look(p)
+        local g=C.groups[crew]
+        if p.style==#M.styles or (not p.style and g.matchRecruits) then return g.uniform or 1 end
+        return if M.looks[p.style] then p.style else 1
+    end
+    function M.model(p,ambient)
+        local pool=if C.isWoman(p) then C.women[crew] else C.groups[crew].models
+        local choice=look(p)
+        if choice>1 then return M.looks[choice][if C.isWoman(p) then 3 else 2] end
+        local id=type(p.guardModel)=="string" and p.guardModel:upper()
+        if id and #id==18 and id:match("^0X%x+$") then
+            local hash="0x"..id:sub(3)
+            local gang=C.groups[p.originCrew]
+            if C.womanModel(hash) or C.members[hash] or ambient[id] or table.find(pool,hash)
+                or gang and gang.models and table.find(gang.models,hash) then return hash end
+        end
+        local n=if pool==C.women[crew] then #pool else #pool-#C.women[crew]
+        return pool[1+p.uid%n]
+    end
+    function M.dress(p,h,model,call,ambient)
+        if M.model(p,ambient):upper()~=model:upper() then return end
+        local choice=look(p)
+        local key=if choice==1 then "guardOutfit" elseif choice==2 then "streetOutfit" elseif choice==3 then "hipOutfit" else "outfit"..choice
+        local preset=p[key]
+        local function valid(n) return type(n)=="number" and n>0 and n<0xffffffff and n%1==0 end
+        if key=="guardOutfit" then
+            if not p.guardModel then p.guardModel=model:upper() end
+            if type(p.guardModel)~="string" or p.guardModel:upper()~=model:upper() then return end
+        end
+        if valid(preset) then
+            call("PED::_SET_PRESET_OUTFIT_FOR_PED","h,u32->b",h,preset)
+        else
+            -- Older saves and alternate looks have no captured preset yet.
+            local n=call("PED::_GET_EQUIPPED_OUTFIT_FOR_PED","h->u32",h)
+            if valid(n) then p[key]=n end
+        end
+    end
+    -- Stock game item IDs. Purchases belong to one recruit and travel
+    -- with their identity between reserves and assignment.
+    M.arms={{label="Standard kit"},{label="Girardi AZ1200",hash=0x2E40179C,rounds=40,price=400},
+        {label="Vom Feuer VF5",hash=0x9B877501,rounds=150,price=600},
+        {label="Duke 556",hash=0x298D4E30,rounds=180,price=900}}
+    function M.cost(p,index)
+        local item=M.arms[index]
+        if not item or not item.price or bit32.btest(p.arsenal or 0,2^index) then return 0 end
+        return item.price
+    end
+    -- Quote exactly the current list of hires. A new recruit, a death or
+    -- a changed balance invalidates a pending group purchase.
+    function M.kitQuote(w,index)
+        local rows=M.list(w)
+        local price,buy=0,0
+        local f=w.families[crew]
+        local fields={index,f.funds}
+        for _,row in ipairs(rows) do
+            local p=row.person
+            local n=M.cost(p,index)
+            if n>0 then price+=n buy+=1 end
+            table.insert(fields,p.uid)
+            table.insert(fields,n)
+        end
+        local why=if upgrade.included(w,index) then "Already included. Select Crew issue."
+            elseif #rows==0 then "Hire someone first."
+            elseif S.guard and S.guard.active() then "Dismiss your bodyguard before changing all kits."
+            elseif price>f.funds then "Not enough crew reserves." else nil
+        return {rows=rows,price=price,buy=buy,key=table.concat(fields,","),why=why}
+    end
+    function M.kit(w,index,quote,save)
+        local item=M.arms[index]
+        if not item then return false,"Choose a kit." end
+        local q=M.kitQuote(w,index)
+        if q.why then return false,q.why end
+        if q.key~=quote then return false,"Roster or reserves changed. Review the total again." end
+        local f=w.families[crew]
+        local funds,change,reason=f.funds,f.change,f.reason
+        if q.price>0 then S.bank.post(f,-q.price,"Crew kits") end
+        for _,row in ipairs(q.rows) do
+            local p=row.person
+            row.arm,row.bits=p.arm,p.arsenal
+            p.arm=index
+            if item.price then p.arsenal=bit32.bor(p.arsenal or 0,2^index) end
+        end
+        if not save or not save(true) then
+            for _,row in ipairs(q.rows) do row.person.arm,row.person.arsenal=row.arm,row.bits end
+            f.funds,f.change,f.reason=funds,change,reason
+            return false,"Could not save. No kits changed."
+        end
+        return true,item.label.." ready for "..#q.rows.." hires."
+    end
+    function M.identityChoice(w,row,index,save)
+        local option=M.options[row]
+        if not option or not option.items[index] then return false,"Choose a setting." end
+        local old=w[option.key]
+        w[option.key]=if index==1 then nil else index
+        if not save or not save(true) then
+            w[option.key]=old
+            return false,"Could not save. No change made."
+        end
+        M.identity(w)
+        return true,option.label.." saved."
+    end
+    function M.equip(w,p,key,index,save)
+        local current,site=M.find(w,p.uid)
+        local item=if key=="style" then M.styles[index] elseif key=="arm" then M.arms[index] else nil
+        if not item or current~=p or site~=0 or p.fallen or S.guard and S.guard.active()==p.uid then
+            return false,"Choose an off-duty reserve."
+        end
+        if key=="arm" and upgrade.included(w,index) then return false,"Already included. Select Crew issue." end
+        local cost=if key=="arm" then M.cost(p,index) else 0
+        local f=w.families[crew]
+        if cost>f.funds then return false,"Not enough crew reserves." end
+        local funds,change,reason,old,bits=f.funds,f.change,f.reason,p[key],p.arsenal
+        if cost>0 then
+            S.bank.post(f,-cost,item.label)
+            p.arsenal=bit32.bor(bits or 0,2^index)
+        end
+        p[key]=index
+        if not save or not save(true) then
+            f.funds,f.change,f.reason,p[key],p.arsenal=funds,change,reason,old,bits
+            return false,"Could not save. No change made."
+        end
+        return true,if key=="arm" then item.label.." ready for bodyguard duty." else item.." selected for the next call."
     end
     function M.list(w)
         local rows={}
@@ -69,7 +248,7 @@ return function(C,S)
                 pool,slot=b.vets,n
             end
         end
-        if count>=M.limit then return nil,"Your crew is full." end
+        if count>=M.capacity(w) then return nil,"Your crew is full." end
         for n,p in ipairs(w.displaced or {}) do
             if p.uid~=id then continue end
             if p.family~=owner or pool then return nil,"Still on duty." end
@@ -218,13 +397,18 @@ return function(C,S)
         S.say(w,"Crew",name(p).." defected to "..C.groups[target.owner].label..".")
         return p,to
     end
+    -- Check the same live constraints before signing a new recruit for a post.
+    function M.postBlock(w,id,from,i)
+        if from==i then return "Already managing this site." end
+        if S.guard and S.guard.active()==id then return "Dismiss this bodyguard first." end
+        return locked(w,i) or (from>0 and locked(w,from))
+            or (present(id) and "Let this person leave the scene first.")
+    end
     function M.assign(w,id,i)
         local p,from,n=M.find(w,id)
         if not p then return false,"Select a recruit." end
-        if from==i then return false,"Already managing this site." end
-        local why=locked(w,i) or (from>0 and locked(w,from))
+        local why=M.postBlock(w,id,from,i)
         if why then return false,why end
-        if present(id) then return false,"Let this person leave the scene first." end
         if from>0 then relieve(w,from) else table.remove(w.crew,n) end
         local b=w.bases[i]
         local prior=b.head
@@ -269,8 +453,9 @@ return function(C,S)
         local base=if p.trait=="Loyal" then 3 else 2
         return base+(math.clamp(p.trust or 1,1,5)-1)*.25
     end
-    function M.guardAim(p)
-        return if p.trait=="Bold" then 100 else 60+7*(math.clamp(p.trust or 1,1,5)-1)
+    function M.guardAim(p,w)
+        local base=if p.trait=="Bold" then 100 else 60+7*(math.clamp(p.trust or 1,1,5)-1)
+        return upgrade.aim(w,base)
     end
     -- Income per cycle and extra defense points in off-screen disputes only.
     function M.role(p)

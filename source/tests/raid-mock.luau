@@ -2625,6 +2625,7 @@ local function emit(name,q)
     return 0 -- VISE only counts Luau listeners
 end
 local labelNames,blips,styles,looks={},{},{},{}
+local deferDot
 local labelSeq=100
 local function findMarker(s)
     for id,blip in pairs(blips) do
@@ -2815,6 +2816,14 @@ local function native(name,sig,...)
     if name=="ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY" then return h.hurt==b end
     if name=="PED::GET_PED_SOURCE_OF_DEATH" then return h.hurt end
     if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return 0 end
+    if name=="MAP::BLIP_ADD_FOR_ENTITY" then
+        assert(sig=="u32,h,u32,i32,v3,b->i32" and entities[b] and not entities[b].dead)
+        markers+=1
+        blips[markers]={style=a,actor=b}
+        return markers
+    end
+    if name=="MAP::_BLIP_OVERRIDE_COLOUR" then blips[a].color=c return b end
+    if name=="HUD::SET_BLIP_SCALE" then blips[a].scale=b return true end
     if name=="MAP::BLIP_ADD_FOR_COORDS" then
         assert(a~=0x85C4987B,"base waypoint would replace the operation icon")
         markers+=1
@@ -2823,7 +2832,11 @@ local function native(name,sig,...)
     end
     if name=="MAP::_BLIP_SET_TEXT_BY_HASH" then blips[a].text=assert(labelNames[b]) return end
     if name=="MAP::SET_BLIP_COORDS" then blips[a].x=b blips[a].y=c blips[a].z=d return true end
-    if name=="MAP::REMOVE_BLIP" then blips[buffer.readi32(a,0)]=nil buffer.writei32(a,0,0) return end
+    if name=="MAP::REMOVE_BLIP" then
+        local id=buffer.readi32(a,0)
+        if deferDot and blips[id] and blips[id].actor then deferDot=nil return end
+        blips[id]=nil buffer.writei32(a,0,0) return
+    end
     if name=="MAP::GET_BLIP_COORDS" then
         local row=blips[a]
         if row then return row.x,row.y,row.z end
@@ -2969,6 +2982,21 @@ fake.native.call=function(name,sig,...)
     return native(name,sig,...)
 end
 
+-- Read the live tracker through its native calls. Coordinate icon counts,
+-- GPS and unrelated game markers are deliberately independent of these dots.
+local function dots(allowed,n)
+    local found={}
+    local total=0
+    for id,blip in pairs(blips) do
+        local h=blip.actor
+        if not h then continue end
+        assert(allowed and allowed[h] and not found[h],"extra site dot "..h)
+        assert(not blip.text and blip.color==nav.COLORS.RED and blip.style==0x1857A152 and blip.scale<1)
+        found[h]=id total+=1
+    end
+    assert(total==(n or 0),"expected "..(n or 0).." dots, found "..total)
+    return found
+end
 local function raid(count,expected,arriving)
     player.x,player.y,player.z=site.x,site.y-350,site.z
     advance(8)
@@ -2990,6 +3018,24 @@ local function raid(count,expected,arriving)
         populate()
         advance(12) -- The scene consumes the hook observations before the war.
         assert(ids==before)
+        if count==2 then
+            assert(not w.war)
+            local first=dots(defenders,2)
+            advance(5)
+            for h,id in pairs(dots(defenders,2)) do assert(id==first[h],"dot recreated while alive") end
+            deferDot=true repeated=true pausedGame=true advance(1) dots()
+            assert(not deferDot,"did not exercise delayed removal during pause")
+            repeated=false pausedGame=false advance(3) dots(defenders,2)
+            repeated=true frontEnd=true advance(1) dots()
+            repeated=false frontEnd=false advance(3) dots(defenders,2)
+            repeated=true advance(1,"F3") dots()
+            repeated=false advance(1,"F3") advance(3) dots(defenders,2)
+            base.tipUid=base.head.uid advance(3)
+            assert(findMarker("Leader"),"missing named officer marker")
+            dots({[string.format("r%015d",2)]=true},1)
+            base.tipUid=nil advance(3) dots(defenders,2)
+            print("PASS two defenders without raiders, pause / map / wall suppression, stable dots and no double leader")
+        end
     end
     local war={site=30,uid=base.head.uid,attacker="Kingfishers",ends=w.t+120,defeated=0,lost=0}
     w.war=war
@@ -3032,6 +3078,7 @@ local function raid(count,expected,arriving)
         end
     end
     assert(next(defenders) and first,"missing a side of the raid")
+    if count==2 then dots(defenders,5) end
     for h in pairs(defenders) do assert(attackers[opponents[h]],"defender did not engage an attacker") end
     for h in pairs(attackers) do assert(defenders[opponents[h]],"attacker did not engage a defender") end
 
@@ -3067,8 +3114,8 @@ local function raid(count,expected,arriving)
         advance(40)
         assert(w.war==war and war.defeated==1 and war.lost==5 and not w.claim,"timer decided a live raid")
         for h in pairs(attackers) do assert(entities[h],"overtime removed a raider") end
-        advance(1,"F3") advance(1) advance(1,"E") advance(1)
-        sees("Live")
+        advance(1,"F3") advance(1) advance(1,"LEFT") advance(1)
+        assert(table.concat(drawn," "):match("/%s+Live"),"Live raid status missing")
         advance(1,"F3") advance(1)
         entities[captain].hurt=p entities[captain].dead=true
         advance(1)
@@ -3095,6 +3142,7 @@ local function raid(count,expected,arriving)
     end
     player.y=site.y-350
     advance(8)
+    dots()
     for id=before+1,ids do
         assert(not entities[string.format("%016d",id)],"temporary raid actor survived departure")
     end
@@ -3123,6 +3171,7 @@ local function raid(count,expected,arriving)
 end
 raid(3,8)
 raid(5,8)
+raid(2,8)
 raid(1,8)
 raid(2,8,true)
 raid(0,8)
@@ -3208,6 +3257,7 @@ for n=before+1,ids do
 end
 local guard,at=next(posts)
 assert(guard and next(invaders) and battle.wave==8 and battle.released==8)
+dots(invaders,8)
 for h in pairs(posts) do assert(invaders[opponents[h]]) end
 for h in pairs(invaders) do assert(posts[opponents[h]]) end
 contact.x,contact.y,contact.z=at.x+1,at.y,at.z
@@ -3232,6 +3282,7 @@ end
 assert(count==1 and not equipped[gabriel],"all posts left the raid or armed a passerby")
 contact.dead=true advance(20)
 assert(w.war==battle and battle.defeated==0 and battle.lost==0 and ids==before+13)
+dots(invaders,8)
 assert(invaders[opponents[defender]],"defender did not resume the raid")
 print("PASS Chatfield / Crew defends against Other Criminals during Final Chapter raid without a bodyguard, personal sight or collateral wave losses")
 -- A vanished handle is not a casualty, even after every visible post dies.
@@ -3240,4 +3291,81 @@ entities[guard]=nil
 for h,row in pairs(posts) do if h~=guard then row.dead=true end end
 advance(12)
 assert(w.war==battle and battle.lost==4 and w.bases[ix].owner=="Crew","streaming loss decided a live raid")
+-- Real site HUD, with a named leader, during succession, then after losing the leader handle.
+-- No actor yet, or a surviving defender, must not produce a vacant claim.
+w.war=nil
+advance(4)
+dots() -- idle owned site
+player.x+=500 advance(12)
+for _,i in ipairs({28,29,27}) do
+    site=World.sites[i]
+    local b=w.bases[i]
+    if i==29 then S.successor(w,i,b.head.uid) end
+    local due=b.head.due
+    assert((due~=nil)==(i==29))
+    player.x,player.y,player.z=site.x,site.y-42,site.z
+    advance(8)
+    assert(not w.claim)
+    local post={}
+    for n=1,3 do
+        local model=World.groups[b.owner].models[if not due and n==1 then 1 else 2+n%2]
+        local q={source="game_hook",x=site.x+(n-1)*5,y=site.y,z=site.z,model=model,original_model=model}
+        assert(hook(q)==nil)
+        post[n]=string.format("f%015d",n)
+        entities[post[n]]={x=q.x,y=q.y,z=q.z,model=model}
+    end
+    advance(40)
+    if due then sees("Clear defenders") end
+    if i==27 then
+        -- The leader streams out on the same tick the guards die.
+        entities[post[1]]=nil
+        for n=2,3 do entities[post[n]].hurt=p entities[post[n]].dead=true end
+        advance(8)
+        dots()
+        assert(not w.claim and not b.head.due,"missing leader was treated as a kill or a vacant post")
+        break
+    end
+    for n,h in ipairs(post) do
+        entities[h].hurt=p entities[h].dead=true
+        advance(5)
+        local alive={}
+        for j=n+1,3 do alive[post[j]]=true end
+        dots(alive,3-n)
+        if due and n<3 then assert(not w.claim) continue end
+        local chance=S.odds(assert(w.claim))
+        if due then
+            assert(w.claim.vacant and chance==math.round(cfg.takeoverFloor/2)+3*n)
+            sees("No leader. Lower takeover chance.")
+        elseif n<3 then assert(chance==cfg.takeoverFloor+3*(n-1)) end
+        assert(table.find(drawn,"Takeover "..chance.."%"),"HUD disagrees with the takeover roll")
+        advance(4)
+        assert(S.odds(w.claim)==chance,"one death credited twice")
+    end
+    if due then w.claim.roll=100 end
+    player.x+=450 advance(14)
+    assert(not w.claim)
+    if due then assert(b.head.due==due and b.owner=="FinalChapter","failure changed succession") end
+    for _,h in ipairs(post) do entities[h]=nil end
+end
+print("PASS takeover HUD, unnamed kill credit, vacancy, zero actors, survivor and failed succession attempt")
+-- Leave with a live red dot so teardown cannot pass merely because the last
+-- test had already killed everyone. Reassigning this site must also clear it.
+player.x+=500 advance(8)
+local function livePost(i,h)
+    local c=World.sites[i]
+    local model=World.groups[w.bases[i].owner].models[1]
+    player.x,player.y,player.z=c.x+20,c.y,c.z
+    local q={source="game_hook",x=c.x,y=c.y,z=c.z,model=model,original_model=model}
+    assert(hook(q)==nil)
+    entities[h]={x=c.x,y=c.y,z=c.z,model=model}
+    advance(12)
+    dots({[h]=true},1)
+end
+livePost(27,string.rep("c",16))
+assert(S.change(w,27,"Crew",w.bases[27].head.uid,"Takeover"))
+advance(3) dots()
+player.x+=500 advance(8)
+livePost(32,string.rep("t",16))
 unload("removed")
+dots()
+print("PASS active site dots removed on reassignment and script unload")

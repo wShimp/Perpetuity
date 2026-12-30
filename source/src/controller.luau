@@ -1,6 +1,6 @@
 -- GTA and VISE can report the same physical press on different ticks.
 return function(input,cfg,call,log,events)
-    local c={key=cfg.key,keyName=cfg.key,hotkeys={cfg.key,"F1","F2","Page Up","Page Down"}}
+    local c={key=cfg.key,keyName=cfg.key}
     local held,wait,neutral,first,age=nil,0,false,nil,0
     local directions={"DPAD_LEFT","DPAD_RIGHT","DPAD_UP","DPAD_DOWN"}
     local xbox={accept="A",back="B",tabs="LB / RB",ask="X",stick="RS"}
@@ -30,8 +30,9 @@ return function(input,cfg,call,log,events)
     local bits={A=1,B=2,LB=4,RB=8,DPAD_UP=16,DPAD_DOWN=32,DPAD_LEFT=64,DPAD_RIGHT=128,RS=256,LT=512}
     local queryTap=false
     local watching,renew,ttl,mask,pending,coverage=false,0,0,0,0,0
+    local sticks,analogOnly
     local function forget()
-        ttl=0 mask=0 pending=0 coverage=0 queryTap=false
+        ttl=0 mask=0 pending=0 coverage=0 queryTap=false sticks=nil
     end
     if events and events.on and events.emit then
         events.on("inperpetuity.pad.cross",function(msg)
@@ -46,6 +47,11 @@ return function(input,cfg,call,log,events)
             else
                 coverage=if not full then 1 elseif watching=="drive" then 288 else 511
             end
+            if analogOnly then coverage=0 end
+            if watching=="menu" and type(msg.lx)=="number" and type(msg.ly)=="number" and type(msg.ry)=="number"
+                and math.abs(msg.lx)<=1000 and math.abs(msg.ly)<=1000 and math.abs(msg.ry)<=1000 then
+                sticks=msg
+            else sticks=nil end
             local current=if full then bit32.band(msg.nav,coverage) elseif msg.down then 1 else 0
             if ttl>0 then
                 if current==640 and mask~=640 then queryTap=true end
@@ -64,18 +70,26 @@ return function(input,cfg,call,log,events)
     function c.listen(menu,dt,car,ask)
         if not events or not events.emit or not input.pad_connected then return end
         local want=false
-        if (menu or (car and cfg.padOpen) or ask) and not input.pad_connected() then
+        local connected=input.pad_connected()
+        -- Some GameInput devices report buttons as a generic pad with no
+        -- axis data. Keep the VISE button edges in that case.
+        local fallback=menu and connected and input.pad_backend and input.pad_backend()=="gameinput"
+        if fallback then want="menu"
+        elseif (menu or (car and cfg.padOpen) or ask) and not connected then
             want=if menu then "menu" elseif car and cfg.padOpen then "drive" else "query"
         end
         renew-=dt or 0
         ttl=math.max(0,ttl-(dt or 0))
-        if ttl==0 or want~=watching then forget() end
+        if ttl==0 or want~=watching or analogOnly~=fallback then forget() end
+        analogOnly=fallback
         if want~=watching or (want and renew<=0) then
             watching=want renew=.4
             pcall(events.emit,"inperpetuity.pad.watch",{active=want~=false,drive=if want=="drive" then true else nil,query=if want=="query" then true else nil})
         end
     end
     local mirrors={A="ENTER",B="BACKSPACE",DPAD_UP="UP",DPAD_DOWN="DOWN",DPAD_LEFT="LEFT",DPAD_RIGHT="RIGHT",RB="Q"}
+    local wasd={DPAD_LEFT="A",DPAD_RIGHT="D",DPAD_UP="W",DPAD_DOWN="S"}
+    local fromGame={}
     -- Driving can swap out the gameplay layer while the runner still has
     -- no raw pad. Read the mapped actions before falling back to script
     -- buttons. Frontend navigation and stick axes would also match steering.
@@ -115,12 +129,15 @@ return function(input,cfg,call,log,events)
         -- Vodka and TrueKeys can echo keyboard presses through different GTA aliases.
         local k=mirrors[b]
         local key=k and (input.is_down(k) or input.just_pressed(k))
+        local letter=not limit and wasd[b]
+        if letter and not raw then key=key or input.is_down(letter) or input.just_pressed(letter) end
         if b=="DPAD_RIGHT" or (b=="RB" and not raw) then key=key or input.is_down("E") or input.just_pressed("E") end
         if not raw then
             if b=="A" then key=key or input.is_down("SPACE") or input.just_pressed("SPACE") end
             if b=="LB" then key=key or input.is_down("Q") or input.just_pressed("Q") end
         end
         local tapped=input.pad_just_pressed(b)
+        fromGame[b]=not raw and not tapped and not direct
         if direct then
             tapped=bit32.btest(pending,bit)
             pending=bit32.band(pending,bit32.bnot(bit))
@@ -139,7 +156,25 @@ return function(input,cfg,call,log,events)
             log("Pad "..src.." / "..b.." / "..tostring(input.pad_type and input.pad_type()))
         end
     end
-    local x,y,vehicle=0,0,false
+    local x,y,ry,vehicle=0,0,0,false
+    local panGate,zoomGate,zoomDir,zoomWait=false,false,0,0
+    local function axis(v)
+        return if type(v)=="number" and v==v then math.clamp(v,-1,1) else 0
+    end
+    local function active(b)
+        return edge[b] or (down[b] and not muted[b])
+    end
+    local function directionHeld()
+        if x*x+y*y>.09 then return true end
+        for _,b in ipairs(directions) do if active(b) then return true end end
+        return false
+    end
+    local function zoomHeld()
+        return math.abs(ry)>.30 or active("LB") or active("RB")
+    end
+    function c.hasSticks()
+        return sticks~=nil or input.pad_axis~=nil and (not input.pad_connected or input.pad_connected())
+    end
     function c.sample(menu,car,dt,ask)
         vehicle=not not car
         c.listen(menu,dt,car,ask)
@@ -149,13 +184,28 @@ return function(input,cfg,call,log,events)
             if down.LT or watching=="query" then sample("DPAD_RIGHT",3) else down.DPAD_RIGHT=false edge.DPAD_RIGHT=false end
             return
         end
+        local arrows=keys.DPAD_UP or keys.DPAD_DOWN or keys.DPAD_LEFT or keys.DPAD_RIGHT
         for b in pairs(aliases) do sample(b) end
-        x=if input.pad_axis then input.pad_axis("LX") else 0
-        y=if input.pad_axis then -input.pad_axis("LY") else 0
-        if math.max(math.abs(x),math.abs(y))<=.30 then
-            x=call("0xACD84A9C13C36472","i32,u32->f32",0,0x1F8EEF84) or 0
-            y=call("0xACD84A9C13C36472","i32,u32->f32",0,0x5418D8AB) or 0
+        x=axis(input.pad_axis and input.pad_axis("LX"))
+        y=-axis(input.pad_axis and input.pad_axis("LY"))
+        ry=axis(input.pad_axis and input.pad_axis("RY"))
+        if sticks then
+            if x*x+y*y<=.0625 then x,y=sticks.lx/1000,-sticks.ly/1000 end
+            if math.abs(ry)<=.25 then ry=sticks.ry/1000 end
         end
+        if x*x+y*y<=.09 and not (arrows or keys.DPAD_UP or keys.DPAD_DOWN or keys.DPAD_LEFT or keys.DPAD_RIGHT) then
+            x=axis(call("0xACD84A9C13C36472","i32,u32->f32",0,0x1F8EEF84))
+            y=axis(call("0xACD84A9C13C36472","i32,u32->f32",0,0x5418D8AB))
+        end
+        -- Frontend aliases can turn a single tilt into a D-pad tap and a
+        -- second stick step. Keep the angle and strength of the real axis.
+        if x*x+y*y>.09 then
+            for _,b in ipairs(directions) do
+                if fromGame[b] and down[b] then muted[b]=true edge[b]=false end
+            end
+        end
+        if panGate and not directionHeld() then panGate=false end
+        if zoomGate and not zoomHeld() then zoomGate=false end
     end
     function c.question()
         local hit=queryTap or (down.LT and edge.DPAD_RIGHT)
@@ -184,12 +234,45 @@ return function(input,cfg,call,log,events)
     function c.openHint()
         return "Press "..c.opener():gsub("   /   "," or ").." to open."
     end
-    -- Keep the readable key name in this campaign. VISE uses PAGEUP and
-    -- PAGEDOWN without spaces. Never pass a raw save value to input.
+    -- Bind one foreground keyboard event only while the player is editing.
+    -- Ignore held keys until release. Mouse buttons used by the wall and
+    -- Escape (cancel) must remain available during and after a rebind.
+    local names={[4]="Middle mouse",[5]="Mouse 4",[6]="Mouse 5",[8]="Backspace",[9]="Tab",
+        [13]="Enter",[16]="Shift",[17]="Ctrl",[18]="Alt",[19]="Pause",[20]="Caps Lock",
+        [32]="Space",[33]="Page Up",[34]="Page Down",[35]="End",[36]="Home",
+        [37]="Left",[38]="Up",[39]="Right",[40]="Down",[44]="Print Screen",[45]="Insert",
+        [46]="Delete",[106]="Num *",[107]="Num +",[109]="Num -",[110]="Num .",[111]="Num /",
+        [144]="Num Lock",[145]="Scroll Lock",[186]=";",[187]="=",[188]=",",[189]="-",
+        [190]=".",[191]="/",[192]="`",[219]="[",[220]="\\",[221]="]",[222]="'",[226]="OEM 102"}
+    for i=48,90 do if i<=57 or i>=65 then names[i]=string.char(i) end end
+    for i=96,105 do names[i]="Num "..(i-96) end
+    for i=112,135 do names[i]="F"..(i-111) end
+    local codes={}
+    for vk,name in pairs(names) do
+        codes[name]=if vk==33 or vk==34 or vk>=112 and vk<=123 or vk>=48 and vk<=90
+            then name:upper():gsub(" ","") else vk
+    end
+    function c.arm()
+        local held={}
+        for name,code in pairs(codes) do
+            if input.is_down(code) then held[name]=true end
+        end
+        return held
+    end
+    function c.capture(held)
+        if input.just_pressed(27) or input.just_pressed("RMB") or c.pressed("B") then return false end
+        for name,code in pairs(codes) do
+            local down=input.is_down(code)
+            if held[name] then
+                if not down then held[name]=nil end
+            elseif down or input.just_pressed(code) then return name end
+        end
+        return nil
+    end
     local waiting=false
     function c.bind(key,notices)
-        c.keyName=c.hotkeys[table.find(c.hotkeys,key) or 1]
-        c.key=c.keyName:upper():gsub(" ","")
+        c.keyName=if codes[key] then key else cfg.key
+        c.key=codes[c.keyName] or cfg.key
         waiting=input.is_down(c.key)
         for _,n in ipairs(notices or {}) do
             if n.title=="Perpetuity loaded" then n.body=c.openHint()
@@ -198,11 +281,16 @@ return function(input,cfg,call,log,events)
         return c.keyName
     end
     function c.keyPressed()
-        if waiting then waiting=input.is_down(c.key) return false end
-        return input.just_pressed(c.key)
+        -- A polling gap can lose the edge. Also recognize a fresh down
+        -- transition, but never reuse the press held through a rebind.
+        local was=waiting
+        waiting=input.is_down(c.key)
+        local edge=input.just_pressed(c.key)
+        return not was and (edge or waiting)
     end
     function c.reset()
         first=nil held=nil neutral=false
+        panGate=false zoomGate=false zoomDir=0 zoomWait=0
     end
     -- Prompt stick first. Input events can still reach the mod in either order.
     function c.open(dt)
@@ -218,11 +306,86 @@ return function(input,cfg,call,log,events)
         if left or right then first=if left then a else b age=0 end
         return false
     end
+    local pointed
     function c.gate()
+        pointed=nil
         held=nil
-        neutral=false
-        for _,b in ipairs(directions) do if down[b] then neutral=true end end
-        if math.max(math.abs(x),math.abs(y))>.30 then neutral=true end
+        neutral=directionHeld()
+        panGate=neutral
+        zoomGate=zoomHeld()
+        zoomDir=0 zoomWait=0
+    end
+    -- Preserve the actual stick vector for rings with more than eight targets.
+    function c.aim()
+        if panGate then return 0,0,false end
+        if x*x+y*y>.31 then return x,y,true end
+        local dx=if edge.DPAD_LEFT then -1 elseif edge.DPAD_RIGHT then 1 else 0
+        local dy=if edge.DPAD_UP then -1 elseif edge.DPAD_DOWN then 1 else 0
+        return dx,dy,false
+    end
+    -- The cursor moves continuously. A short D-pad pulse can start and end
+    -- between two ticks, so include its edge as well as the held state.
+    function c.pointer(continuous)
+        local len=math.sqrt(x*x+y*y)
+        if (panGate and not continuous) or len<=.25 or keys.DPAD_UP or keys.DPAD_DOWN or keys.DPAD_LEFT or keys.DPAD_RIGHT then return 0,0 end
+        local s=math.min(1,(len-.25)/.75)^1.45/len
+        return x*s,y*s
+    end
+    function c.zoomAxis()
+        return math.sign(ry)*math.max(0,(math.abs(ry)-.25)/.75)
+    end
+    function c.mapMove()
+        if panGate then return 0,0 end
+        local dx=(if active("DPAD_RIGHT") then 1 else 0)-(if active("DPAD_LEFT") then 1 else 0)
+        local dy=(if active("DPAD_DOWN") then 1 else 0)-(if active("DPAD_UP") then 1 else 0)
+        if dx~=0 or dy~=0 then
+            local len=math.sqrt(dx*dx+dy*dy)
+            return dx/len,dy/len
+        end
+        local len=math.sqrt(x*x+y*y)
+        if len<=.30 then return 0,0 end
+        local scale=math.min(1,(len-.30)/.70)/len
+        return x*scale,y*scale
+    end
+    -- RY is positive up in VISE. Button-only bridges can use the bumpers.
+    function c.mapZoom(dt,stickOnly)
+        if zoomGate then return 0 end
+        local up,dn=active("RB"),active("LB")
+        local dir=0
+        if not stickOnly and (up or dn) then
+            if up~=dn then dir=if up then 1 else -1 end
+        elseif math.abs(ry)>=.58 or ry*zoomDir>.30 then dir=math.sign(ry) end
+        if dir==0 then zoomDir=0 return 0 end
+        if dir~=zoomDir or edge.RB or edge.LB then
+            zoomDir=dir zoomWait=.36
+            return dir
+        end
+        zoomWait-=dt
+        if zoomWait<=0 then zoomWait=.16 return dir end
+        return 0
+    end
+    -- The mural uses a radial stick, independent of the step repeater used in lists.
+    function c.point()
+        local dx=if edge.DPAD_LEFT then -1 elseif edge.DPAD_RIGHT then 1 else 0
+        local dy=if edge.DPAD_UP then -1 elseif edge.DPAD_DOWN then 1 else 0
+        if dx~=0 or dy~=0 then
+            if dx==0 then dx=if active("DPAD_LEFT") then -1 elseif active("DPAD_RIGHT") then 1 else 0 end
+            if dy==0 then dy=if active("DPAD_UP") then -1 elseif active("DPAD_DOWN") then 1 else 0 end
+            return dx,dy,false
+        end
+        local length=x*x+y*y
+        if length<.12 then neutral=false pointed=nil return 0,0,false end
+        if neutral or length<.34 then return 0,0,false end
+        local ax,ay=math.abs(x),math.abs(y)
+        -- All four diagonal directions reach the nearest corner.
+        local ratio=.40
+        if pointed then ratio=if math.abs(pointed)==1 or math.abs(pointed)==3 then .47 else .33 end
+        if math.min(ax,ay)>ratio*math.max(ax,ay) then dx=math.sign(x) dy=math.sign(y)
+        elseif ax>ay then dx=math.sign(x) else dy=math.sign(y) end
+        local key=dx*3+dy
+        if key==pointed then return 0,0,false end
+        pointed=key
+        return dx,dy,true
     end
     -- One axis per step, with a lower release threshold so a shaky thumb won't double-step.
     function c.move(dt,repeatX,repeatY)

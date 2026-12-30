@@ -11,7 +11,6 @@ local function drawKey(a,rect,dot,line,label,face,colors,night,white,body,muted,
         Emblems.draw(id,77,y,17,c,rect,dot,line)
         label(a.labels[id],118,y-13,418,c,text)
         label(tostring(a.counts[id]),539,y-13,89,white,text,1)
-        if k<#a.order then line(118,y+24,628,y+24,rule) end
     end
     label("Activity",726,135,615,white,heading)
     local function row(id,title,description,n)
@@ -39,7 +38,6 @@ local function drawKey(a,rect,dot,line,label,face,colors,night,white,body,muted,
         end
         label(title,791,y-13,214,white,text)
         label(description,1011,y-12,389,body,sub)
-        if n<11 then line(791,y+24,1390,y+24,rule) end
     end
     row("War","Turf war","Two crews are fighting here.",0)
     row("Planned","Raid tip","An attack is scheduled.",1)

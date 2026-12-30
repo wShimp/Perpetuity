@@ -85,6 +85,16 @@ inline Loaded parse(std::istream& log) {
         if (consume(line, "[INFO] vise_core bootstrap started")) {
             last = {};
             valid = bootstrap(line);
+        } else if (valid && consume(line, "[INFO] save blob: playthrough reset; cleared blobs, generation ")) {
+            // VISE advances the counter without loading a story slot. Never
+            // reuse the old campaign while waiting for the next title read.
+            unsigned generation{};
+            const auto end = line.data() + line.size();
+            const auto parsed = std::from_chars(line.data(), end, generation);
+            valid = parsed.ec == std::errc{} && parsed.ptr == end && generation != 0
+                 && generation == last.generation + 1;
+            last = {};
+            last.generation = generation;
         } else if (valid && consume(line, "[INFO] save blob: ") &&
                    line.find(" read by the title") != string_view::npos) {
             // Ignore writes and late reads. A malformed title read makes
@@ -92,7 +102,7 @@ inline Loaded parse(std::istream& log) {
             valid = record(line, last);
         }
     }
-    return valid && log.eof() && !log.bad() ? last : Loaded{};
+    return valid && last.slot[0] && log.eof() && !log.bad() ? last : Loaded{};
 }
 
 inline Loaded read(const std::filesystem::path& path) {

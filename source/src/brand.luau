@@ -38,7 +38,15 @@ stroke{156,33,4, 157,32,158,30,4}
 cross(162,55)
 stroke{176,36,4, 162,68,184,43,4, 187,39,189,35,4, 174,70,165,72,5, 155,72,169,60,2, 187,48,200,38,2}
 stroke{42,79,1, 89,63,161,62,4, 113,62,63,75,1}
-local rust,amber,peach,shade={.83,.28,.14},{.99,.54,.18},{1,.78,.38},{.12,.083,.073}
+local shade={.09,.06,.06}
+local sun={}
+for y=8,93,3 do
+    local t=(y-8)/85
+    local dx=math.sqrt(47^2-(y-54)^2)
+    if y<47 or (y-47)%9<=3 then
+        table.insert(sun,{100-dx,y,2*dx,if y<47 then 3.1 else 2.8,{1,.74-.48*t,.34+.09*t}})
+    end
+end
 local function palm(line,x,y,size,c)
     local function mark(a,b,u,v,w)
         line(x+a*size,y+b*size,x+u*size,y+v*size,c,size*w)
@@ -51,15 +59,7 @@ local function palm(line,x,y,size,c)
     end
 end
 return function(rect,dot,line,night,white)
-    dot(100,54,47,rust)
-    for i=0,5 do
-        local y=48+i*8
-        local dx=math.sqrt(47^2-(y-54)^2)
-        rect(100-dx-1,y,2*dx+2,2+i*.6,night)
-    end
-    rect(45,89,110,16,night)
-    rect(64,79,72,2,amber)
-    rect(77,85,42,1.5,peach)
+    for _,r in ipairs(sun) do rect(r[1],r[2],r[3],r[4],r[5]) end
     palm(line,79,26,.92,night)
     palm(line,122,32,.57,night)
     for _,p in ipairs(paths) do line(p[1]+6,p[2]+2,p[3]+6,p[4]+2,shade,p[5]+2.5) end

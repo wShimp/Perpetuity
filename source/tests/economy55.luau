@@ -27,7 +27,7 @@ local function balance(f,amount,label)
 end
 
 -- Only the amount that cleared is shown in Families. No-op postings preserve the last entry.
-assert(bank.cap==25000)
+assert(bank.familyCap==25000 and bank.cap==1000000)
 do
     local f={funds=24995}
     bank.post(f,125,"Takeover")
@@ -322,10 +322,10 @@ do
     assert(commits==2 and w.pending==2950 and f.funds==0 and w.banked==0)
     key() assert(not t.funds)
     key(-1)
-    f.funds=24993
+    f.funds=bank.cap-7
     key() assert(inspect().delta==7)
     key() key()
-    assert(f.funds==25000 and w.pending==2943 and f.change==7)
+    assert(f.funds==bank.cap and w.pending==2943 and f.change==7)
     key() assert(not t.funds)
     key(1) key() key()
     rt.awaiting=11
@@ -340,10 +340,46 @@ do
     local last=f.reason
     writeOK=false
     key() key() key()
-    assert(commits==4 and f.funds==25000 and w.pending==2944 and f.change==7 and f.reason==last)
+    assert(commits==4 and f.funds==bank.cap and w.pending==2944 and f.change==7 and f.reason==last)
     assert(w.banked==0 and S.valid(w))
 end
 print("PASS crew reserves / BuckMe transfers / max / cancellation / settlement lock / save rollback")
+
+-- A pending sum can exceed both the crew reserve cap and the bank cap.
+-- Neither balance can absorb the other account's excess.
+do
+    local funds=require("../src/funds")
+    local w,t,rt=world(),{at=1},{}
+    local f=w.families[C.player]
+    w.lastCalendar=32400 w.payAt=32400
+    w.pending=3467821
+    w.transfer={id=214,before=-1,amount=415000}
+    local sum=w.pending+f.funds
+    local function save()
+        assert(S.valid(w) and w.pending+w.banked+f.funds==sum)
+        return true
+    end
+    local function selectAction(step)
+        funds.input(t,w,S,C,rt,step or 0,not step,save)
+    end
+    S.finishPayment(w)
+    assert(not w.transfer and w.banked==415000)
+    selectAction()
+    assert(t.funds and t.funds.amounts[#t.funds.amounts]==bank.cap-f.funds)
+    selectAction(99) selectAction() selectAction()
+    assert(f.funds==bank.cap and w.pending>2000000)
+    selectAction(1) selectAction() selectAction(99) selectAction() selectAction()
+    assert(f.funds==0 and w.pending==sum-415000)
+    selectAction(1) selectAction() selectAction()
+    assert(w.internalFunds and not S.requestPayment(w,save) and not w.transfer)
+    selectAction() selectAction()
+    assert(not w.internalFunds)
+    local req=assert(S.requestPayment(w,save,{limit=73,before=1999927}))
+    assert(req.id>214 and req.amount==73)
+    assert(S.paymentResult(w,{id=req.id,status="paid",before=1999927,after=2000000,amount=73})=="paid")
+    assert(w.pending==sum-415073 and w.banked==415073 and save())
+    print("PASS large pending total, add, withdraw, hold and resume with only $73 checking room")
+end
 
 -- An order is tied to both the current owner and officer. No reservation
 -- survives a failed save, and the combat resolution must not rebill a raid.

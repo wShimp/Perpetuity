@@ -1,28 +1,34 @@
-# Building Perpetuity 0.5.16 Alpha
+# Building Perpetuity 0.6.0 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
-For the pinned VISE runtime, use the [0.5.16 Windows download](https://github.com/wShimp/Perpetuity/releases/tag/v0.5.16-alpha). These steps are for developers.
+For the pinned runtime, download the [VISE 1.2.2 Windows runner bundle](https://github.com/letilav0/VISE/releases/tag/v1.2.2). These steps are for developers.
 
 ## Windows x64
 
 Install Node.js (tested with 24), Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK, and the .NET Framework 4.x compiler. Open an x64 Native Tools prompt and run this from the repository root.
 
-    powershell -NoProfile -File .\build.ps1
+    powershell -NoProfile -File .\build.ps1 -ViseZip C:\Downloads\VISE-Runner-Bundle-1.2.2-windows-x64.zip
 
 The build packages the Luau modules, compiles the native plugin, runs its bank, save-slot and release checks, stages the mod in `build/Files/Perpetuity`, and compiles `build/Install Perpetuity.exe`. It never launches the game. To work on scripts alone, run `node source/build.cjs --release`. The generated scripts are under `source/release/Perpetuity/scripts`. With the Luau CLI available, run `luau source/tests/Run.luau` after packaging to exercise the campaign.
 
 ## Try a local build
 
-Extract the [0.5.16 Alpha Windows ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.5.16-alpha/Perpetuity-0.5.16-Alpha-Windows.zip) into a fresh staging folder. Keep its `Files/VISE` runtime and license notices. Copy the contents of `build` listed below into the matching locations in that folder.
+Use the matching 0.6 installer. Package all ten Perpetuity scripts together. The entry point is `scripts/InPerpetuity.luau`. The nine libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting` and `gameplay`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
-- `Files/Perpetuity` contains your plugin, scripts, fonts and sound cues.
-- `Install Perpetuity.exe` checks your rebuilt files and the pinned VISE 0.9.7 runtime against the embedded manifest.
+Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
+
+Use a fresh staging folder. The optional `-ViseZip` step verifies the complete upstream archive and copies the 12 pinned components to `build/Files/VISE`. Include that folder, the license notices, current guide and INSTALL.txt with the following files.
+
+- `Files/Perpetuity` contains 54 files. Include all 26 PNGs from [source/art/InPerpetuityWalls](source/art/InPerpetuityWalls) under `scripts/InPerpetuityWalls` alongside the ten scripts, plugin, six fonts, four font licenses and seven sound cues. The 12 VISE files bring the installer manifest to 66 files.
+- `Install Perpetuity.exe` checks your rebuilt files and the pinned VISE 1.2.2 runtime against the embedded manifest.
 - Include `VISE-compatible.txt` at the ZIP root. Each row gives the version and lowercase SHA-256 hashes of xinput1_4.dll, vise_core.dll and plugins/vise-luau.asi, separated by spaces. List only sets whose remaining files match the baseline. The online updater reads this list from the verified Perpetuity package.
 
 Follow [the installation guide](INSTALL.txt). Back up saves and campaign data before playtesting. Keep the manifest in `installer/Payload.cs` up to date if you add or rename files. The build refreshes hashes for existing mod files automatically.
 
 ## GitHub updates
+
+The player-facing label is **0.6.0 Experimental**. Existing installers recognize the tag `v0.6.0-alpha` and archive `Perpetuity-0.6.0-Alpha-Windows.zip`. Keep those names for compatibility.
 
 The build runs the offline installer tests in `installer/UpdateTests.cs`. Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
 

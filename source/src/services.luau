@@ -160,7 +160,7 @@ function service.deposit(q,req,call,validSlot)
     local after=call("VISE::_GET_BANK_BALANCE","u32->i64",0)
     if n==-1 and after==q.before then
         -- Documented inventory refusal. A missing return, a changed actor,
-        -- or any balance movement still needs review before another attempt.
+        -- or unexpected balance movement must not trigger another credit.
         r.status="unavailable"
     elseif integer(n) and n<=req.amount and after==q.before+n then
         r.amount=n r.after=after
@@ -223,8 +223,14 @@ function service.combine(hunt,visit)
     return group
 end
 
--- A stationary player may have no fresh civilian samples. Probe a small
--- ring of loaded pedestrian routes, requiring a real, clear floor as well.
+-- Prefer a farther approach for ordinary street scenes. Vary by playable
+-- time and campaign seed without drawing from the character/story RNG.
+-- The lead must still stream inside 115 m, with room for the player to move.
+local function streetRange(w,nearSite)
+    local roll=((w.rng or 0)%997*281+math.floor(w.t)*181)%997
+    local r=if roll<150 then 30+roll%18 elseif roll<400 then 48+roll%24 else 72+roll%29
+    return if nearSite then 30+(r-30)*.4 else r
+end
 function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing)
     local points={}
     for _,p in ipairs(rt.civilianSites or {}) do
@@ -236,33 +242,43 @@ function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing)
     local plan=if field then outing(w) else nil
     local offset=if plan then math.floor(math.abs(plan.ax*31+plan.by)) else math.floor(w.t)
     local spots={}
+    local target=if field then nil else streetRange(w,nearSite)
+    local best,delta=1,math.huge
     local function add(p)
         if not p or not service.clearOfHunt(rt,p.x,p.y) then return end
-        if not field then
-            local d=(p.x-rt.x)^2+(p.y-rt.y)^2
-            if d<25^2 or d>105^2 then return end
+        local diff
+        if target then
+            local d=math.sqrt((p.x-rt.x)^2+(p.y-rt.y)^2)
+            if d<25 or d>(if nearSite then 60 else 105) then return end
+            diff=math.abs(d-target)
         end
         for _,q in ipairs(spots) do
             if (p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2<3.2^2 then return end
         end
-        if clear(p) then table.insert(spots,p) end
+        if clear(p) then
+            table.insert(spots,p)
+            if diff and diff<delta then best,delta=#spots,diff end
+        end
     end
     for n=1,math.min(14,#points) do
         local p=points[1+(offset+n)%#points]
         add(walkable(p.x,p.y,p.z))
     end
-    if not field and #spots<3 then
+    -- A stationary player can have only nearby samples, or none. Try
+    -- loaded routes in the preferred band, then closer ground if necessary.
+    if target and (#spots<3 or delta>8) then
         for n=1,8 do
             local angle=offset+n*.785398
-            local r=if n%2==0 then 35 else 49
+            local r=if n<=5 then target elseif n==6 then 55 elseif n==7 then 43 else 33
             local x,y=rt.x+math.cos(angle)*r,rt.y+math.sin(angle)*r
             local p=walkable(x,y,rt.z,nil,"roam")
             if p and math.abs(rt.z-p.z)<3 then x,y=p.x,p.y end
             local ground=walkable(x,y,rt.z,nil,"huntGround")
             if ground and math.abs(rt.z-ground.z)<3 then add(ground) end
-            if #spots>=4 then break end
+            if #spots>=4 and delta<=8 then break end
         end
     end
+    if best>1 then spots[1],spots[best]=spots[best],spots[1] end
     return spots,plan
 end
 return service

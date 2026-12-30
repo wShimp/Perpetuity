@@ -2,8 +2,41 @@
 #define NOMINMAX
 #include "slots.hpp"
 #include "cross.hpp"
+#include "wall-pointer.hpp"
 using inperpetuity::CrossReader;
 using inperpetuity::PadMode;
+using inperpetuity::Sticks;
+static_assert(Sticks::axis(32767,0,65535)==0 && Sticks::axis(32768,0,65535)==0);
+static_assert(Sticks::axis(0,0,65535)==-1000 && Sticks::axis(65535,0,65535)==1000);
+static_assert(Sticks::axis(0,2,2)==0 && Sticks::axis(9,10,255)==-1000);
+static_assert([] {
+    JOYCAPSW caps{};
+    caps.wXmax=caps.wYmax=caps.wRmax=65535;
+    JOYINFOEX state{};
+    state.dwXpos=state.dwRpos=65535;
+    if (Sticks::read(state,caps)!=Sticks{1000,1000,0,true}) return false;
+    caps.wCaps=JOYCAPS_HASR;
+    return Sticks::read(state,caps)==Sticks{1000,1000,-1000,true};
+}());
+static_assert(wallpointer::centered({800,450},{0,0,1600,900}));
+static_assert(!wallpointer::centered({832,450},{0,0,1600,900}));
+static_assert([] {
+    wallpointer::Source mux{};
+    return mux.choose(true,true,true,100)==1 && mux.choose(false,true,false,105)==0
+        && mux.choose(false,true,true,160)==2 && mux.choose(false,false,true,165)==0
+        && mux.choose(false,false,true,220)==3;
+}());
+static_assert([] {
+    wallpointer::Wheel wheel{};
+    return wheel.steps(120,120,100,120)==1 && wheel.steps(0,0,108,120)==0
+        && wheel.steps(0,120,166,120)==1 && wheel.steps(0,120,173)==0;
+}());
+static_assert([] {
+    wallpointer::Wheel wheel{};
+    return wheel.steps(60,0,100)==0 && wheel.steps(60,120,110)==1
+        && wheel.steps(0,120,120)==0 && wheel.steps(-240,0,130)==-2
+        && wheel.steps(0,-120,230)==-1 && wheel.steps(120,120,300)==1;
+}());
 static_assert(CrossReader::matches(0x054c,0x0ce6,15));
 static_assert(!CrossReader::matches(0x054c,0x0ce6,11));
 static_assert(!CrossReader::matches(0x045e,0x0ce6,15));
@@ -51,6 +84,33 @@ using std::string_view;
 namespace {
 int passed = 0;
 int failed = 0;
+wallpointer::SdlWatch::Filter callback{};
+void* context{};
+int removed{};
+bool __cdecl subscribe(wallpointer::SdlWatch::Filter fn,void* user) {
+    callback=fn; context=user; return true;
+}
+void __cdecl unsubscribe(wallpointer::SdlWatch::Filter fn,void* user) {
+    if (fn==callback && user==context) ++removed;
+    callback=nullptr; context=nullptr;
+}
+bool checkWatch() {
+    using namespace wallpointer;
+    SdlWatch watch;
+    if (watch.attach(subscribe,nullptr) || !watch.attach(subscribe,unsubscribe) || !callback) return false;
+    unsigned char data[128]{};
+    const auto put=[&](unsigned at,auto value) { std::memcpy(data+at,&value,sizeof value); };
+    put(0,0x400u); put(36,4.5f); put(40,-2.5f);
+    // No lease, never read from the desktop, never consume an event.
+    if (!callback(context,reinterpret_cast<SDL_Event*>(data)) || watch.motion.x!=0) return false;
+    watch.motion.record(0x400,data); watch.motion.record(0x400,data);
+    if (SdlMotion::take(watch.motion.x)!=9 || SdlMotion::take(watch.motion.y)!=-5) return false;
+    put(0,0x403u); put(28,1.5f); put(32,1u);
+    watch.motion.record(0x403,data);
+    if (watch.motion.ticks!=-180) return false;
+    watch.stop(); watch.stop();
+    return !callback && !watch.active && removed==1 && watch.motion.ticks==0;
+}
 
 void checkPad(string_view request,DWORD buttons,DWORD pov,string_view expected) {
     char out[96]{};
@@ -84,6 +144,12 @@ void test(string_view name, const std::string& text, unsigned gen = 0, string_vi
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (!checkWatch()) return 1;
+    char payload[96]{};
+    if (CrossReader::response(payload,1,PadMode::menu,{500,-500,1000,true})
+        !=R"({"down":true,"nav":1,"drive":false,"lx":500,"ly":-500,"ry":1000})") return 1;
+    if (CrossReader::response(payload,0,PadMode::drive,{500,-500,1000,true})
+        !=R"({"down":false,"nav":0,"drive":true})") return 1;
     checkPad(R"({"active":true})",JOY_BUTTON2,JOY_POVCENTERED,
              R"({"down":true,"nav":1,"drive":false})");
     checkPad(R"({"active":true,"drive":true})",0xffffffffu,18000,
@@ -102,7 +168,14 @@ int wmain(int argc, wchar_t** argv) {
 
     const auto versioned = "[INFO] vise_core bootstrap started; version=0.9.1; root=D:\\Test Runner\r\n"s;
     const auto updated = "[INFO] vise_core bootstrap started; version=0.9.7; root=D:\\Test Runner\r\n"s;
+    test("VISE 1.2.0 reload", "[INFO] vise_core bootstrap started; version=1.2.0; root=D:\\Test Runner\r\n" + first + same + next, 2, "SARC0000");
+    test("VISE 1.2.2 reload", "[INFO] vise_core bootstrap started; version=1.2.2; root=D:\\Test Runner\r\n" + first + same + next, 2, "SARC0000");
     test("VISE 0.9.7 reload", updated + first + same + next, 2, "SARC0000");
+    const auto reset = "[INFO] save blob: playthrough reset; cleared blobs, generation 2\n"s;
+    test("reset unbinds the old slot", updated + first + reset);
+    test("resume after reset", updated + first + reset + next, 3, "SARC0000");
+    test("reset with missing generation", updated + reset + next);
+    test("bad reset", updated + first + reset.substr(0,reset.size()-1) + "x\n" + next);
     test("VISE 0.9.1 first", versioned + first, 1, "SARC0015");
     test("VISE 0.9.1 reload", versioned + first + same + next, 2, "SARC0000");
     test("new VISE session", boot + first + next + versioned + first, 1, "SARC0015");

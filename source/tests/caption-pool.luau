@@ -23,6 +23,7 @@ local function style(name,spec) looks[name]=spec return nextId() end
 local vise={native={call=noop},gameui={text_key=lease,text_key_release=release,map={style_add=style}}}
 local function play(start)
     local w=S.new(start)
+    for i in ipairs(C.sites) do S.discover(w,i) end
     w.job=nil w.options={sites=true} w.world=0 w.t=0 w.lastCalendar=nil
     local map=lib.mapMarkers(vise,nav,C,noop,S,cfg)
     local function refresh()
@@ -120,6 +121,7 @@ do
     local badge
     tracker.add_coord_blip=function(_,x,y,z,opts) badge=opts return nextId() end
     local w=S.new(740)
+    for i in ipairs(C.sites) do S.discover(w,i) end
     w.options={sites=false}
     w.claim={site=1}
     local map=lib.mapMarkers({native=vise.native},nav,C,noop,S,cfg)

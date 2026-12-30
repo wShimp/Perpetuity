@@ -387,14 +387,25 @@ local function connections(C,S,w,rivals)
         if r.peace and p.tier then change(p,r,"broken") end
         S.resent(p,true)
     end
-    function S.resent(p,personal)
+    function S.resent(p,personal,post)
         local r=index[p.uid]
-        if not r or not r.peace then return end
-        note(p,if r.ally then "Alliance broken" else "Truce broken",4)
+        if not r or not (r.peace or r.ally) then return end
+        r.allyAt=nil
+        local pawn=post and r.ally
+        note(p,if pawn then "Used you to take command"..place(post)..". Alliance ended" elseif r.ally then "Alliance broken" else "Truce broken",if pawn then 6 else 4)
         -- A faction can also break ties following a takeover or succession.
         -- Only a personal attack or provocation teaches distrust of the player.
         if personal then r.crossed=true end
         r.ally=nil r.peace=nil r.owes=nil
+        return pawn
+    end
+    -- Repair inherited alliances once. A later peace earned during this same
+    -- posting is a new event and must survive a save and reload.
+    for i,b in ipairs(w.bases or {}) do
+        local p=b.head
+        local r=p and index[p.uid]
+        if r and r.ally and not r.dead and r.allyAt~=i and b.owner~=C.player and b.owner~="Vacant"
+            and not (p.due or p.fallen or b.vacantUntil or b.tasks) then S.resent(p,false,i) end
     end
     -- Resolve a friend's current posting only on a personal loss. Promotions
     -- and a change of hands can separate the pair before either one dies.
@@ -463,7 +474,7 @@ local function connections(C,S,w,rivals)
         if p.nickname then r.nickname=p.nickname end
         if C.groups[p.originCrew] then r.priorCrew=p.originCrew end
         M.clearDeparture(r)
-        r.peace=nil r.ally=nil r.owes=nil r.fought=nil r.harm=0 r.slights=nil r.settled=r.blames
+        r.peace=nil r.ally=nil r.allyAt=nil r.owes=nil r.fought=nil r.harm=0 r.slights=nil r.settled=r.blames
         r.warningOnly=nil
         r.spared=nil r.hunted=nil r.crossed=nil r.tactic=nil r.lossAt=nil
     end
@@ -521,7 +532,14 @@ local function connections(C,S,w,rivals)
         note(p,q.name.." came to their side")
         note(q,"Stood by "..p.name)
     end
-    function M.peace(p)
+    function M.defended(p,site)
+        local r=index[p.uid]
+        if not (r and r.dead) then note(p,"Defended the site"..place(site),2) end
+    end
+    function M.lead(p,site,ally)
+        note(p,(if ally then "Shared a lead" else "You overheard them name the officer")..place(site))
+    end
+    function M.peace(p,sharedLead)
         local r=index[p.uid]
         if r and r.dead then return end
         p.grudge=math.max(0,p.grudge-1)
@@ -531,13 +549,17 @@ local function connections(C,S,w,rivals)
         r.hunted=nil r.crossed=nil r.lossAt=nil
         r.peace=(r.peace or 0)+1
         if not r.ally and p.grudge==0 and r.peace>=2 then
-            r.ally=true r.owes=true
+            r.ally=true r.owes=true r.allyAt=nil
+            for i,b in ipairs(w.bases or {}) do
+                if b.head and b.head.uid==p.uid and b.owner~=C.player then r.allyAt=i break end
+            end
             if p.trait=="Hotheaded" or p.tier then
                 change(p,r,"peace")
                 note(p,"Became a loyal ally after a second chance",4)
             else note(p,"Became an ally after a second chance",4) end
             return true
-        elseif r.ally then note(p,"Passed you without trouble")
+        elseif r.ally then
+            if not sharedLead then note(p,"Passed you without trouble") end
         else note(p,"You let each other walk away",3) end
     end
     function S.contractChoice(p,i,choice)

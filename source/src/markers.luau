@@ -19,6 +19,7 @@ local intelLabel=allowance(48)
 local searchLabel=allowance(48)
 local function mapMarkers(vise,Nav,C,log,S,cfg)
     local m={}
+    local known=S and (S.mapKnown or S.discovered)
     local tracker=Nav.BlipTracker.new()
     local bridge=vise.gameui or {}
     local objective=0x1857A152 -- BLIP_STYLE_OBJECTIVE, drawn on the 1.0.2.1 radar
@@ -237,13 +238,17 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             return
         end
         local active=query("MAP::IS_WAYPOINT_ACTIVE","->b")
-        local same=false
+        local same,original=false,false
         if active then
             local ok,a,b=pcall(vise.native.call,"MAP::_GET_WAYPOINT_COORDS","->v3")
             same=ok and type(a)=="number" and type(b)=="number" and (a-row.x)^2+(b-row.y)^2<60^2
+            if watch.previous and ok and type(a)=="number" and type(b)=="number" then
+                original=(a-watch.previous[1])^2+(b-watch.previous[2])^2<4
+            end
         end
         if watch.owned then
-            if active and not same then releaseRoute()
+            if active and (if watch.previous then not original else not same) then releaseRoute()
+            elseif watch.blip then watch.at=now+.5
             elseif watch.actor~=row.handle or (not row.handle and (row.x-watch.x)^2+(row.y-watch.y)^2>4) then
                 -- A VISE route binds to a particular entity or coordinate.
                 -- Drop a streamed-out handle before trying the last fix.
@@ -287,6 +292,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     -- refuses stock words, unlike text_override. Older hosts still get the
     -- bounded vocabulary, even if text_set exists but its backing hook fails.
     local function caption(row,title,fallback,detail)
+        local function text(s) return if Locale then Locale.text(s) else s end
         if fixed then
             local n=row.index
             if fixed[n]==nil then
@@ -295,7 +301,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             end
             local key=fixed[n]
             if key then
-                local ok,set=pcall(bridge.text_set,key,detail or title)
+                local ok,set=pcall(bridge.text_set,key,text(detail or title))
                 if ok and set==true then
                     if pcall(vise.native.call,"MAP::_BLIP_SET_TEXT_BY_HASH","i32,u32->",row.id,key) then
                         row.key,row.fixed,row.title,row.detail=key,true,title,detail
@@ -310,11 +316,11 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         end
         -- Swap the text lease in place. Recreating a blip loses map focus and GPS.
         if type(bridge.text_key)=="function" and type(bridge.text_key_release)=="function" then
-            local ok,key,reason=pcall(bridge.text_key,title)
+            local ok,key,reason=pcall(bridge.text_key,text(title))
             if ok and reason=="out_of_memory" then
                 warn("slots","VISE map text slots full. Check Operations for live timers until GTA restarts.")
                 -- A previously registered operation title can still resolve in a full session.
-                if fallback then ok,key=pcall(bridge.text_key,fallback) end
+                if fallback then ok,key=pcall(bridge.text_key,text(fallback)) end
             end
             if ok and type(key)=="number" and key~=0 then
                 local done=pcall(vise.native.call,"MAP::_BLIP_SET_TEXT_BY_HASH","i32,u32->",row.id,key)
@@ -347,6 +353,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         elseif kind=="Planned" then
             return S.raidWait(w,true):lower()
         elseif kind=="War" then
+            if w.war.arrival and w.war.arrival>w.t then return "incoming "..math.ceil(w.war.arrival-w.t).."s" end
             local seconds=math.ceil(w.war.ends-w.t)
             if seconds<=0 then return "Live" end
             return string.format("%d:%02d",math.floor(seconds/60),seconds%60)
@@ -379,6 +386,10 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     local function site(w,i,highlight,refresh,gps)
         local p,b=C.sites[i],w.bases[i]
         if p.retired then return end
+        if known and not known(w,i) then
+            remove(sites[i]) sites[i]=nil arrivals[i]=nil hidden[i]=nil
+            return
+        end
         local kind=m.kind(w,i,highlight and i)
         local job=kind=="Contract"
         local war,planned=kind=="War",kind=="Planned"
@@ -517,6 +528,21 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     end
     -- All street events share one anonymous point. Its lifetime is controlled
     -- by the encounter, independently of sites, route selection and contracts.
+    local advance
+    function m.approach(w,x,y,z)
+        local a=w and w.war
+        if advance and advance.attack~=a then remove(advance) advance=nil end
+        if not a or not coords(x,y,z) or not tracker.add_coord_blip or not tracker.set_blip_coords then return end
+        if advance and w.t<advance.next then return end
+        if advance and not reposition(advance,w.t,x,y,z) then remove(advance) advance=nil end
+        if not advance then
+            local detail=C.groups[a.attacker].label.." from "..C.sites[a.origin].label.." to "..C.sites[a.site].label
+            advance=create(x,y,z,"Advance party",badge("War"),"Turf war",#C.sites+32,detail)
+            if not advance then return end
+            advance.attack=a advance.check=w.t+1
+        end
+        advance.next=w.t+.75
+    end
     local mystery
     function m.encounter(w,handle,x,y,z)
         if mystery and mystery.handle~=handle then remove(mystery) mystery=nil end
@@ -742,7 +768,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         local battle=w.war and w.war.site
         local hot=battle or (w.plan and w.plan.site)
         local pending=w.claim and w.claim.site
-        showZone(battle)
+        showZone(if battle and known and not known(w,battle) then nil else battle)
         if legacy and legacy~=active then site(w,legacy,legacy==pin) end
         if tracked and tracked~=pin then site(w,tracked,false) end
         if conflict and conflict~=hot then site(w,conflict,conflict==pin) end
@@ -775,6 +801,9 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     end
     function m.clearLeader()
         if live then remove(live) live=nil end
+    end
+    function m.hasActor(h)
+        return (live and live.id and live.handle==h) or (contract and contract.id and contract.handle==h)
     end
     function m.leader(w,handle,i,x,y,z)
         if not handle or not z then m.clearLeader() return end
@@ -844,6 +873,22 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
                 previous={x,y,z}
             end
         end
+        -- Keep an existing waypoint in slot 0. Slot 1 is reserved for game
+        -- missions. The new blip route tracks a moving target in slot 2.
+        if active and vise.native.resolve and tracker.stop_gps_route then
+            local probe,hash=pcall(vise.native.resolve,"VISE::_START_GPS_ROUTE_TO_BLIP")
+            if probe and type(hash)=="string" and hash~="" then
+                if not previous then return false,"Could not verify your waypoint." end
+                releaseRoute()
+                if query("PATH::_HAS_ROUTE_IN_GPS_SLOT","i32->b",slot)==false
+                    and query("PATH::_IS_PENDING_ROUTE_IN_GPS_SLOT","i32->b",slot)==false
+                    and query("VISE::_START_GPS_ROUTE_TO_BLIP","i32,u32,u32,i32->i32",slot,0x0490DEB3,0,row.id)==1 then
+                    watch={row=row,at=now+.5,owned=true,blip=true,previous=previous}
+                    return true
+                end
+                return false,"GPS busy. Your current waypoint is unchanged."
+            end
+        end
         if active and not tracker:clear_waypoint() then
             log("Could not clear the current GPS destination.")
             return false,"Could not replace the current route. Clear it on the map and try again."
@@ -893,7 +938,46 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         following={job=j,row=row}
         return true
     end
+    local function drop(held,key,removeFn)
+        local id=held[key]
+        if id and removeFn then
+            local ok,done,why=pcall(removeFn,id)
+            if ok and (done or why=="not_found" or why=="game ui bridge changed") then held[key]=nil end
+        elseif not id then held[key]=nil end
+    end
+    -- Refresh the affected symbols only. A style change must not tear
+    -- down contracts, filters, pinned leads, or the player's route.
+    function m.crewStyle()
+        local g=C.groups[C.player]
+        if not g or not g.hex or not g.crest then return end
+        local color=g.hex~=colors.Crew
+        if not color and crests.Crew==g.crest then return end
+        for i,row in pairs(sites) do
+            if (row.owner==C.player and row.kind=="Operation" and (color or not row.home))
+                or (color and row.kind=="Takeover") then
+                remove(row) sites[i]=nil
+            end
+        end
+        if color and escort and escort.role=="Bodyguard" then clearEscort() end
+        if color and live and live.owner==C.player and not live.job then m.clearLeader() end
+        colors.Crew,crests.Crew=g.hex,g.crest
+        for _,id in ipairs({"Crew","Home","Bodyguard","Takeover","Leader_Crew"}) do
+            if not color and id~="Crew" then continue end
+            if looks[id] then looks[id][2]=g.hex end
+            drop(styles,id,api.style_remove)
+            if not styles[id] then drop(sprites,id,api.sprite_remove) end
+        end
+    end
+    function m.relabel()
+        local function update(row)
+            if row and row.id and row.title then caption(row,row.title,nil,row.detail) end
+        end
+        for _,row in pairs(sites) do update(row) end
+        for _,row in pairs(funerals) do update(row) end
+        update(escort) update(contract) update(mystery) update(advance) update(live)
+    end
     function m.stop()
+        m.approach()
         m.encounter(nil,nil)
         for _,row in pairs(funerals) do remove(row) end
         table.clear(funerals)
@@ -908,13 +992,6 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         tracker:cleanup()
         -- Blips first, then styles, child filters, the root, and artwork.
         -- The plugin also releases any failed removals at script unload.
-        local function drop(held,key,removeFn)
-            local id=held[key]
-            if id and removeFn then
-                local ok,done,why=pcall(removeFn,id)
-                if ok and (done or why=="not_found" or why=="game ui bridge changed") then held[key]=nil end
-            elseif not id then held[key]=nil end
-        end
         for key in pairs(styles) do drop(styles,key,api.style_remove) end
         if next(styles)==nil then
             local children=false

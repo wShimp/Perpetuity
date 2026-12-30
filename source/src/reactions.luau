@@ -146,31 +146,40 @@ return function(w,rt,call,pos,hit)
             elseif fleeing then "Fleeing" else nil
         return r
     end
+    -- Preview only the risk, never whether this person will call the bluff.
+    function R.terms(t,choice)
+        local rival=t.actor.identity and t.actor.identity.tier
+        if rival and t.remembered==choice then return "repeat",-8 end
+        if choice==1 then
+            return "fear",if rival and t.trait=="Hotheaded" then 3 elseif t.trait=="Bold" then 5 else 13
+        elseif choice==2 then
+            return "appeal",if t.trait=="Cautious" then 18 elseif t.trait=="Loyal" then 6 else 11
+        end
+        return "bluff",if rival and t.trait=="Resourceful" then 80 elseif t.trait=="Loyal" or t.trait=="Bold" then 65 else 35
+    end
     function R.press(t)
         local a,choice=t.actor,t.sub
         t.sub=nil
         if choice==4 then return end
         if a.pressed then t.prompt=R.line("done") return end
         a.pressed=true
-        local rival=a.identity and a.identity.tier
-        if rival and t.remembered==choice then
-            a.cooperation=-8
+        local kind,value=R.terms(t,choice)
+        if kind=="repeat" then
+            a.cooperation=value
             t.prompt=if choice==1 then "You yelled the same thing last time. I'm still here."
                 elseif choice==2 then "You offered me that deal before. Pick a new one."
                 else "Last time you said somebody talked. You still don't have a name."
             return
         end
         if choice==1 then
-            a.pressure=if rival and t.trait=="Hotheaded" then 3 elseif t.trait=="Bold" then 5 else 13
+            a.pressure=value
             t.prompt=R.line("demand")
         elseif choice==2 then
-            a.cooperation=if t.trait=="Cautious" then 18 elseif t.trait=="Loyal" then 6 else 11
+            a.cooperation=value
             t.prompt=R.line("appeal")
         else
             -- A rival's reaction is stable if the conversation is reopened.
-            local chance=if rival and t.trait=="Resourceful" then 80
-                elseif t.trait=="Loyal" or t.trait=="Bold" then 65 else 35
-            local caught=(t.uid*37+11)%100 < chance
+            local caught=(t.uid*37+11)%100 < value
             a.cooperation=if caught then -10 else 21
             t.prompt=R.line(if caught then "callBluff" else "bluff")
         end

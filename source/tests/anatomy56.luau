@@ -50,6 +50,31 @@ assert(hitX and hitY and bearing and located)
 local a,b=hitX,hitY
 F.draw(skip,dot,skip,0,0,740,575,thigh,nil,true,camera,1)
 assert((hitX-a)^2+(hitY-b)^2>20^2,"impact marker stayed on hip")
+do
+    local function segment(record,yaw,pet)
+        local dx
+        local function line(x,y,u,v,_,width)
+            if width~=4.5 then return end
+            assert(x>0 and x<427 and u>0 and u<427 and y>0 and y<586 and v>0 and v<586)
+            dx=u-x
+        end
+        local _,_,_,_,inside=F.draw(line,skip,skip,0,0,427,586,record,pet,false,yaw,1)
+        assert(inside==(dx~=nil))
+        return dx
+    end
+    local side=math.pi*.5
+    assert(segment(chest,side)>24 and segment(chest,-side)<-24,"path did not rotate with pose")
+    local stale=table.clone(chest)
+    stale.projectile=false
+    assert(not segment(stale,side),"gunshot leaked into an identical non-projectile pose")
+    stale.projectile=true
+    stale.pose=chest.pose:gsub("22,%-?%d+,%-?%d+,%-?%d+","")
+    assert(not segment(stale,side),"invented a source")
+    stale.pose=nil
+    assert(not segment(stale,side) and not segment(dog,side,"German Shepherd"),"invented human anatomy")
+    assert(segment(chest,side)>24)
+    print("PASS body-clipped shot segment turns in 3D, no melee, missing-pose or missing-source path")
+end
 local t,raw={t=8},{}
 local counter=0
 local function native(n,s,h,k,...)
@@ -73,3 +98,40 @@ api.observe(42,actor,false,true,true)
 local r=report(F.details(raw))
 assert(counter==1 and #r.frames==1 and r.part=="Groin" and r.path)
 print("PASS human path, mirrored lungs, organs, limb, groin, off-target rejection, camera, native capture and animal isolation")
+
+do
+    local _,catalog,_,_,display=table.unpack(require("../release/Perpetuity/scripts/InPerpetuity"))
+    local parts=require("../release/Perpetuity/scripts/lib/inperpetuity_people")
+    local locale=require("../release/Perpetuity/scripts/lib/inperpetuity_world").locale
+    display.useGroups(catalog.groups)
+    local raw={}
+    parts.figure.append(raw,chest.region,chest.bone,chest.pose,5,nil,false,4,true)
+    local mark=raw.track
+    local person={uid=5,name="Jess Moss",owner="Civilian",group="Civilian",role="Local",
+        status="Wounded",where="Street",age="Just now",report=parts.injuries(parts.figure.details(raw,false),false)}
+    local v={people={person},selected=1,first=1,total=1,tab=5,wall=true,open=true,wallTime=1,
+        likeness={uid=5},studio={draw=function()return true end},memory={trait="Bold",bond="Rival"}}
+    local labels,tint={},false
+    local surface={viewport_size=function() return 1280,720 end,
+        draw_rect=skip,draw_image=function()return true end,
+        load_font=function(_,n)return n end,measure_text=function(s,f)return #s*f*.46,f end,
+        draw_text=function(x,y,s,_,_,_,_,f)
+            if x>=815 and y>=115 and y<655 then
+                assert(x+#s*f*.46<1202 and (y>=320 or x+#s*f*.46<1032),"text crossed the portrait or edge: "..s)
+            end
+            table.insert(labels,s)
+        end,
+        draw_line=function(_,_,_,_,r,g,b)
+            if r==1 and g==.36 and b==.12 then tint=true end
+        end}
+    for _,lang in ipairs({"en","fr","es"}) do
+        locale.select(lang)
+        table.clear(labels) tint=false
+        display.draw(surface,v,math.pi*.5)
+        assert(tint and table.find(labels,locale.text("Simulated path")))
+        assert(table.concat(labels," "):find(locale.text(chest.path),1,true),table.concat(labels," / "))
+    end
+    locale.select("en")
+    assert(mark==raw.track and not raw.path and not raw.injury)
+    print("PASS People wireframe and path on the same wall, portrait clearance, three languages")
+end

@@ -1,24 +1,27 @@
--- Standalone check of the live reading pane at three text widths.
+-- Standalone check of the live letter on the wall at three text widths.
 local draw=require("../src/inbox")
 local letters=require("../src/dispatches")
 local hunts=require("../src/hunts")
 local seed={rng=12345,t=1,dogSent=1,rep=12,serial=50}
 local function noop() end
-local function face(n) return n end
+local function face(n,style)
+    assert(style==4,"Contract handwriting missing")
+    return if n==29 or n==31 then 32 else n
+end
 local function clean(s) return (s:gsub("%s+"," ")) end
 local function check(v,expected,unit)
     local q=v.scroll
     local function width(s,n) return #s*n*unit end
     local function label(s,x,y,w,_,font)
-        if x~=526 or y<221 or y>=525 then return end
-        assert(font==21 and width(s,font)<=w and y+font<=511,"Letter overlaps its bounds")
+        if (x~=526 and x~=537) or y<176 or y>=525 then return end
+        assert(font==32 and width(s,font)<=w and x+w<=1389 and y+font<=510,"Letter overlaps its bounds")
         local i=q.at+1
         if v.previous then
             i=v.previous+1
             if q.rows[i][1]=="" then i+=1 end
             if i==v.previous+1 then
                 local step=y-v.y
-                assert(if q.rows[v.previous].space then step>=29 else step==25,"Paragraph spacing lost")
+                assert(step==35+(if q.rows[v.previous].space then q.gap else 0),"Paragraph spacing lost")
             end
         elseif q.rows[i][1]=="" then i+=1 end
         assert(s==q.rows[i][1])
@@ -29,7 +32,7 @@ local function check(v,expected,unit)
         v.previous=nil
         draw(v,nil,noop,noop,noop,label,noop,face,width,noop,noop,
             1,2,3,4,5,6,7,8,9,10,11,12,1,noop)
-        assert(q.capacity==10 and q.last==math.max(0,#q.rows-10))
+        assert(q.capacity==9 and q.last==math.max(0,#q.rows-9))
         if q.at==q.last then break end
         q.at+=1
     until false
@@ -41,7 +44,7 @@ local function check(v,expected,unit)
         end
     end
     assert(clean(table.concat(result," "))==clean(expected),"Changed correspondence")
-    assert(q.gap>=4 and q.gap<=11)
+    assert(q.gap>=2 and q.gap<=10)
     if v.closing and v.closing.outgoing then
         for i,s in ipairs({"I,","We,","John,","will be here waiting."}) do
             local row=q.rows[#q.rows-4+i]
@@ -66,4 +69,4 @@ for chapter=1,50 do
         check(v,original.." Completion "..table.concat(closing," ",1,4),unit)
     end
 end
-print("PASS 50 offers and replies, all scroll offsets at three widths, 21 pt paragraphs, sign-off and brief")
+print("PASS 50 offers and replies, all scroll offsets at three widths, 32 unit handwriting, sign-off and brief")

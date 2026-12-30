@@ -2,6 +2,40 @@ local E=require("../src/encounters")
 local C=require("../src/catalog")
 local cfg=require("../src/config")
 local S=require("../src/sim")(C,cfg)
+-- The same campaign draw must use exactly four times its previous
+-- interval, with the same actor, type, duration, tension and RNG state.
+do
+    local old=table.clone(cfg)
+    old.streetIntervalScale=1
+    local base=require("../src/sim")(C,old)
+    local function sample(sim,seed)
+        local game=sim.new(seed)
+        game.t=game.encounterAt
+        local commit=assert(sim.event(game,0,0,0,nil,nil,false,true,false,true,true))
+        commit()
+        return game
+    end
+    for k=1,70 do assert(S.streetDelay(k)==4*(200+k)) end
+    for seed=1,96 do
+        local was,now=sample(base,seed),sample(S,seed)
+        assert(was.t==120 and now.t==480)
+        assert(now.encounterAt-now.t==4*(was.encounterAt-was.t))
+        assert(now.event.kind==was.event.kind and now.event.site==was.event.site and now.event.person==was.event.person)
+        assert(now.rng==was.rng and now.event.threshold==was.event.threshold and now.event.ends-now.t==was.event.ends-was.t)
+        now.t+=12
+        S.arrive(now,now.event)
+        assert(now.encounterAt-now.t==4*(was.encounterAt-was.t),"approach must not multiply an already scaled delay")
+    end
+    local members={}
+    local rt={x=0,y=0,z=0,candidates=function(...) return members end}
+    local people={transient={},streetMember=function(h) return h end}
+    assert(not E.streetOwner(rt,people))
+    members={"PTT","PTT"}
+    assert(E.streetOwner(rt,people)=="PTT")
+    members={"PTT","Kolt"}
+    assert(not E.streetOwner(rt,people))
+    print("PASS single local gang, mixed and empty fallback, exact 4x spacing across 96 paired casts and all 70 jitter rolls")
+end
 -- Movement delays fresh street offers only. No tension roll or raid changes.
 do
     local game=S.new(981)
@@ -10,12 +44,12 @@ do
         E.pace(game,rt,.125,cfg)
         game.t+=.125
     end
-    game.t=200 game.tension=97
+    game.t=game.encounterAt game.tension=97
     local war={site=17,attacker=C.player,ends=500}
     game.war=war
     local seed=game.rng
     E.pace(game,rt,.125,{encounters=true})
-    assert(game.encounterAt==cfg.firstEvent and not rt.travelSample,"old settings should leave pacing unchanged")
+    assert(game.encounterAt==S.streetDelay() and not rt.travelSample,"old settings should leave pacing unchanged")
     tick()
     assert(game.encounterAt==game.t+30)
     for _=1,240 do rt.x+=1 tick() end
@@ -215,7 +249,7 @@ local commit=assert(open())
 w.event.kind="Meeting"
 commit()
 local nextAt=w.encounterAt
-assert(nextAt-w.t>=201 and nextAt-w.t<=270,"ignored markers must not immediately reroll")
+assert(nextAt-w.t>=804 and nextAt-w.t<=1080,"ignored markers must respect the full random street interval")
 commit()
 assert(w.encounterAt==nextAt and nextAt>w.t and w.seq==seq and w.news[1]==top)
 S.arrive(w,w.event)

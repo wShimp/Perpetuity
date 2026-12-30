@@ -101,24 +101,24 @@ internal static class UpdateTests {
         Reject(()=>Update.Latest(releaseJson.Replace("1.2.3",Setup.Bundled.ToString())).DownloadSetup(manifest,fetch),"same version loop");
         Reject(()=>Update.Latest(releaseJson.Replace("1.2.3","0.1.0")).DownloadSetup(manifest,fetch),"downgrade");
         string a=new string('a',64),b=new string('b',64),c=new string('c',64);
-        string catalog="0.10.1 "+a+" "+b+" "+c;
-        Assert(Setup.MatchRuntime(new[]{a,b,c},catalog)=="0.10.1","preserve later verified set");
+        string catalog="1.3.1 "+a+" "+b+" "+c;
+        Assert(Setup.MatchRuntime(new[]{a,b,c},catalog)=="1.3.1","preserve later verified set");
         Assert(Setup.MatchRuntime(new string[3],catalog)==null,"fresh runner");
         Reject(()=>Setup.MatchRuntime(new[]{a,b,null},catalog),"partial runtime");
         Reject(()=>Setup.MatchRuntime(new[]{a,c,b},catalog),"wrong paths");
-        Reject(()=>Setup.MatchRuntime(new[]{a,b,c},"0.10.1 broken"),"malformed catalog");
-        Assert(Setup.MatchRuntime(new[]{a,b,c},"0.9.9 "+a+" "+b+" "+a+"\n"+catalog)=="0.10.1","shared components");
+        Reject(()=>Setup.MatchRuntime(new[]{a,b,c},"1.3.1 broken"),"malformed catalog");
+        Assert(Setup.MatchRuntime(new[]{a,b,c},"1.3.0 "+a+" "+b+" "+a+"\n"+catalog)=="1.3.1","shared components");
         using(var fixture=new MemoryStream()){
             using(var archive=new ZipArchive(fixture,ZipArchiveMode.Create,true)){
                 for(int i=0;i<Payload.Files.GetLength(0);i++){
                     string path=Payload.Files[i,0];
                     if(!path.StartsWith(@"Files\VISE\"))continue;
-                    using(var w=new StreamWriter(archive.CreateEntry("VISE-Runner-Bundle-0.10.1-windows-x64/"+path.Substring(11).Replace('\\','/')).Open()))w.Write(path);
+                    using(var w=new StreamWriter(archive.CreateEntry("VISE-Runner-Bundle-1.3.1-windows-x64/"+path.Substring(11).Replace('\\','/')).Open()))w.Write(path);
                 }
             }
-            var known=Update.ViseFiles(fixture.ToArray(),"0.10.1");
-            Assert(known.Files.Count==12&&known.Version=="0.10.1","future bundle");
-            Reject(()=>Update.ViseFiles(fixture.ToArray(),"0.10.2"),"unexpected bundle layout");
+            var known=Update.ViseFiles(fixture.ToArray(),"1.3.1");
+            Assert(known.Files.Count==12&&known.Version=="1.3.1","future bundle");
+            Reject(()=>Update.ViseFiles(fixture.ToArray(),"1.3.2"),"unexpected bundle layout");
         }
         byte[] zip=Archive("0.5.11","Install Perpetuity.exe");
         string current=Release("0.5.11",zip);

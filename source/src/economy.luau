@@ -1,12 +1,15 @@
 -- Family operating cash lives in the simulation. Crew payroll and the player's wallet are separate.
 return function(C,cfg)
-    local T={cap=25000}
+    local T={cap=1000000,familyCap=25000}
     local function money(n)
-        return "$"..(if n>=1000 then string.format("%d,%03d",math.floor(n/1000),n%1000) else tostring(n))
+        return "$"..tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
     end
-    function T.post(f,delta,why)
+    function T.post(f,delta,why,player)
         local before=f.funds
-        f.funds=math.clamp(before+delta,0,T.cap)
+        -- Only explicit player credits can build the larger reserve. A debit
+        -- must never discard an existing balance above the old ceiling.
+        local ceiling=if player then T.cap else T.familyCap
+        f.funds=math.clamp(before+delta,0,math.max(before,ceiling))
         if why and before~=f.funds then f.change=f.funds-before f.reason=why end
     end
     local function overhead(site)
@@ -52,7 +55,7 @@ return function(C,cfg)
         return if f.funds>=15000 then 3 elseif f.funds>=7500 then 2 elseif f.funds>=2500 then 1 else 0
     end
     function T.power(f)
-        return math.min(9,math.sqrt(math.max(0,f.funds)/T.cap)*9)
+        return math.min(9,math.sqrt(math.max(0,f.funds)/T.familyCap)*9)
     end
     function T.raidCost(f) return 240+150*T.tier(f) end
     function T.launch(w)

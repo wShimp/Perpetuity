@@ -32,6 +32,7 @@ internal sealed class Update {
     sealed class Release {
         public string tag_name {get;set;}
         public bool draft {get;set;}
+        public bool prerelease {get;set;}
         public Asset[] assets {get;set;}
     }
 
@@ -116,7 +117,8 @@ internal sealed class Update {
         var row=new JavaScriptSerializer{MaxJsonLength=4194304}.Deserialize<Release>(
             Encoding.UTF8.GetString(Get(api+(tag==null?"latest":"tags/"+tag),4194304)));
         if(row==null||row.draft||!Regex.IsMatch(row.tag_name??"",@"\Av\d{1,4}\.\d{1,4}\.\d{1,4}\z")||
-           (tag!=null&&row.tag_name!=tag)||new Version(row.tag_name.Substring(1))<new Version("0.9.8"))
+           (tag!=null&&row.tag_name!=tag)||row.prerelease||
+           new Version(row.tag_name.Substring(1))<new Version(tag==null?Setup.Baseline:"0.9.8"))
             throw new IOException("Could not identify a supported official VISE release.");
         string version=row.tag_name.Substring(1);
         string name="VISE-Runner-Bundle-"+version+"-windows-x64.zip";

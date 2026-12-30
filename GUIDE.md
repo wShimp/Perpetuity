@@ -1,25 +1,77 @@
-# Perpetuity 0.5.16 Alpha
+# Perpetuity 0.6.0 Experimental
 
-GTA VI Story Mode · Windows x64 · VISE 0.9.7
+GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
-See INSTALL.txt for setup. The game keeps running with the menu open.
+See INSTALL.txt for setup. This experimental version may have undiscovered bugs. Back up your Story Mode saves and the runner’s `scripts/.data` folder together. For testing, use a separate Story slot with **Per save** selected. The game keeps running with the menu open.
 
-| Action | Keyboard | Controller |
-|---|---|---|
-| Open or close Perpetuity | F3 by default | R3 + D-pad Down |
-| Change tabs | Q / E | L1 / R1 or LB / RB |
-| Navigate | Arrow keys | D-pad or left stick |
-| Select or go back | Enter / Backspace | Cross / Circle or A / B |
-| Help when prompted | H | D-pad Left |
-| Question a downed person | U | L2 or LT + D-pad Right |
+## Find your way around
 
-In **Options → Menu hotkey**, press Enter, choose F3, F1, F2, Page Up or Page Down with Left and Right, then press Enter to apply. Backspace cancels the change. Each campaign slot remembers its own key. The controller shortcut always works.
+Press **F3** in free roam, or hold **R3** and tap **D-pad Down**. Start at the crowned skunk. Contracts, Crew and Map are on the left. People, News and Options are on the right. Select a tag to open that area. Only the area you are using is drawn.
 
-In **Options → Check for updates**, press Enter or the controller confirm button to compare your version with the latest public Windows release and preview its notes. You can keep playing while it checks GitHub. If an update is available, close GTA and your runner, then run the Perpetuity installer again.
+- Move the cursor with the mouse or left stick. Each tap of WASD, an arrow or the D-pad moves to the next target in that direction.
+- Hover over the Map or Crew map to zoom around the pointer with the wheel or right stick. Drag to pan. The skunk and other areas stay at a fixed size.
+- In News, the counter shows which story you are reading and how many are available. Scroll with the wheel or right stick, drag the scrollbar or click its track.
+- Click or press Enter, A or Cross to select. Use the painted back arrow, Backspace, B or Circle to go back. The menu hotkey closes the wall.
+- Use H or D-pad Left to help when prompted outside the menu. Use U or hold L2 or LT and tap D-pad Right to question a downed person.
+
+The wall holds Perpetuity’s campaign timers. GTA’s world can keep moving while you read.
+
+You can also select **Perpetuity** on the in-game phone in free roam. Look for the crowned skunk. If the first page is full, press Down on the bottom row to check the next page. The shortcut needs the VISE phone bridge. Perpetuity alerts appear as brief on-screen notices.
+
+In **Options → System → Menu hotkey**, select the binding and press your preferred key. Escape cancels capture. The controller shortcut stays the same. For labels, use the switches, choices and sliders in **Display** and watch the preview.
+
+If VISE stops a menu draw, Perpetuity switches to a standby renderer. If the entire overlay stops, the menu gives controls back within about two seconds while the script is running. Press your menu key to reopen once the overlay is available. Your campaign stays in place.
+
+In **Options → System → Language**, press Enter, choose **English**, **Français** or **Español** with Left and Right, then press Enter to apply. Menus, conversations, alerts, news and John Dog’s letters follow the campaign language. Names, older records and text without a translation may still appear in English.
+
+In **Options → System → Check for updates**, press Enter or the controller confirm button to compare your version with the latest public Windows release and preview its notes. You can keep playing while it checks GitHub. If an update is available, close GTA and your runner. In Setup 0.5.14 or later, choose **Check for updates**, approve the Setup update and restart if prompted, then choose the mod update. Setup downloads the files for you.
+
+## Campaign saving
+
+Open **Options → System → Campaign saving** and select a choice. Check the campaign ID and completed jobs, confirm the switch, then load a Story save. Until you reload, the current campaign stays active.
+
+- **Per save** is the default. Each Story slot keeps a separate campaign.
+- **Link** lets this slot continue another campaign on the same runner. For example, open your manual save first and note the campaign ID. Load your autosave and link it to that ID. Repeat for each additional slot you want to use.
+- **All saves** uses one campaign for every Story slot on this runner, including unrelated playthroughs. This can carry spoilers into a new game. It does not synchronize with another runner, computer or Rockstar account.
+
+Sharing includes territory, jobs, crew reserves, records and campaign options. Each Story slot keeps its own BuckMe balance, pending payments and receipts within that campaign. The first link needs space for a backup of the source campaign. A link leaves the other campaign in place. Returning to **Per save** restores separate progress on this slot. Existing links on other slots can resume when you leave **All saves**. Back up the runner's entire `scripts/.data` folder before switching versions.
+
+If saving fails, Perpetuity pauses payments and retries before switching campaigns. Check the runner’s `vise.log` for the affected slot and last successful write. Check free disk space, write access to `scripts/.data` and the storage setting in INSTALL.txt.
+
+BuckMe deposits settle automatically. A full account or a refused deposit leaves the unpaid amount for the next payday. If a transfer is interrupted after submission, Perpetuity counts it as sent once. Later earnings remain eligible for deposit. The last-credit receipt shows only confirmed deposits.
+
+## Street reports and injury records
+
+These two preferences apply across campaigns on the same runner.
+
+- **Options → Alerts & jobs → Quiet street reports** suppresses routine patrol, drive-by and wire alerts. It starts off.
+- **Options → Display → Poses and gunshot paths** starts on. People records poses and draws gunshot paths when the game supplies enough information. Turn it off to save basic injury details and outcomes for new encounters. Existing records stay intact.
+
+## Choose your crew’s look
+
+Open **Crew → Style**. Choose **Color**, **Emblem** or **Crew look**, then select a style directly. **Mixed** keeps a varied roster. Streetwear, Hip-hop, Downtown, Nightlife, Formal and Sportswear use different character models and can change faces. Under **Recruits**, choose whether hires keep their original looks or follow your crew look.
+
+Open **Crew → Reserve** and choose **Manage** beside a hire to change their appearance or weapon. **Original** restores their saved appearance on the next call or assignment. **Crew look** follows your Style settings. Use **Crew → Upgrades → Bodyguard kits** to review the cost of equipping multiple hires. Purchases come from crew reserves. If the game cannot equip an item, the guard uses their standard kit.
+
+In **Crew → Funds → Earnings**, choose whether to hold earnings in Perpetuity or resume automatic BuckMe payouts.
+
+## Intercept an incoming raid
+
+Follow the advance-party marker from the rival’s nearest staffed site toward its target. At a distance it shows an estimated position. Travel time counts toward the response window.
+
+With **Street encounters** and **Drive-bys** on, a nearby party can arrive in two cars with four attackers. The convoy needs a clear, dry road, room for both vehicles and time to approach. The game checks the occupants before sending the cars out. If you take a vehicle, Perpetuity releases it from convoy control. Cars stop when there’s no usable road ahead. If a convoy can’t form, up to two scouts can appear on foot when the area is clear.
+
+Stop attackers before they arrive to reduce the force at the site. Only confirmed defeats count. The site display separates incoming waves, missing posts and incapacitated defenders. Attack a family and its other sites stay alert for six game hours.
+
+**Seek lead** marks a known site with a gold question mark on the Perpetuity map. You can also choose an officer through Crew. An ally from that gang can tell you who runs the site during a peaceful reunion. Stay in sight on foot within 8 meters for three seconds. You can also listen to a meeting between two members within 12 meters for three seconds. Losing sight of the speaker or interrupting the conversation resets the listening time. Check People to see who helped. A change of command makes the old tip expire.
+
+When questioning a downed gang member, compare the willingness score to the requirement beside a question. **Press for an answer** previews three approaches. You can back out freely before committing. A rival may recognize a tactic you tried before. Once you commit, the conversation shows how the person reacted and the change in willingness.
+
+When a patrol stops to talk, stay on foot within 12 meters and keep the speaker in sight for three seconds. You can overhear a tip about the officer at their home site. Combat interrupts the conversation.
 
 ## Choose what runs
 
-Open **Options → Gameplay**. Use Up and Down to highlight a feature and Enter or the controller confirm button to switch it on or off. Each Story Mode slot keeps its own choices. Existing campaigns start with every feature enabled.
+Open **Options → Gameplay**. Use Up and Down to highlight a feature and Enter or the controller confirm button to switch it on or off. Each campaign keeps its own choices.
 
 **Contracts only** keeps John Dog’s letters, searches, targets, guards, bonuses and BuckMe payments. Other automatic activity pauses and only targets get name labels. Turn the preset off to restore your previous choices. Your crew, site ownership and history stay saved.
 
@@ -44,19 +96,36 @@ Turning off a parent setting keeps the choices beneath it. Switching off wars, d
 
 ## Read the map
 
-From the **Map** tab, press **Down** to select an owner. From the owner list, choose either route.
+Move over the map to zoom in around the cursor. Your position and known operations share a north-up view. The terrain follows GTA’s fog of war where available. Otherwise, only ground explored during this session is painted. Hover over a family above the key to see its holdings. Point at a site and move to the nearby actions for GPS or site history. Browsing leaves your route alone.
 
-- **Enter** opens the family. **Up / Down** cycles through the sites it holds. Check the highlighted site's distance, income and status, then press **Enter** to set GPS. On a controller, use the D-pad and the confirm button.
-- Within a family, press **Right** for the chain of command. **Up / Down** selects an officer. Use **Seek lead** if their location is unknown. **Left** returns to the highlighted site. **Back** returns to the owner list.
-- From the owner list, **Left** moves to the dots on the full map. Choose a dot and press **Enter** to open its site. Press **Enter** again for actions. At your own operation, choose **Assign Crew** to compare, transfer or recall a manager. Confirm the change to save it.
+**Options → System → Map Key** explains the symbols. Crossed flags mean a turf war. A clock in a gang’s color means its crew is moving in. A yellow question mark inside a search circle belongs to a contract. A white question mark signals a street encounter. Hold **D-pad Down** for nearby sites within one mile. Your route, active objectives and raids remain visible. A new campaign can start with no known sites. Visit an operation in free roam or follow a tip to reveal it. Owned and previously held sites, pending claims and handoffs can also appear. If a familiar map looks empty, check your Story slot and campaign ID before changing any save settings.
 
-**Options → Map Key** explains each crest and marker. Crossed flags mean a turf war. A clock in a gang’s color means its crew is moving in. A yellow question mark inside a search circle belongs to a contract. A white question mark signals a street encounter. Hold **D-pad Down** for nearby sites within one mile. Your route, active objectives and raids remain visible. The pause map keeps all sites.
+## Visit an owned site
+
+Approach the manager or site toolbox on foot during a quiet visit. Press **H** or **D-pad Left**. Move with the mouse, left stick or directions. Confirm with Enter or A and back out with Backspace or B. The manager sees the same site settings as the toolbox.
+
+* **Guards** sets a target of two to five for your next visit. The manager is separate. Each extra post above the current allowance costs $1,250 once while you hold that site. Reducing the shift keeps the paid capacity.
+* **Breed** buys a guard dog for $1,800 from Crew reserves. Check the replacement warning before confirming. **Name** lets you rename the current dog for free.
+* **Sleep** lets you choose one to eight hours. Confirm to rest. Avoid active jobs, encounters and turf wars. **Coffee** restores stamina and **Snack** restores up to 15% of maximum health. Stay through the animation. Each refreshment has a 90-second cooldown.
+* If a station is too far away, back out and follow its compass direction and mint marker. You can also use **H** or **D-pad Left** at that station. The manager offers the activity directly when furniture cannot be placed.
+
+A wardrobe or gun locker may appear at the site. These are experimental. A marker alone does not confirm that GTA can open the storage menu or show your character’s belongings. Keep using your usual storage locations if no working prompt appears.
+
+## Develop your crew
+
+Open **Crew → Upgrades**. Equipment and training affect eligible fighters on their next deployment. Purchases spend reserves and stay with the crew through site losses. Each tier is bought separately, in order.
+
+| Upgrade | Tiers and prices |
+| --- | --- |
+| Equipment | Security $10,000 · FIB $45,000 · SWAT $145,000 · Military $500,000 |
+| Training | Range drills $5,000 · Marksmen $25,000 · Sharpshooters $100,000 |
+| Recruiting | 20 hires $15,000 · 30 hires $60,000 · 40 hires $200,000 |
 
 ## Fund and order a raid
 
-In **Crew → Funds**, choose **Add to reserves** to set aside pending BuckMe earnings, or **Withdraw** to put money back into your next BuckMe payout. Use **Up / Down** to choose an amount, then **Review** and **Confirm**. Crew reserves hold up to **$25,000**. Money already paid into your bank stays there.
+In **Crew → Funds**, choose **Add to reserves** to set aside pending BuckMe earnings, or **Withdraw** to put money back into your next BuckMe payout. Use the amount controls, then **Review** and **Confirm**. **Earnings** changes future payouts. It does not withdraw existing funds. **Max** selects the available amount. Crew reserves hold up to **$1,000,000**. Money already paid into your bank stays there.
 
-Once you have an operating site, open a rival family under **Map**, highlight one of its sites and press **Left** to review a raid. You can also choose **Order raid** from the site's actions. The review shows the target, distance, deployment cost and remaining reserves. Back out for free or choose **Send raid** to attack immediately.
+Once you have an operating site, select a rival site on **Map** and choose **Order raid**. The review shows the target, distance, deployment cost and remaining reserves. Back out for free or choose **Send raid** to attack immediately.
 
 Deployment costs **$240–$690** depending on your reserves. Better-funded crews can send reinforcements sooner. You pay once, even if the attack fails. Join the fight within **six minutes** or let your crew handle it. Wait for any planned or active turf war to finish before ordering another.
 
@@ -64,7 +133,7 @@ Deployment costs **$240–$690** depending on your reserves. Better-funded crews
 
 At a site you own, each confirmed guard recognizes you as a friendly when they arrive. They keep their posts. When a rival attacks, they switch to defending the operation. Returning to the site applies the same check to anyone who has just arrived.
 
-**Crew → Roster** lists both kinds of site lead. A foreman is the local who runs an operation until you send someone. They draw no crew wage and use no roster slot. A manager is a recruit you put in charge. They earn Trust and can be transferred or recalled. In **Assignments**, read across each row to see the operation, the person in charge and the income. The blue pin follows your selection. Mint dots show your other operations, including those below the visible list.
+**Crew → Roster** lists both kinds of site lead. A foreman is the local who runs an operation until you send someone. They draw no crew wage and use no roster slot. A manager is a recruit you put in charge. They earn Trust and can be transferred or recalled. Each owned site has a tile pinned to its location on one shared map. Follow the line from a crowded tile to its pin. Zoom in for the hierarchy. Select recruits beside the map, then choose a destination. Use the actions beside a member to manage their assignment.
 
 ## Who you’ll meet
 
@@ -80,15 +149,15 @@ Check a family’s balance and most recent transaction after a deployment. Inter
 
 ## Approach a white question mark
 
-Spontaneous encounters happen about half as often as before. After fast travel or stepping out of a vehicle, you get at least **30 seconds** before a new random street group can appear. Traveling and fighting at a site leave tension intact.
+Ordinary street encounters now use four times the previous interval between opportunities. Actual timing depends on your route and nearby activity. Look farther down the street as well as close by. When only one eligible gang is present nearby, ordinary encounters favor that gang. A boss can travel in a convoy leaving their site. After fast travel or stepping out of a vehicle, you get at least **30 seconds** before a new random street group can appear. Traveling and fighting at a site leave tension intact.
 
-Travel away from busy sites and contract parties. Slow below about 18 mph and get a clear view within **24 m** to reveal the scene. You can pull over and come back if you pass it at speed. For a **Help** action, get out of your vehicle, close F3, keep a clear view and tap **H** or **D-pad Left**.
+Travel away from busy sites and contract parties. Slow below about 18 mph and get a clear view within **24 m** to reveal the scene. You can pull over and come back if you pass it at speed. For a **Help** action, get out of your vehicle, close the menu, keep a clear view and tap **H** or **D-pad Left**.
 
 | Scene | What to try |
 |---|---|
 | Extortion | Use **Help** within 9 m of the collector before the exchange ends. |
 | Execution | Use **Help** within 10 m of the captive and keep them alive until they escape. |
-| Defection | Use **Help** within 5 m, then stay within 7 m for six seconds. Check **Crew → Recruit** after the encounter. |
+| Defection | Use **Help** within 5 m, then stay within 7 m for six seconds. Check **Crew → Recruits** after the encounter. |
 | Wounded survivor | Use **Help** within 3 m. Stay beside them for two seconds. |
 | Deal | Watch the dealer from 3–10 m away for three uninterrupted seconds. Get too close and the buyer may leave. |
 | Informant | Approach on foot within 5 m for a tip about a leader or raid. |
@@ -115,17 +184,19 @@ Routine member and raider deaths stay in **People**. Higher ranks and your assig
 
 ## Work a contract
 
-Select John Dog’s letter under **Contracts**. Read below his signature for the landmark, direction and guard count. Search the lot and nearby paths first. The letter can update once the party arrives.
+Read John Dog’s letter on the wall. Use Up and Down to shuffle between jobs. The bold text below his signature gives mission details. Choose **Accept** or **Decline** to mark the line with a red X. John stamps **Complete** the first time you see the finished job. Search the lot and nearby paths first.
 
 All 50 contracts can use indoor locations once you’re inside. The game must confirm a loaded room and a walkable surface on your floor. The guards must arrive in the same room and on the same level as the target. At **Status Auto Imports**, check the showroom if you can walk inside. If the building is inaccessible, check the frontage by the EV chargers and reread the letter. The search circle stays the same size. At **Gino’s Ice Cream**, the party avoids a section of the parking garage where the floor was unusable.
 
-Use binoculars to identify the target. If nobody appears, stand near the entrance or outside at street level and choose **Contracts → active letter → Right → Retry spawn**. **Easy contract mode** in Options shows a crosshair from acceptance.
+Center the target in your binoculars, DSLR viewfinder or zoomed rifle scope for about two thirds of a second. Only one visible person is identified at a time. Moving to someone else starts a fresh look. No photo or shot is needed. Lowering the optic keeps the record in People and restores your normal name distance. Floating names must be enabled.
+
+If nobody appears, stand near the entrance or outside at street level and choose **Contracts → active letter → Retry spawn**. **Easy contract mode** under **Options → Alerts & jobs** shows a crosshair from acceptance.
 
 Contract fees scale with story progress. The quoted fee stays fixed once John sends the offer.
 
 ## Bring a bodyguard
 
-Under **Crew → Roster**, select a reserve and choose **Manage → Bring as bodyguard**. A mint shield marks your companion. A gold shield with a cross means they are down. Stand within 3.5 m on foot, select their name in **Roster** and choose **First aid**. You get one attempt per call.
+Open **Crew → Reserve**, choose **Manage** beside a hire, then select **Bring as bodyguard**. A mint shield marks your companion. A gold shield with a cross means they are down. Stand within 3.5 m on foot, select their name in **Reserve** and choose **First aid**. You get one attempt per call.
 
 If the game takes a moment to register a recruit, the call waits for that person. A friendly recruit can still follow you when there’s no party slot.
 
@@ -135,7 +206,11 @@ Your crew can respond to a nearby attacker while your weapon is holstered. Your 
 
 ## Fight for a site
 
-With **Options → Brief alerts** on, entering a hostile site shows its owner, leader status and confirmed defenders. The count can grow as people arrive. After the leader falls, the panel uses the same defender count as your takeover attempt. During a turf war, the panel shows active raiders at the site and lists pending arrivals separately as **incoming**.
+If a family keeps a site after losing its leader, it takes **48 to 72 in-game hours** to appoint a replacement. A truly vacant post allows a lower-chance takeover once you clear the defenders. A leader who hasn’t loaded still holds the job. Each distinct unnamed defender you kill at the site adds three percentage points to **Takeover**. Clearing every defender at a vacant post still leaves a chance of failure. Check the displayed odds, then leave the area to resolve the claim. A successful roll with GTA objectives outstanding stays pending until the game reports completion.
+
+With **Brief alerts** on, the site display shows your role and the fighters actually standing on each side. A blocked approach means deployment is retrying. The minimap marks opposing defenders at a rival site or attackers at yours. Real crew members protect the site when attacked.
+
+A former ally who takes charge of a rival site used your friendship to rise through the ranks. Their promotion ends the alliance. Check People and News for the story.
 
 New attacks on your crew give you five minutes plus 15 seconds per kilometer of travel, up to seven minutes. If you never show up and the attackers win, they now have a 65% chance of taking the site, up from 50%. Home stays protected.
 
@@ -156,6 +231,8 @@ The first local visit to a new raid allows at least 60 seconds for two waves or 
 
 ## Journal
 
-Select a person under **People** to inspect a recorded hit. **Simulated path** lists up to three structures along an estimated bullet path, in order. A chest hit might show upper ribs, left lung and heart. A recorded central impact below the pelvis can register as a groin hit. If the record lacks enough detail, the journal keeps the broader region. The estimate has no effect on health or combat.
+In **People**, scroll the names on the left. **Filters** opens beside the list. The selected person’s details and injuries remain visible on the wall.
+
+Select a person to see their latest recorded hit on the rotating wireframe. The dashed line shows the estimated direction of impact. For gunshots with enough recorded detail, the solid line shows where that direction crosses the injured part of the model. It cannot establish whether a bullet actually exited. **Simulated path** lists up to three structures the shot may have crossed. These estimates have no effect on health or combat. Earlier recorded hits appear under **Hit history**.
 
 Open **People** and select a wildlife encounter. Color variants such as Leonida Wild White Tom now use their species' wireframe, including older English entries. If the game saved only a partial pose, the viewer uses a complete anatomical reference and overlays any recorded hit direction.

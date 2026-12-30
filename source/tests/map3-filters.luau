@@ -69,8 +69,11 @@ local function run(mode)
         end
         return add(sprites,name.."_art",o)
     end
+    local repaint=false
     function api.sprite_remove(hash)
-        check(not next(styles),"styles need their sprites")
+        if repaint then
+            for _,s in pairs(styles) do check(s.sprite~=hash,"sprite still in use") end
+        else check(not next(styles),"styles need their sprites") end
         return release(sprites,hash)
     end
     if mode=="noSprites" then api.sprite_add,api.sprite_remove=nil,nil end
@@ -86,7 +89,9 @@ local function run(mode)
         return add(styles,name,opts)
     end
     function api.style_remove(hash)
-        check(not next(blips),"blips still on map")
+        if repaint then
+            for _,b in pairs(blips) do check(b.style~=hash,"style still in use") end
+        else check(not next(blips),"blips still on map") end
         return release(styles,hash)
     end
     local selected,waypoint,refuse,gpsCalls=nil,nil,false,0
@@ -231,6 +236,29 @@ local function run(mode)
         assert(styles[names.operation_M7].parent==objective)
     end
     assert(textAt(2)=="Home base - Site 2 / Our people")
+    if mode=="modern" then
+        local contract,rival,home=findSite(4),findSite(6),findSite(2)
+        local M=require("../src/crew")(C,S)
+        repaint=true
+        for n,mark in ipairs(M.marks) do
+            w.crewMark=n
+            M.identity(w)
+            map.crewStyle() spin(6)
+            assert(findSite(2)==home and findSite(4)==contract and findSite(6)==rival)
+            assert(sprites[names.operation_Crew_art].shape==mark[2][1])
+        end
+        local old=owners.Crew
+        w.crewColor=2
+        M.identity(w) owners.Crew=C.groups.Crew.hex
+        map.crewStyle() spin(6)
+        assert(findSite(2)~=home and findSite(4)==contract and findSite(6)==rival)
+        assert(sprites[names.operation_Crew_art].ground==owners.Crew and sprites[names.operation_Home_art].ground==owners.Crew)
+        w.crewColor,w.crewMark=nil,nil
+        M.identity(w) owners.Crew=old
+        map.crewStyle() spin(6)
+        repaint=false
+        assert(count(sprites)==7 and count(blips)==9 and count(rows)==7 and #errors==0,table.concat(errors,", "))
+    end
     local last,regs,allocs,caps=draws,added,legacy,labels
     spin(500)
     assert(last==draws and added==regs and legacy==allocs and caps==labels,"idle map churn")
@@ -307,6 +335,27 @@ local function run(mode)
     refuse=true
     assert(not map.siteGPS(w,2))
     assert(restored==1 and cleared==1 and waypoint[1]==122 and waypoint[2]==55 and waypoint[3]==31)
+    do
+        local saved,routes,stopped=vise.native.call,0,0
+        vise.native.resolve=function() return "hash" end
+        tracker.stop_gps_route=function(_,slot) assert(slot==2) stopped+=1 end
+        vise.native.call=function(name,sig,slot,...)
+            if name=="PATH::_HAS_ROUTE_IN_GPS_SLOT" or name=="PATH::_IS_PENDING_ROUTE_IN_GPS_SLOT" then
+                assert(slot==2) return false
+            elseif name=="VISE::_START_GPS_ROUTE_TO_BLIP" then
+                local color,flags,id=...
+                assert(slot==2 and id==findSite(2) and color==0x0490DEB3 and flags==0)
+                routes+=1 return 1
+            end
+            return saved(name,sig,slot,...)
+        end
+        assert(map.siteGPS(w,2))
+        assert(routes==1 and waypoint[1]==122 and cleared==1)
+        waypoint={235,55,31}
+        spin(30)
+        assert(stopped==1 and cleared==1 and waypoint[1]==235)
+        vise.native.call=saved vise.native.resolve=nil
+    end
     -- A resolved takeover should visibly replace the clock with a mint flag.
     w.bases[3].owner,w.bases[3].vacantUntil="Crew",nil
     spin(1)

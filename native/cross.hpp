@@ -4,11 +4,28 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
+#include <algorithm>
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "user32.lib")
 
 namespace inperpetuity {
 enum class PadMode { off, menu, drive, query };
+
+struct Sticks {
+    int lx{}, ly{}, ry{}; // thousandths, with up positive as in VISE
+    bool available{};
+    constexpr bool operator==(const Sticks&) const noexcept = default;
+    static constexpr int axis(DWORD raw,UINT lo,UINT hi) noexcept {
+        if (lo>=hi) return 0;
+        const auto value=std::clamp(raw,static_cast<DWORD>(lo),static_cast<DWORD>(hi));
+        const int n=static_cast<int>((value-lo)*2000ull/(hi-lo))-1000;
+        return n>=-75 && n<=75 ? 0 : n;
+    }
+    static constexpr Sticks read(const JOYINFOEX& s,const JOYCAPSW& c) noexcept {
+        return {axis(s.dwXpos,c.wXmin,c.wXmax),-axis(s.dwYpos,c.wYmin,c.wYmax),
+            (c.wCaps & JOYCAPS_HASR) ? -axis(s.dwRpos,c.wRmin,c.wRmax) : 0,true};
+    }
+};
 
 // Standard DualSense on WinMM. Report only the controls requested by the script.
 // Do not apply the mapping to virtual pads or other controller layouts.
@@ -16,6 +33,8 @@ struct CrossReader {
     UINT slot = JOYSTICKID1;
     bool connected = false;
     ULONGLONG nextScan = 0;
+    JOYCAPSW limits{};
+    Sticks axes{};
 
     static constexpr bool matches(WORD vendor, WORD product, UINT buttons) noexcept {
         return vendor == 0x054C && product == 0x0CE6 && buttons >= 12;
@@ -70,13 +89,19 @@ struct CrossReader {
         if (pov==9000u) mask|=128u;
         return mask;
     }
-    static std::string_view response(char (&payload)[96],unsigned held,PadMode mode) noexcept {
+    static std::string_view response(char (&payload)[96],unsigned held,PadMode mode,Sticks sticks={}) noexcept {
+        if (mode==PadMode::menu && sticks.available) {
+            const int n=std::snprintf(payload,sizeof payload,R"({"down":%s,"nav":%u,"drive":false,"lx":%d,"ly":%d,"ry":%d})",
+                (held & 1u) ? "true" : "false",held,sticks.lx,sticks.ly,sticks.ry);
+            return {payload,static_cast<std::size_t>(n)};
+        }
         const int n=std::snprintf(payload,sizeof payload,R"({"down":%s,"nav":%u,"drive":%s%s})",
             (held & 1u) ? "true" : "false",held,mode==PadMode::drive ? "true" : "false",
             mode==PadMode::query ? R"(,"query":true)" : "");
         return {payload,static_cast<std::size_t>(n)};
     }
     std::optional<unsigned> sample(ULONGLONG now,PadMode mode) noexcept {
+        axes={};
         if (mode==PadMode::off) return {};
         // Enumerating the entire WinMM device list can stall the game thread.
         // A working pad needs only a state read. Retry absent devices slowly.
@@ -88,6 +113,7 @@ struct CrossReader {
                 if (joyGetDevCapsW(i,&caps,sizeof caps) == JOYERR_NOERROR &&
                     matches(caps.wMid,caps.wPid,caps.wNumButtons) && (caps.wCaps & JOYCAPS_HASPOV)) {
                     slot = i;
+                    limits=caps;
                     connected = true;
                     break;
                 }
@@ -97,12 +123,17 @@ struct CrossReader {
         JOYINFOEX state{};
         state.dwSize = sizeof state;
         state.dwFlags = JOY_RETURNBUTTONS | JOY_RETURNPOV;
+        if (mode==PadMode::menu) {
+            state.dwFlags |= JOY_RETURNX | JOY_RETURNY;
+            if (limits.wCaps & JOYCAPS_HASR) state.dwFlags |= JOY_RETURNR;
+        }
         state.dwPOV = JOY_POVCENTERED;
         if (joyGetPosEx(slot,&state) != JOYERR_NOERROR) {
             connected = false;
             nextScan = now + 750;
             return {};
         }
+        if (mode==PadMode::menu) axes=Sticks::read(state,limits);
         return navigation(state.dwButtons,state.dwPOV,mode);
     }
 };

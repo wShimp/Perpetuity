@@ -212,7 +212,8 @@ do
         if z==post.z and (x-post.x)^2+(y-post.y)^2<=19^2 then return {x=x,y=y,z=z} end
     end
     local w,s,rt,advance=visit(38,3,false,nil,0,"Kolt",post)
-    assert(s.center.label=="Carter Mining Boathouse" and attempts==4 and s.raiders==3)
+    -- Three fixed approaches per arrival precede the live dock probes.
+    assert(s.center.label=="Carter Mining Boathouse" and attempts==12 and s.raiders==3)
     advance(240)
     assert(s.raiders==6 and w.war.ends==180 and not w.war.extended)
 end

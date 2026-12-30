@@ -1,10 +1,10 @@
 -- Private client security. Never use a gang hostility table or the raid director.
 return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inCombat,sample)
     local R={}
-    local current
+    local current,retry
     function R.clear()
         if rt.visit and rt.visit.hunt then rt.visit=nil end
-        current=nil
+        current=nil retry=nil
         party.clear()
     end
     function R.near(w)
@@ -39,7 +39,8 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
             engage(a,rt.me)
         end
     end
-    function R.tick(w,people,dt,open)
+    function R.tick(w,people,dt,open,loading)
+        if not loading then retry=nil end
         if current and current.untilTime and w.t>=current.untilTime then R.clear() return end
         local j=current and current.ended and current.job or w.job
         local g=party.tick(w,j,dt)
@@ -65,6 +66,13 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
             and (rt.x-h.x)^2+(rt.y-h.y)^2<=h.radius^2 then
             g.reminded=true
             S.say(w,"Contracts",if w.options.names==1 then "Turn on names to identify the target." else S.hunts.reminder)
+        end
+        if loading then
+            -- Complete only the explicitly requested placement. Leave
+            -- detection, combat, rewards and job progression for free roam.
+            for _,a in ipairs(g.actors) do actor(w,g,a) end
+            if g.ready or g.ended then retry=nil end
+            return
         end
         g.scan=g.scan or 0
         local sight,harm,assault=false,false,false
@@ -119,7 +127,13 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
         if rt.scene or (rt.visit and not rt.visit.hunt) or w.claim then
             return false,"Leave the operation before retrying."
         end
+        if not current then retry=w.job end
         return party.retry(w,w.job)
+    end
+    function R.pending(w,dt)
+        if not retry then return end
+        if retry~=w.job or not R.near(w) or rt.scene or (rt.visit and not rt.visit.hunt) then retry=nil return end
+        R.tick(w,nil,dt,true,true)
     end
     function R.lead(w)
         local g=current

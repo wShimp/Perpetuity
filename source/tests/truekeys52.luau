@@ -63,4 +63,102 @@ end
 mirror("E",0x17BEC168,"RB")
 mirror("Q",0xE885EF16,"LB")
 mirror("SPACE",0xC7B5340A,"A")
+mirror("W",0x911CB09E,"DPAD_UP")
+mirror("A",0xAD7FCC5B,"DPAD_LEFT")
+mirror("S",0x4403F97F,"DPAD_DOWN")
+mirror("D",0x65F9EC5B,"DPAD_RIGHT")
 print("PASS TrueKeys capture, E release window, menu controls, E/RB and Space/A aliases, real controller")
+
+-- Use separate keyboard and controller states. A keyboard A moves left,
+-- while a physical Xbox A / PlayStation Cross confirms the selected tag.
+local axes,held,tap={}, {}, nil
+input.pad_axis=function(k) return axes[k] end
+input.pad_is_down=function(b) return held[b]==true end
+input.pad_just_pressed=function(b) return tap==b end
+input.pad_connected=function() return true end
+input.pad_type=function() return "dualsense" end
+local function frame(lx,ly,ry,aliasId)
+    axes.LX,axes.LY,axes.RY=lx,ly,ry
+    sample(nil,aliasId)
+    tap=nil
+end
+local function expect(x,y,a,b)
+    assert(math.abs(x-a)<.001 and math.abs(y-b)<.001, string.format("Wanted %.2f,%.2f got %.2f,%.2f",x,y,a,b))
+end
+local function pan(x,y)
+    expect(x,y,pad.mapMove())
+end
+local function step(x,y,dt)
+    expect(x,y,pad.move(dt or .02,true,true))
+end
+assert(pad.hasSticks() and pad.labels().accept=="Cross")
+sample("A") assert(not pad.pressed("A"))
+held.A=true frame() assert(pad.pressed("A"))
+frame() assert(not pad.pressed("A"))
+held.A=nil frame()
+-- GTA may translate the stick into a second, digital edge on the same tick.
+frame(1,.85,nil,0x65F9EC5B)
+local dx,dy,radial=pad.point()
+assert(radial and dx==1 and dy==-1)
+frame(1,.37) expect(0,0,pad.point())
+frame(1,.30) expect(1,0,pad.point())
+frame(1,.43) expect(0,0,pad.point())
+frame(-1,-1) expect(-1,1,pad.point())
+frame(-1,-1) expect(0,0,pad.point())
+pad.gate()
+frame(-1,-1) step(0,0)
+frame() step(0,0)
+frame(0,-1) step(0,1)
+frame(0,-1) step(0,0,.34)
+frame(0,-1) step(0,1,.03)
+frame(0,-1) step(0,1,.12)
+frame(0,1) step(0,-1)
+frame(-1,0) step(-1,0)
+frame(0,0) step(0,0)
+print("PASS independent WASD and pad confirm, radial stick sectors, menu hold, repeat and immediate turn")
+
+frame(.20,.20,.28) pan(0,0) assert(pad.mapZoom(.02)==0)
+frame(.65,0,.53) pan(.5,0) assert(pad.mapZoom(.02)==0)
+frame(1,1,.7) pan(.707,-.707) assert(pad.mapZoom(.02)==1)
+frame(1,1,.46) pan(.707,-.707) assert(pad.mapZoom(.33)==0)
+frame(1,1,.51) assert(pad.mapZoom(.04)==1)
+frame(1,1,1) assert(pad.mapZoom(.16)==1)
+frame(-1,-1,-1) pan(-.707,.707) assert(pad.mapZoom(.02)==-1)
+pad.gate()
+frame(-1,-1,-1) pan(0,0) assert(pad.mapZoom(1)==0)
+frame(1,1,1) pan(0,0) assert(pad.mapZoom(1)==0)
+frame(0,0,.25) pan(0,0) assert(pad.mapZoom(.02)==0)
+frame(0,-1,-1) pan(0,1) assert(pad.mapZoom(.02)==-1)
+frame(0,0,0) pan(0,0) assert(pad.mapZoom(.02)==0)
+held.DPAD_UP=true held.DPAD_LEFT=true held.RB=true
+frame() pan(-.707,-.707) assert(pad.mapZoom(.02)==1)
+frame() pan(-.707,-.707) assert(pad.mapZoom(.02)==0)
+pad.gate()
+frame() pan(0,0) assert(pad.mapZoom(.5)==0)
+table.clear(held)
+frame() pan(0,0) assert(pad.mapZoom(.01)==0)
+tap="DPAD_RIGHT" frame() pan(1,0)
+frame() pan(0,0)
+tap="LB" frame() assert(pad.mapZoom(.02)==-1)
+frame() assert(pad.mapZoom(.02)==0)
+-- The button-only path receives a baseline, followed by a full tap
+-- and release between ticks. Its opener must never move or zoom the map.
+input.pad_connected=function() return false end
+local bridge
+local direct=Controller(input,{padOpen=true},call,function() end,{
+    on=function(_,f) bridge=f end,emit=function() end,
+})
+assert(not direct.hasSticks())
+direct.listen(true,.02)
+local function packet(nav) bridge({down=false,nav=nav}) end
+packet(32+4)
+direct.sample(true,false,.02)
+expect(0,0,direct.mapMove()) assert(direct.mapZoom(.02)==0)
+packet(0)
+direct.sample(true,false,.02)
+packet(32+4) packet(0)
+direct.sample(true,false,.02)
+expect(0,1,direct.mapMove()) assert(direct.mapZoom(.02)==-1)
+direct.sample(true,false,.02)
+expect(0,0,direct.mapMove()) assert(direct.mapZoom(.02)==0)
+print("PASS map pan, RY zoom, bumper fallback, independent gating and DualSense pulses")

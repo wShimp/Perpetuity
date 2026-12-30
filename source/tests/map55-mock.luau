@@ -2579,6 +2579,15 @@ local S=Systems(World,cfg)
 local w=S.new(645)
 local store=w
 local otherKeys={}
+local nameInk={}
+do
+    local rows={}
+    for n=1,41 do
+        local family=if n%2==0 then "Kolt" else "M7"
+        rows[n]="~"..(970000+n).."|GS|1|0|"..family.."|Lena Knox "..n.."|Member"
+    end
+    otherKeys.inPerpetuityJournalV1={table.concat(rows)}
+end
 local loadNumber,loadedSlot,slotReplies=1,"SARC0015",true
 local extraSlots={}
 local target
@@ -2859,6 +2868,7 @@ local fake={
         draw_rect=bounds,draw_line=function(x,y,u,v) bounds(x,y,0,0) bounds(u,v,0,0) end,
         measure_text=measure,draw_text=function(x,y,s,r,g,b,a,id)
             bounds(x,y,measure(s,id))
+            if s:find("^Lena Knox ") then nameInk[s]={r,g,b} end
             table.insert(drawn,s)
         end},
     events={on=function(name,f) listeners[name]=f return 1 end,emit=emit},
@@ -2957,82 +2967,348 @@ assert(not table.find(drawn,"New message from John Dog"),"resume replayed an old
 local view,draw=nil,Interface.draw
 Interface.draw=function(ui,v) view=v draw(ui,v) end
 local function tap(k) advance(1,k) advance(1) end
+local camera=require("./wallcamera60")
+local function overview() camera.overview(view,listeners,sw,sh,advance) end
+local function zoomHere()
+    camera.read(view,tap,advance)
+    assert(view.canvas.active and not view.tabs)
+end
+local function aimAt(id)
+    local c=view.canvas
+    local P=require("../src/wallpointer")
+    local q=c.states[view.tab].pointer
+    for _,a in ipairs(q.hits) do
+        if a.id==id then
+            local x,y=P.screen(c,view.tab,a.x,a.y)
+            c.x+=(x-math.clamp(x,100,1500))/c.z
+            c.y+=(y-math.clamp(y,90,810))/c.z
+            c.pointer.x,c.pointer.y=P.screen(c,view.tab,a.x,a.y)
+            c.pointer.free=true
+            return true
+        end
+    end
+    return false
+end
 tap("F3")
-for _,tab in ipairs({1,3,4,5,6,7}) do
-    assert(view.tab==tab and view.tabs)
-    assert(not table.find(drawn,"Families"))
-    tap("E")
-end
-assert(view.tab==1)
-tap("RIGHT") tap("RIGHT")
-assert(view.tab==4 and view.atlas and not view.atlas.selectedOwner)
-tap("DOWN")
-local owners=view.atlas.order
-assert(view.atlas.selectedOwner==World.player)
-local n=0
-for _,id in ipairs(owners) do
-    if id=="Vacant" then break end
-    if id~=World.player then tap("DOWN") end
-    assert(view.atlas.selectedOwner==id)
-    tap("ENTER")
-    local land=S.command(w,id)
-    assert(view.tree and view.tree.id==id and not view.tree.focus)
-    assert(view.tree.members==w.families[id].men and view.tree.reserve==w.families[id].funds)
-    assert(not table.find(drawn,"View tree"))
-    if #land>0 then
-        local first=view.tree.operation.id
-        local visited={}
-        assert(view.primary=="Set GPS" and #view.tree.pins==#land)
-        for k=1,#land do
-            local op=view.tree.operation
-            assert(not visited[op.id] and table.find(land,op.id) and view.tree.pins[op.index].id==op.id)
-            assert(op.owner==id and op.rate==S.crew.rate(w,op.id) and op.distance and op.site==World.sites[op.id].label)
-            assert(table.find(drawn,op.site) and not view.tree.focus and gpsCalls==0)
-            if not S.located(w,op.id) then assert(op.leader=="Officer unidentified") end
-            visited[op.id]=true
-            tap("DOWN")
-        end
-        assert(view.tree.operation.id==first)
-        tap("DPAD_UP") tap("DPAD_DOWN")
-        assert(view.tree.operation.id==first)
-        tap("RIGHT")
-        for k,i in ipairs(land) do
-            if k>1 then tap("DOWN") end
-            assert(view.tree.focus and view.tree.selected==k and view.tree.posts[k].name==S.displayName(w.bases[i].head))
-            assert(view.tree.operation.id==first)
-            if view.tree.posts[k].unknown then
-                assert(view.tree.posts[k].site=="Location unknown" and view.primary=="Seek lead")
-                if i~=first then assert(not table.find(drawn,World.sites[i].label)) end
+-- Test the painted hub with successful texture draws. The six destination
+-- names are already in the artwork. A missing texture still has its own
+-- text fallback, which the campaign mock exercises separately.
+do
+    local Yard=require("../src/yard")
+    local tabs={[1]="Contracts",[3]="Crew",[4]="Map",[5]="People",[6]="News",[7]="Options"}
+    local order={1,3,4,5,6,7}
+    local grid={{1,5},{3,6},{4,7}}
+    for _,dir in ipairs({{-1,0,3},{1,0,6},{0,-1,1},{0,1,7},{-1,-1,1},{1,-1,5},{-1,1,4},{1,1,7}}) do
+        assert(Yard.move(0,dir[1],dir[2])==dir[3],"center route to "..tabs[dir[3]])
+    end
+    for y,row in ipairs(grid) do
+        for x,id in ipairs(row) do
+            for _,dir in ipairs({{-1,0},{1,0},{0,-1},{0,1}}) do
+                local dx,dy=dir[1],dir[2]
+                local expected=grid[math.clamp(y+dy,1,3)][math.clamp(x+dx,1,2)]
+                assert(Yard.move(id,dx,dy)==expected,tabs[id].." ("..dx..", "..dy..") should lead to "..tabs[expected])
             end
-            n+=1
         end
-        tap("LEFT")
-        assert(not view.tree.focus and view.tree.selected==#land)
-    else
-        assert(not view.tree.operation and not view.primary)
-        tap("ENTER") assert(view.tree and gpsCalls==0)
     end
-    tap("BACKSPACE")
-    assert(view.atlas.selectedOwner==id)
-end
-assert(n==World.siteCount)
-tap("LEFT")
-local seen={}
-for k=1,n do
-    local site=view.atlas.selectedSite
-    assert(site and not seen[site] and view.atlas.selectedOwner==w.bases[site].owner)
-    seen[site]=true
-    if k==1 then
-        tap("ENTER") assert(view.ops[view.selected].id==site)
-        tap("BACKSPACE") assert(view.atlas.selectedSite==site)
+    local function noop() end
+    local function checkHub(id,pad,crewName,alert)
+        local v={tab=if id==0 then 1 else id,aimed=id~=0,pad=pad,crewLabel=crewName,
+            wallFocus="Leonida",wallCount=table.create(7,37),total=49,alert=alert}
+        if pad then v.buttons={accept="A",back="B"} end
+        local expected={Perpetuity=true,Move=true,Open=true,Close=true}
+        expected[if pad then "Stick / D-pad" else "W A S D"]=true
+        expected[if pad then "A" else "Enter"]=true
+        expected[if pad then "B" else "Backspace"]=true
+        if alert then expected[alert]=true
+        elseif crewName=="Pine Ridge" then expected[crewName]=true end
+        local function caption(s)
+            assert(expected[s],"Unexpected or duplicate hub caption: "..tostring(s))
+            expected[s]=nil
+        end
+        local tags={}
+        local function image(name,x,y,w,h)
+            local i=name:match("^tag(%d)$")
+            if i then tags[order[tonumber(i)+1]]={x=x+w/2,y=y+h/2} end
+            return true
+        end
+        local function prompt(x,y,w,key,verb,c,align,big)
+            caption(key)
+            caption(verb)
+        end
+        Yard.home(v,tabs,order,noop,noop,noop,caption,noop,image,0,0,1600,900,{1,1,1},prompt)
+        assert(not next(expected),"Missing hub caption: "..tostring(next(expected)))
+        for y,row in ipairs(grid) do
+            for x,tab in ipairs(row) do
+                local p=assert(tags[tab],tabs[tab].." missing")
+                assert(if x==1 then p.x<800 else p.x>800,tabs[tab].." in wrong column")
+                assert(y==1 or p.y>tags[grid[y-1][x]].y,tabs[tab].." in wrong row")
+            end
+        end
     end
-    tap("DOWN")
+    for _,id in ipairs({0,1,3,4,5,6,7}) do
+        for _,pad in ipairs({false,true}) do
+            checkHub(id,pad)
+            checkHub(id,pad,"")
+            checkHub(id,pad,"Your crew")
+            checkHub(id,pad,"Pine Ridge")
+        end
+    end
+    checkHub(6,false,"Pine Ridge","Incoming raid")
 end
-local site=view.atlas.selectedSite
-tap("RIGHT") assert(view.atlas.selectedOwner==w.bases[site].owner)
-tap("LEFT") assert(view.atlas.selectedSite==site)
-tap("BACKSPACE") tap("BACKSPACE") assert(view.tabs and view.atlas)
-print("PASS Map / all owners / all officer and site routes",n)
+assert(view.tabs and not view.aimed)
+tap("ENTER") assert(view.tabs and not view.aimed and view.canvas.z==1.055,"neutral click must not open a page")
+tap("BACKSPACE") assert(not view.open,"Back on a fresh hub must close it")
+tap("F3")
+-- The actual runtime handler with a locked system pointer. All camera
+-- motion below comes from the input bridge, without manipulating view state.
+do
+    local old=fake.input.pad_axis
+    local axis={}
+    fake.input.pad_axis=function(k) return axis[k] or 0 end
+    local P=require("../src/wallpointer")
+    local c,p=view.canvas,view.pointer
+    local function near(a,b) return math.abs(a-b)<.01 end
+    local function send(dx,dy,wheel,k)
+        local ratio=math.min(sw/1600,sh/900)
+        listeners["inperpetuity.wall.pointer"]({w=sw,h=sh,x=sw/2,y=sh/2,
+            dx=dx*ratio,dy=dy*ratio,wheel=wheel or 0,relative=true})
+        advance(1,k)
+        assert(view.canvas==c and view.pointer==p,"navigation replaced the camera or cursor")
+    end
+    local function to(x,y) send(x-p.x,y-p.y) end
+    local function stop()
+        local x,y=p.x,p.y
+        advance(4)
+        assert(near(p.x,x) and near(p.y,y),"idle magnetic snap")
+    end
+    assert(P.home(c) and c.z==1.055 and not next(c.views) and not c.states[3] and not c.states[4])
+    tap("DPAD_LEFT") assert(c.focus==3)
+    tap("S") assert(c.focus==4)
+    local x,y=p.x,p.y
+    send(27,-14)
+    assert(p.free and near(p.x,x+27) and near(p.y,y-14))
+    tap("DPAD_UP") assert(c.focus==3)
+    x=p.x axis.LX=.9 advance(1) axis.LX=nil
+    assert(p.free and p.x>x) stop()
+    to(798,553) assert(not c.focus and not p.hover)
+    stop()
+    tap("LMB") assert(near(p.x,798) and near(p.y,553) and P.home(c))
+    send(0,0,-9) advance(6)
+    assert(P.home(c) and c.z==1.055 and near(p.x,798) and near(p.y,553))
+    to(800+P.hub[5].x*c.z,450+P.hub[5].y*c.z)
+    assert(c.focus==5 and not c.active and not view.people)
+    x,y=p.x,p.y
+    tap("LMB")
+    assert(c.z==1 and c.active and view.people and near(p.x,x) and near(p.y,y))
+    assert(not c.views[1] and not c.views[3] and not c.views[4] and not c.views[6] and not c.views[7])
+    send(0,0,4) advance(4)
+    assert(c.z==1 and c.focus==5 and c.active)
+    axis.LX=-.8 advance(1) axis.LX=nil assert(p.x<x) stop()
+    to(1005,1) advance(4)
+    to(1010,312)
+    -- The name filter is an in-place control. Releasing LMB must not warp.
+    local hit
+    for _,a in ipairs(c.states[5].pointer.hits) do if a.id=="filters" then hit=a end end
+    assert(hit)
+    x,y=P.screen(c,5,hit.x,hit.y)
+    to(x,y)
+    assert(p.hover=="filters")
+    held="LMB" send(0,0,0,"LMB") held=nil send(0,0)
+    assert(view.find.col==0 and near(p.x,x) and near(p.y,y)) stop()
+    tap("BACKSPACE") assert(view.people and not view.find.col)
+    to(850,626)
+    local before=c.y
+    held="LMB" send(0,0,0,"LMB") send(0,-436)
+    held=nil send(0,0)
+    assert(c.y==before and near(p.x,850) and near(p.y,190))
+    to(820,899) advance(7)
+    assert(c.focus==5 and c.active and view.people)
+    to(35,450) tap("LMB")
+    assert(view.tabs and not next(c.views) and P.home(c))
+    to(800+P.hub[6].x*c.z,450+P.hub[6].y*c.z)
+    tap("LMB") assert(view.news and c.focus==6)
+    send(0,0,-9) advance(4)
+    assert(c.z==1 and not c.views[5] and c.views[6])
+    tap("RMB") assert(view.tabs and P.home(c))
+    for id,tag in pairs(P.hub) do
+        to(800+math.sign(tag.x)*598*c.z,450+(tag.y+math.sign(tag.y)*112)*c.z)
+        assert(c.focus==id and P.home(c),"arrow missed "..id)
+    end
+    to(800-598*c.z,450+348*c.z)
+    tap("LMB") assert(c.active and c.focus==4 and view.explore)
+    to(836,441) send(0,0,1) advance(4)
+    local cam=c.states[4].explore
+    local l,b,g=cam.left,cam.top,gpsCalls
+    assert(cam.z==2)
+    held="LMB" send(0,0,0,"LMB") send(42,-33)
+    assert(c.dragOwner==4 and near(cam.left,l+42) and near(cam.top,b-33),"map did not track the drag")
+    held=nil send(0,0)
+    assert(gpsCalls==g and not cam.selected and c.z==1 and not c.dragOwner)
+    stop()
+    tap("RMB") assert(P.home(c))
+    fake.input.pad_axis=old
+    tap("F3") tap("F3")
+    print("PASS physical event bridge and analog controls / blank stops / fixed sections / pointer-only back / People to News")
+end
+-- Keyboard A and the actual pad A are separate devices.
+local lx,ly=0,0
+fake.input.pad_axis=function(k) return if k=="LX" then lx elseif k=="LY" then ly else 0 end
+local padPressed=fake.input.pad_just_pressed
+fake.input.pad_just_pressed=function(k) return k~="A" and padPressed(k) end
+local routes={{1,"UP"},{3,"LEFT"},{4,"LEFT","DOWN"},{5,"RIGHT","UP"},{6,"RIGHT"},{7,"DOWN"}}
+for _,r in ipairs(routes) do
+    tap("F3") tap("F3") overview()
+    assert(view.tabs and not view.aimed)
+    for j=2,#r do tap(r[j]) end
+    assert(view.tabs and view.tab==r[1] and view.aimed)
+    zoomHere() assert(view.tab==r[1])
+    tap("BACKSPACE") advance(7) assert(view.tabs and view.tab==r[1])
+end
+tap("F3") tap("F3") overview()
+for _,k in ipairs({"Q","E","LB","RB"}) do tap(k) assert(view.tabs and not view.aimed) end
+tap("A") assert(view.tab==3 and view.tabs)
+tap("S") assert(view.tab==4)
+tap("W") assert(view.tab==3)
+tap("D") assert(view.tab==6)
+tap("DPAD_UP") assert(view.tab==5 and view.tabs)
+-- Free pointing preserves spatial coordinates when the stick returns to center.
+lx,ly=-1,0 advance(13) lx,ly=0,0 advance(1)
+assert(view.tab==1 and view.pointer.free,table.concat({view.tab,view.pointer.x,view.pointer.y,tostring(view.pointer.hover)},", "))
+local px=view.pointer.x
+advance(3) assert(view.pointer.x==px)
+assert(view.tabs and not view.canvas.active)
+tap("ENTER") assert(view.inbox and view.canvas.active)
+tap("F3") tap("F3") overview()
+tap("A") assert(view.tab==3 and not view.pointer.free)
+zoomHere()
+assert(view.teamWall and aimAt("cw:name"))
+advance(1)
+assert(view.pointer.hover=="cw:name")
+tap("ENTER") assert(view.teamWall.t.name)
+tap("D") tap("S") tap("A") tap("W")
+assert(view.teamWall.t.name.text=="","directions cannot type")
+tap("ENTER") assert(view.teamWall.t.name.text=="Q")
+tap("BACKSPACE") assert(not view.teamWall.t.name and not w.crewName)
+fake.input.pad_just_pressed=padPressed
+for _,code in ipairs({"fr","es","en"}) do
+    tap("F3") tap("F3") overview() tap("DOWN") zoomHere()
+    assert(view.category==1 and view.featureGroups)
+    for i=1,3 do tap("RIGHT") end
+    for i=1,4 do tap("DOWN") end
+    assert(view.settings and view.selected==18)
+    tap("ENTER") tap("RIGHT") tap("ENTER")
+    assert(w.options.language==code)
+    if code=="fr" then sees("Langue") elseif code=="es" then sees("Idioma") else sees("Language") end
+end
+tap("F3") tap("F3") overview()
+-- Filters and categories operate directly on the list. No directional input opens a panel.
+tap("RIGHT") tap("UP") zoomHere()
+assert(view.people and view.filter==2 and not view.find.col)
+do
+    local c=view.canvas
+    local P=require("../src/wallpointer")
+    local list=view.list
+    local function point(x,y)
+        local u,v=P.screen(c,5,x,y)
+        local k=math.min(sw/1600,sh/900)
+        listeners["inperpetuity.wall.pointer"]({w=sw,h=sh,x=sw/2,y=sh/2,
+            dx=(u-c.pointer.x)*k,dy=(v-c.pointer.y)*k,wheel=0,relative=true})
+        advance(1)
+    end
+    assert(list.count==16 and #view.people==16 and view.total==41 and list.thumb==0)
+    local a,b=nameInk["Lena Knox 1"],nameInk["Lena Knox 2"]
+    assert(a[1]==.99 and a[2]==.62 and a[3]==.26 and b[1]==.93 and b[2]==.87 and b[3]==.37)
+    point(list.x,list.y+72)
+    assert(view.pointer.hover=="people:scroll")
+    local x,y=c.x,c.y
+    held="LMB" advance(1,"LMB")
+    point(list.x,list.y+82)
+    assert(c.dragOwner==5 and view.first==2,"thumb jumped when grabbed off center")
+    point(list.x-48,list.y+list.h-12)
+    assert(c.x==x and c.y==y and view.first==26 and view.people[16].uid==970041)
+    point(list.x,list.y+69)
+    held=nil advance(1)
+    assert(view.first==1 and not c.dragOwner and c.x==x and c.y==y)
+    point(list.x,list.y+list.h-15) tap("LMB")
+    assert(view.first==26)
+    point(list.x,list.y+39) tap("LMB")
+    assert(view.first==1 and view.people[view.selected].uid==970001)
+end
+tap("RIGHT") assert(view.filter==2 and not view.find.col)
+tap("S") assert(view.filter==2 and not view.find.col)
+tap("W") tap("W") assert(view.onFilter)
+tap("ENTER") assert(view.find.col==0)
+assert(#view.people==12 and view.people[view.selected].uid==970001)
+assert(aimAt("person:1") and aimAt("filter:0:+") and aimAt("people:scroll"))
+tap("RIGHT") assert(view.filter==3 and not view.find.enabled)
+tap("LEFT") tap("DOWN") assert(view.find.col==1)
+tap("RIGHT") advance(5)
+assert(view.find.labels[1]=="Name A-Z")
+tap("DOWN") tap("RIGHT") assert(view.find.active and view.find.col==2)
+tap("DOWN") tap("RIGHT") assert(view.find.col==3 and view.find.active)
+tap("BACKSPACE") assert(not view.find.col and not view.record)
+tap("F3") tap("F3") overview()
+-- The Map opens directly. No family index or additional tab blocks the cursor.
+w.seenSites=nil
+tap("LEFT") tap("DOWN") zoomHere()
+assert(view.atlas.sites==0 and not next(view.atlas.owners) and view.explore)
+local projection=require("../src/siteview")
+view.explore.x,view.explore.y=projection.project(World.sites[1])
+tap("ENTER") assert(view.explore and not view.mapSite and not view.siteAction and gpsCalls==0)
+tap("BACKSPACE") advance(7) assert(view.tabs and view.tab==4)
+for i in ipairs(World.sites) do S.discover(w,i) end
+print("PASS hub controls / undiscovered sites have no targets or GPS action")
+zoomHere()
+assert(view.explore and view.explore.z==1 and view.atlas.sites==World.siteCount)
+assert(view.mapPlayer and type(view.mapPlayer.x)=="number" and type(view.mapPlayer.y)=="number","player position on map")
+local cursor=view.explore
+local bx,by=cursor.left,cursor.top
+tap("RIGHT")
+assert(view.mapSite and cursor.left==bx and cursor.top==by)
+local first=view.mapSite.id
+tap("DOWN")
+assert(view.mapSite and view.mapSite.id~=first and cursor.left==bx and cursor.top==by)
+tap("PLUS") assert(cursor.z==2)
+tap("ADD") tap("PLUS") tap("PLUS") assert(cursor.z==8)
+tap("MINUS") tap("SUBTRACT") assert(cursor.z==2)
+tap("MINUS") assert(cursor.z==1)
+local function point(i)
+    cursor.family=nil cursor.away=nil
+    cursor.x,cursor.y=projection.project(World.sites[i])
+    advance(1)
+    assert(view.mapSite and view.mapSite.id==i,World.sites[i].label)
+end
+for id,s in ipairs(World.sites) do
+    if s.retired then continue end
+    point(id)
+    tap("ENTER")
+    assert(view.siteAction==1 and view.primary=="GPS site" and view.explore==cursor)
+    local op=view.mapSite
+    assert(op.id==id and op.owner==w.bases[id].owner and op.rate==S.crew.rate(w,id))
+    assert(op.distance and op.site==s.label and view.familyTip.reserve==w.families[op.owner].funds)
+    if not S.located(w,id) then assert(op.leader=="Officer unidentified") end
+    tap("DOWN") tap("ENTER")
+    assert(view.timeline and view.explore==cursor and view.mapSite.id==id)
+    tap("BACKSPACE") tap("BACKSPACE")
+    assert(view.explore==cursor and not view.siteAction and not view.timeline)
+end
+for _=1,40 do
+    if cursor.family then break end
+    tap("LEFT")
+end
+assert(cursor.family)
+for _=1,#S.teams do tap("UP") end
+for i,id in ipairs(view.atlas.order) do
+    if id=="Vacant" then break end
+    if i>1 then tap("DPAD_DOWN") end
+    assert(cursor.family==id and view.familyTip.id==id and not view.mapSite)
+    assert(view.familyTip.siteCount==view.atlas.counts[id])
+    assert(view.familyTip.members==w.families[id].men and view.familyTip.reserve==w.families[id].funds)
+    assert(gpsCalls==0 and not view.tree and not view.legend)
+end
+tap("RIGHT")
+assert(view.mapSite and not cursor.family)
+print("PASS one Map / all owner summaries / every site and inline history",World.siteCount)
 
 -- Counts use verified roster identities and then the frozen takeover roster.
 local siteUI=require("../src/siteview")
@@ -3080,21 +3356,52 @@ rtView.actors={
     {role="raider",owner=other,killed=true},{role="raider",owner=other},
 }
 card=readCard(140)
-assert(card.action=="Turf war" and card.attackers==2 and card.remaining==1 and card.incoming==5)
+assert(card.action=="Turf war" and card.attackers==2 and card.remaining==1 and card.incoming==nil)
 assert(card.status=="Leader wounded")
 local labels={}
 local function noop() end
 siteUI.draw(card,function(size) return size end,function(str) return #str*8 end,noop,noop,noop,
     function(str) labels[str]=true end,{draw=noop},{})
-assert(labels["2 raiders standing"] and labels["1 defender standing"] and labels["5 incoming"])
+assert(labels["Attackers  2"] and labels["Defenders  1"] and not labels["5 waiting"])
 rtView.actors[5].prone=nil
-assert(readCard().attackers==3 and readCard().incoming==5)
+assert(readCard().attackers==3 and not readCard().incoming)
 w.war.leaderDown=true
 zone.raiders=11
 for _,p in ipairs(rtView.actors) do p.down=true end
 card=readCard()
-assert(card.attackers==0 and card.remaining==0 and card.incoming==0 and card.status=="Leader down")
+assert(card.attackers==0 and card.remaining==0 and not card.incoming and card.status=="Leader down")
 assert(w.war.defeated==3)
+do
+    local was=zone.owner
+    local function readWar()
+        local data=readCard()
+        local out={}
+        siteUI.draw(data,function(size) return size end,function(str) return #str*8 end,noop,noop,noop,
+            function(str) out[str]=true end,{draw=noop},{})
+        return data,out
+    end
+    w.war={site=3,attacker=World.player,wave=8,released=4,defeated=0,lost=5,leaderDown=true}
+    zone.battle=World.player zone.raiders=0 zone.priorLosses=0 zone.entryBlocked=true zone.unseen=true
+    rtView.actors={{role="guard",owner=was},{role="guard",owner=was}}
+    local state,out=readWar()
+    assert(out["You attack"] and out["Your crew  0"] and out["Defenders  2"] and out["Their leader down"])
+    assert(not state.incoming and not state.reserve and not out["4 waiting / 4 later"] and state.hint=="Approach blocked. Retrying deployment")
+    zone.entryBlocked=nil
+    zone.raiders=1 table.insert(rtView.actors,{role="raider",owner=World.player})
+    state,out=readWar()
+    assert(out["Your crew  1"] and not out["3 waiting / 4 later"] and state.hint=="Clear the defenders")
+    zone.owner=World.player w.bases[3].owner=zone.owner zone.battle=was w.war.attacker=was
+    rtView.actors={{role="guard",owner=World.player},{role="raider",owner=was}}
+    state,out=readWar()
+    assert(out["You defend"] and out["Your crew  1"] and out["Attackers  1"] and out["Your leader down"])
+    assert(state.id==was and state.hint=="Repel the attackers")
+    zone.owner=was w.bases[3].owner=was zone.unseen=nil w.war=nil
+    w.bases[3].tasks="1/2" rtView.regroupAt=3
+    state,out=readWar()
+    assert(out["Takeover won"] and out["Objectives 1/2"] and state.hint:find("regrouping"))
+    w.bases[3].tasks=nil rtView.regroupAt=nil
+    print("PASS Parlor Apartments / confirmed fighters only / both player roles / pending win")
+end
 zone.battle=nil zone.raiders=nil zone.priorLosses=nil
 local owner=zone.owner
 w.war=nil
@@ -3112,52 +3419,154 @@ local pins=siteUI.pins(World,all)
 for k,pin in ipairs(pins) do
     for j=1,k-1 do
         local q=pins[j]
-        local x=(pin.x-q.x)*.022+pin.dx-q.dx
-        local y=(q.y-pin.y)*.022+pin.dy-q.dy
+        local x=(pin.x-q.x)*.01925+pin.dx-q.dx
+        local y=(q.y-pin.y)*.01925+pin.dy-q.dy
         assert(x*x+y*y>12*12,"overlapping pins")
     end
 end
-tap("DOWN") tap("DOWN") tap("ENTER")
-local id=view.tree.id
-local target=view.tree.operation.id
+local target=3
+local id=w.bases[target].owner
 local input={tab=4,open=true,fam=table.find(S.teams,id),familySite=target}
 local request={owner=id,id=target}
 assert(siteUI.requestedSite(request,input,w,S,{})==target)
 local base=w.bases[target]
+point(target) tap("ENTER")
+local direct={tab=4,open=true,ops=1,explore=cursor}
+assert(siteUI.requestedSite(target,direct,w,S,{target})==target)
 base.owner=World.player
 assert(not siteUI.requestedSite(request,input,w,S,{}))
-advance(1)
-assert(view.tree.operation.id~=target and #view.tree.pins==#S.command(w,id))
+assert(not siteUI.requestedSite(target,direct,w,S,{target}))
+advance(2)
+assert(not view.siteAction and not view.explore.selected and view.mapSite.owned)
 base.owner=id
 advance(1)
--- Your own sites point to the correct known manager, independently of rank order.
-tap("BACKSPACE")
-local ix=table.find(view.atlas.order,id)
-for i=2,ix do tap("UP") end
-assert(view.atlas.selectedOwner==World.player)
-local b1,b2=w.bases[all[1]],w.bases[all[2]]
-local firstOwner,secondOwner=b1.owner,b2.owner
-b1.owner,b2.owner=World.player,World.player
-tap("ENTER")
-for k=1,2 do
-    local tree=view.tree
-    assert(tree.posts[tree.selected].site==tree.operation.site and tree.operation.owned,tree.id.." "..tree.posts[tree.selected].site.." / "..tree.operation.site.." owned "..tostring(tree.operation.owned).." owner "..tree.operation.owner)
-    tap("DOWN")
-end
-tap("BACKSPACE")
-b1.owner,b2.owner=firstOwner,secondOwner
-for i=2,ix do tap("DOWN") end
-tap("ENTER")
-assert(view.tree.id==id)
+point(target) tap("ENTER")
 refuseGPS=true
 tap("ENTER")
-assert(view.open and view.tree.operation.warning and gpsCalls==0)
+assert(view.open and view.warning and gpsCalls==0 and view.explore==cursor)
 refuseGPS=false
-tap("DPAD_DOWN")
-local op=view.tree.operation
-assert(not op.warning and op.leader=="Officer unidentified" and not w.seek)
+tap("DPAD_DOWN") tap("DPAD_UP")
+local op=view.mapSite
+assert(not view.warning and op.leader=="Officer unidentified" and not w.seek)
 w.options.sites=false
 tap("A")
 local b=blips[selectedIcon]
 assert(gpsCalls==1 and b and b.x==World.sites[op.id].x and b.y==World.sites[op.id].y and not w.seek)
-print("PASS family GPS / selected operation / hidden blips / takeover / failed route retry")
+print("PASS Map GPS / selected operation / hidden blips / takeover / failed route retry")
+
+-- A pre-discovery campaign can have working businesses and no visit IDs.
+-- Walk the same route from the painted map to a real marker request.
+do
+    advance(6)
+    w.seenSites=nil
+    w.options.sites=true
+    local owned=1
+    w.bases[owned].owner=World.player
+    tap("F3") overview() tap("LEFT") tap("DOWN") zoomHere()
+    cursor=view.explore
+    assert(view.atlas.sites==1 and view.atlas.counts.Crew==1 and view.known[owned])
+    point(owned)
+    assert(view.mapSite.owned and view.familyTip.id==World.player and view.familyTip.siteCount==1)
+    -- A second acquisition changes the visible set without a visit.
+    w.bases[2].owner=World.player
+    advance(2)
+    assert(view.atlas.sites==2 and view.known[2])
+    local dest=World.sites[owned]
+    tap("RIGHT")
+    tap("PLUS") tap("PLUS") tap("PLUS")
+    assert(cursor.z==8,"three map steps must magnify the terrain")
+    cursor.x,cursor.y=projection.project(World.sites[4])
+    tap("ENTER")
+    assert(view.explore and not view.mapSite and not view.siteAction and gpsCalls==1)
+    point(owned)
+    tap("ENTER")
+    assert(view.atlas.sites==2 and view.mapSite.id==owned and view.siteAction==1)
+    tap("ENTER")
+    local pin=blips[selectedIcon]
+    assert(gpsCalls==2 and pin and pin.x==dest.x and pin.y==dest.y)
+    assert(not w.seenSites and not view.open)
+    print("PASS owned operations without visit IDs / visibility refresh / cursor / GPS")
+end
+
+-- Crossing the short space out to a site command must not pick another
+-- pin, run the action on hover or send the cursor to the right column.
+do
+    advance(6)
+    tap("F3")
+    local c=view.canvas
+    local P=require("../src/wallpointer")
+    tap("DPAD_LEFT") tap("DPAD_DOWN") zoomHere()
+    local initial=gpsCalls
+    local function aim(x,y)
+        c.pointer.x,c.pointer.y=P.screen(c,4,x,y)
+        c.pointer.free=true
+        advance(2)
+    end
+    local function pin(i)
+        local a=view.canvas.states[4].explore
+        local x,y=projection.project(World.sites[i])
+        aim(a.left+2*x,a.top+2*y)
+        assert(view.popup and view.popup.id==i and not view.explore.selected,"hover missed "..i)
+        return view.popup
+    end
+    local function cross(q,n)
+        local goal=q.y+q.head+(n-.5)*39
+        local x=q.x+q.w/2
+        for j=1,8 do
+            aim(q.px+(x-q.px)*j/8,q.py+(goal-q.py)*j/8)
+            assert(view.popup and view.popup.id==q.id,"lost popup in bridge")
+        end
+        assert(view.siteAction==n and gpsCalls==initial and not view.timeline)
+    end
+    for i=1,2 do
+        local q=pin(i)
+        assert(q.x>=248 and q.x+q.w<=1076 and q.y>=26 and q.y+q.h<840)
+        cross(q,4)
+        aim(1150,360)
+        assert(not view.popup and not view.siteAction and not view.mapSite)
+    end
+    local q=pin(1)
+    cross(q,2)
+    tap("LMB")
+    assert(view.timeline and view.popup and view.mapSite.id==1 and gpsCalls==initial)
+    tap("BACKSPACE")
+    aim(1150,360)
+    q=pin(2)
+    cross(q,1)
+    tap("LMB")
+    local pin=blips[selectedIcon]
+    local dest=World.sites[2]
+    assert(gpsCalls==initial+1 and pin and pin.x==dest.x and pin.y==dest.y)
+    print("PASS map pin hover / bridge / leave / contextual history / deliberate GPS click")
+end
+
+-- GTA keeps running while the wall owns input. No in-game time or unpaid
+-- earnings may advance in Perpetuity, even across an entire day of reading.
+do
+    advance(6)
+    local before,world,job,money=w.t,w.world,w.job,w.pending
+    local pay=w.payAt-game
+    tap("F3")
+    assert(view.open and view.canvas)
+    local stamp=view.wallTime
+    for _=1,12 do
+        game+=7200
+        advance(3)
+    end
+    assert(view.wallTime>stamp and w.t==before and w.world==world and w.job==job)
+    assert(paused==0 and w.pending==money and w.payAt-game==pay)
+    -- A repeated world clock and zero dt must not freeze the wall clock.
+    local at=view.wallTime
+    realTime+=80
+    tick(0)
+    render()
+    assert(view.wallTime>at and w.t==before)
+    game+=900
+    tap("F3")
+    assert(not view.open and w.t>before and w.t-before<.3 and w.world==world)
+    assert(w.payAt-game==pay and w.pending==money and paused==0)
+    game+=3
+    advance(1)
+    assert(w.world==world+3)
+    print("PASS wall holds campaign, job and payday / zero-dt UI / resume without catch-up")
+end

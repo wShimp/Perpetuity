@@ -123,3 +123,31 @@ w.t=26
 raid.advance(w,s,rt,active,pos,engage)
 assert(not orders.extra and shots.e=="a","expired identity was still eligible")
 print("PASS Independent raid, Crew reciprocal support, bounded extra pairing, stale opponents and return to wave")
+
+do
+    local scene={owner="Crew",i=11,battle="S4S",roster={}}
+    local a={h="a",owner="S4S",role="raider"}
+    local guard={h="d",owner="Crew",role="guard",identity={uid=71}}
+    scene.roster.a=a scene.roster.d=guard
+    local state={actors={a,guard},me="player",x=0,y=0,z=0}
+    local war={site=11,uid=15,attacker="S4S"}
+    local base={head={uid=15},owner="Crew"}
+    local live={t=500,war=war}
+    clear=true blocked.a=false positions.a={-3,4,0}
+    shooting.d=true current.d="other"
+    raid.advance(live,scene,state,call,pos,engage)
+    live.t+=1
+    raid.advance(live,scene,state,call,pos,engage)
+    assert(not guard.foughtFor)
+    current.d="a" live.t+=1
+    raid.advance(live,scene,state,call,pos,engage)
+    assert(guard.foughtFor==war and not a.foughtFor)
+    local recorded=0
+    local function credit(p,i) assert(p.uid==71 and i==11) recorded+=1 end
+    local function finish() raid.remember(scene,war,base,"Crew",function() return true end,function() return false end,credit) end
+    base.owner="S4S" finish() assert(recorded==0)
+    base.owner="Crew" guard.prone=true finish() assert(recorded==0)
+    guard.prone=false guard.foughtFor=war guard.identity.uid=72 finish() assert(recorded==0)
+    guard.identity.uid=71 guard.foughtFor=war finish() finish() assert(recorded==1)
+    print("PASS named defender credit only on confirmed opposition, unchanged owner and surviving identity")
+end

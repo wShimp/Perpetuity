@@ -75,10 +75,8 @@ function M.draw(q,rect,line,dot,label,paragraph,face,fit,colors,locator,ink,whit
     fit(q.site.label,730,193,660,white,39)
     dot(740,270,7,accent)
     label(q.label,759,255,620,accent,face(24,true))
-    line(730,316,1386,316,rule)
     row(353,"Crew reserves",dollars(q.funds),white)
     row(412,"Deployment",dollars(-q.price),gold)
-    line(730,472,1386,472,rule)
     row(505,"After deployment",dollars(q.funds-q.price),if q.funds<q.price then red else mint)
     if q.message then
         paragraph(q.message,731,597,651,gold,face(24),32,4)

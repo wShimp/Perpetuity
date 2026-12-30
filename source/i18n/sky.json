@@ -1,0 +1,118 @@
+{
+  "Sky": [
+    "Bleu ciel",
+    "Celeste"
+  ],
+  "START": [
+    "DÉBUT",
+    "INICIO"
+  ],
+  "NOW": [
+    "ACTUEL",
+    "AHORA"
+  ],
+  "NET": [
+    "ÉCART",
+    "NETO"
+  ],
+  "Zoom in": [
+    "Agrandir",
+    "Acercar"
+  ],
+  "Zoom out": [
+    "Réduire",
+    "Alejar"
+  ],
+  "Pan": [
+    "Déplacer",
+    "Desplazar"
+  ],
+  "Wall": [
+    "Mur",
+    "Muro"
+  ],
+  "Choose a wall": [
+    "Choisir un mur",
+    "Elige un muro"
+  ],
+  "Hold confirm for live view": [
+    "Maintenir Valider pour le direct",
+    "Mantén confirmar para ver en directo"
+  ],
+  "Hold Enter for live view": [
+    "Maintenir Entrée pour le direct",
+    "Mantén Intro para ver en directo"
+  ],
+  "Up    Wall        Down    Results": [
+    "Haut    Mur        Bas    Résultats",
+    "Arriba    Muro        Abajo    Resultados"
+  ],
+  "Select letters below": [
+    "Choisir les lettres ci-dessous",
+    "Elige las letras de abajo"
+  ],
+  "Letter": [
+    "Lettre",
+    "Carta"
+  ],
+  "Inbox": [
+    "Boîte de réception",
+    "Bandeja de entrada"
+  ],
+  "Oldest letter": [
+    "Première lettre",
+    "Primera carta"
+  ],
+  "Locate": [
+    "Localiser",
+    "Localizar"
+  ],
+  "Oldest story": [
+    "Première nouvelle",
+    "Primera noticia"
+  ],
+  "Campaign saving": [
+    "Sauvegarde",
+    "Guardado"
+  ],
+  "Letters": [
+    "Lettres",
+    "Cartas"
+  ],
+  "Sites held": [
+    "Sites contrôlés",
+    "Zonas propias"
+  ],
+  "Travel": [
+    "Naviguer",
+    "Recorrer"
+  ],
+  "Branch": [
+    "Embranchement",
+    "Rama"
+  ],
+  "D-pad up": [
+    "Croix haut",
+    "Cruceta arriba"
+  ],
+  "Sort": [
+    "Tri",
+    "Ordenar"
+  ],
+  "Categories": [
+    "Catégories",
+    "Categorías"
+  ],
+  "WANTED": [
+    "RECHERCHÉ",
+    "SE BUSCA"
+  ],
+  "Open map": [
+    "Ouvrir la carte",
+    "Abrir mapa"
+  ],
+  "No sites": [
+    "Aucun site",
+    "Sin sitios"
+  ]
+}

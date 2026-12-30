@@ -3036,19 +3036,35 @@ local saved=Mail.storage(w)
 Mail.restore(saved)
 local manager=assert(S.crew.find(saved,uid))
 assert(manager.name==name and manager.guardModel==look and World.isWoman(manager))
-local function arrive()
+local function arrive(uniform)
     player.x,player.y,player.z=op.x+21,op.y,op.z
     local before=ids
     advance(60)
     assert(ids==before+2,"expected one manager and one sentry")
     local leader=entities[string.format("%016d",before+1)]
-    assert(leader and leader.model:upper()==look and leader.team==777)
+    assert(leader and leader.model:upper()==(if uniform then uniform[2]:upper() else look) and leader.team==777)
+    if uniform then
+        local sentry=entities[string.format("%016d",before+2)]
+        assert(sentry and (sentry.model:upper()==uniform[1]:upper() or sentry.model:upper()==uniform[2]:upper()))
+    end
     assert(w.bases[i].head.uid==uid and w.bases[i].head.name==name)
     player.x+=450 advance(8)
 end
 arrive()
 arrive()
 print("PASS same female manager after assignment, save, departure and return")
+w.crewLook,w.crewDress=6,2
+S.crew.identity(w)
+local uniforms=World.groups.Crew.outfits
+assert(uniforms and #uniforms==2)
+arrive(uniforms)
+for _,id in ipairs(uniforms) do loaded[id]=true end
+for n=1,40 do assert(table.find(uniforms,appearances.appearance("Crew",2,n,30))) end
+w.crewLook,w.crewDress=nil,nil
+S.crew.identity(w)
+arrive()
+assert(w.bases[i].head.guardModel==look)
+print("PASS matching guards, matching female manager, original appearance restored on return")
 -- Mixed attacking and defending units use the normal combat and role paths.
 cfg.wars=true w.warAt=w.t+3000
 local k=30

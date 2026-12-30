@@ -180,7 +180,13 @@ return function(w,journal,rt,call,pos,hit)
                         from[5]={buffer.readf32(impact,0),buffer.readf32(impact,4),buffer.readf32(impact,8)}
                     end
                 end
-                local pose=Figure.capture(call,h,animal,from,bx,by,bz,tag and bone)
+                -- A burst can hit several people on the same update. Keep every
+                -- verified hit, but limit fresh full-skeleton reads to one actor.
+                local pose
+                if not rt.lightReports and (rt.poseTick~=w.t or rt.poseActor==h) then
+                    rt.poseTick,rt.poseActor=w.t,h
+                    pose=Figure.capture(call,h,animal,from,bx,by,bz,tag and bone)
+                end
                 if tag or pose then
                     -- A fresh observation is the only time we sample severity.
                     -- A later death, recovery or roster state cannot rewrite a hit.

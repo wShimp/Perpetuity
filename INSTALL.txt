@@ -1,38 +1,52 @@
-PERPETUITY   /   0.5.16 ALPHA
+PERPETUITY   /   0.6.0 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
-This alpha is for playtesting. Expect bugs. Back up your saves and any
-existing Perpetuity campaign before you play.
+Expect bugs. Controls, site behavior and native storage interactions still
+need testing in game. Try a separate Story slot with Per save enabled.
+The ZIP keeps Alpha in its filename for compatibility with older updaters.
 
 QUICK INSTALL AND UPDATES
 
 1. Close the game and runner. Back up your Story Mode saves and the
    runner's scripts\.data folder together. Check other mods sharing VISE.
 
-2. To enable Setup updates, replace installers through 0.5.13 once from
+2. Already have Setup 0.5.14 or later? Use that copy and go to step 3.
+   Setup downloads the new installer and mod for you.
+
+   For the offline ZIP, choose Extract All. Run Install Perpetuity.exe
+   beside the Files folder. Older installers may reject the new scripts.
+   Select your runner and bundled VISE 1.2.2, then click Install or Update.
+   This works offline. Skip to step 4.
+
+   For a first online install or Setup older than 0.5.14, get Setup from
    https://github.com/wShimp/Perpetuity/releases
    Keep Install-Perpetuity.exe somewhere convenient. You can pin it to
-   Start. The copy named Install Perpetuity.exe in this ZIP is identical.
+   Start. Check the offered version before installing.
 
 3. Open the installer, select the runner your launcher actually starts,
-   then click Check for updates. Review the release notes and choose
+   then click Check for updates. Approve the Setup update and restart
+   if prompted. Once Setup reopens, review the release notes and choose
    Install or Update to the offered version. Setup retrieves the Windows
    ZIP from the public GitHub release and checks its SHA-256 against both
    GitHub and the checksum at the release tag. No GitHub login is needed.
    If VISE needs to change, confirm the shared runtime update separately.
 
-   For an offline install, choose Extract All. Open Install Perpetuity.exe beside
-   the Files folder. Use the blue install or update button directly.
-   If GitHub is unavailable, this works without an internet connection.
-
 4. Start Story Mode. In free roam press F3 or hold R3 and tap D-pad Down.
-   If you changed the hotkey, use your chosen key. Check Options for the
-   installed version.
+   Use your chosen key if you changed the hotkey. Move with the mouse
+   or left stick, or tap WASD, arrows or D-pad to snap between controls.
+   Click or press Enter, A or Cross to open a section. Use the wheel
+   or right stick over either map to zoom or in News to scroll.
+   Backspace, B or Circle goes back. The menu hotkey closes the wall.
+   When the VISE phone bridge is available, the Perpetuity app on
+   the in-game phone opens the same wall. Look for the crowned skunk.
+   Check Options for the installed version. Options > System > Language
+   offers English, French and Spanish. Some text may remain in English.
 
    In Options > Gameplay, choose Contracts only or turn individual
-   features on or off for this save slot.
+   features on or off for this campaign. Options > System > Campaign
+   saving lets you link saves. Read Player guide.md before changing this.
 
-In the game, select Options > Check for updates to see the latest
+In the game, select Options > System > Check for updates to see the latest
 Windows release and a preview of its notes. Perpetuity contacts GitHub
 only when you select this option. You can keep playing offline.
 
@@ -48,7 +62,7 @@ the new EXE goes into Online Setup beside the original Files folder.
 Use that EXE for future online updates. If verification or restart fails,
 get a fresh standalone copy from the release page. Keep antivirus enabled.
 
-The ZIP includes the Perpetuity mod and the VISE 0.9.7 components it uses.
+The ZIP includes the Perpetuity mod and the VISE 1.2.2 components it uses.
 It works offline. You supply the game and a compatible runner. You don't
 need to install VISE Trainer, ViceHook, TrueKeys or Kerosene separately.
 The setup app uses the Windows .NET Framework 4.8 and is unsigned.
@@ -95,20 +109,26 @@ Choose this option again each time you reopen Setup.
 Latest (standalone default) downloads the official Windows runner bundle
 from letilav0/VISE on GitHub, checks its release digest and reads only the
 12 required files. Matching files do not guarantee in-game compatibility.
-Keep (offline ZIP default) preserves recognized recent builds including
-0.9.8. Fresh offline installs and recognized 0.9.1 or 0.9.5 upgrades use
-the bundled 0.9.7. Confirm shared changes only after checking other mods.
+Bundled VISE (offline ZIP default) installs 1.2.2 on a clean runner or
+upgrades verified complete sets from 0.9.1, 0.9.5, 0.9.7 through 0.9.10,
+1.0.0, 1.0.1, 1.1.0, 1.2.0 and 1.2.1. Check other mods before
+confirming shared changes.
+To keep your current working installation, choose Perpetuity only.
 
-If the newest build fails, close the runner, reopen Setup, select Roll
-back VISE to known good build (0.9.7), then Verify / repair or Repair
-installation. Re-select Keep on subsequent runs to stay on that version.
+Restore bundled VISE 1.2.2 returns a verified newer installation to
+version 1.2.2. For an earlier version, use the dated backup and its
+restore.txt with the runner closed.
 If verification fails, leave xinput1_4.dll in place. Setup can compare
 the installed files with the latest release or an original matching VISE
 Windows runner ZIP verified against GitHub. Mixed or unknown loaders must
 be resolved with the loader provider or in a clean runner before rollback.
 
-Setup installs the scripts, fonts, seven sounds and InPerpetuity.asi.
-It retires recognized older InPerpetuityBank.asi and InPerpetuitySlots.asi
+The full offline package has 66 payload files. Twelve belong to VISE.
+The 54 Perpetuity files include InPerpetuity.asi, ten scripts, 26 wall
+images, seven sounds, six fonts and four font licenses. Install all
+ten scripts together even if you use English.
+
+Setup retires recognized older InPerpetuityBank.asi and InPerpetuitySlots.asi
 helpers. It updates the required vise.ini keys while keeping unrelated
 settings and any higher storage limit. It leaves your game saves, campaign,
 trainer, other mods and runner executable in place.
@@ -123,17 +143,20 @@ It never launches the game or runs code from the downloaded ZIP.
 MANUAL INSTALL
 
 1. Close the game and runner. Back up existing files first.
-2. For the 0.5.9 bundle, use Quick Install above to verify and upgrade
+2. For an existing runner, use Quick Install to verify and upgrade
    shared files automatically. For a clean runner, merge the contents
    of Files\VISE into the runner folder. This includes xinput1_4.dll,
    vise_core.dll, profiles, plugins and scripts. Skip this step
-   for a complete VISE 0.9.7 installation.
+   for a complete VISE 1.2.2 installation.
    Do not overwrite another loader, mix VISE versions or replace whole
    folders. Preserve existing libraries and scripts\.data.
 3. Move old InPerpetuityBank.asi and InPerpetuitySlots.asi files out of
    plugins. Merge Files\Perpetuity\plugins and Files\Perpetuity\scripts
    into the runner's matching folders. Check that you now have
-   plugins\InPerpetuity.asi and scripts\InPerpetuity.luau there.
+   plugins\InPerpetuity.asi, scripts\InPerpetuity.luau and the nine
+   inperpetuity_*.luau libraries listed under Remove Perpetuity.
+   Check scripts\InPerpetuityWalls for all 26 PNGs. Keep the audio
+   and font folders alongside it.
 4. Create or edit vise.ini beside the runner executable. Merge these
    keys into their existing sections. Keep a higher max_storage_bytes
    value if one is already set. Keep existing frame_gen_compat settings.
@@ -155,7 +178,15 @@ Make sure the selected runner is the one you started. Look in its vise.log
 for the Perpetuity loading message. If the log is missing, confirm VISE
 is loading in that runner. If Perpetuity is waiting for a slot, load a
 Story Mode save, leave info logging enabled and check that the single
-combined plugin is present. The campaign is separate for each save slot.
+combined plugin is present. Campaigns are separate by default.
+If the log reports no HUD callback, check plugins\vise-menu.asi when
+using external frame generation. A missing HUD releases controls.
+
+The minimal bundle uses the in-game HUD. VISE 1.2.2 can also present
+the HUD through the optional vise-menu plugin with frame generation.
+Setup leaves existing frame_gen_compat choices alone. If the menu
+flashes or closes, check the VISE version, overlay and frame generation
+settings before changing your save or campaign.
 
 REMOVE PERPETUITY
 
@@ -166,8 +197,22 @@ Close the game. Remove only these entries from the runner folder.
   scripts\lib\inperpetuity_content.luau
   scripts\lib\inperpetuity_crew.luau
   scripts\lib\inperpetuity_people.luau
-  scripts\InPerpetuityAudio
-  scripts\InPerpetuityFonts
+  scripts\lib\inperpetuity_world.luau
+  scripts\lib\inperpetuity_words.luau
+  scripts\lib\inperpetuity_stories.luau
+  scripts\lib\inperpetuity_letters.luau
+  scripts\lib\inperpetuity_handwriting.luau
+  scripts\lib\inperpetuity_gameplay.luau
+
+In scripts\InPerpetuityAudio, scripts\InPerpetuityFonts and
+scripts\InPerpetuityWalls, remove only files matching the names in
+the corresponding Files\Perpetuity\scripts folders from your ZIP.
+Remove each folder only if empty. The 26 wall images are
+
+  brick.png, burst.png, code.png, gang.png, john.png, king.png, lettering.png, map.png, mast.png,
+  news-hand.png, news-mark.png, news.png, newsprint.png, paper.png, people.png,
+  shrimp.png, swipe.png, tag0.png, tag1.png,
+  tag2.png, tag3.png, tag4.png, tag5.png, tape.png, terrain.png and yard.png.
 
 Keep scripts\.data to retain your campaign. Leave shared VISE files in
 place if other mods use them. If you began with a completely clean runner,

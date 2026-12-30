@@ -2582,7 +2582,8 @@ local otherKeys={}
 local loadNumber,loadedSlot,slotReplies=1,"SARC0015",true
 local extraSlots={}
 local target
-local tick,render,unload,logs,key
+local tick,unload,logs,key
+local hud={handlers={}}
 local time,game,bank,ids,mission=0,20000,1000,2,false
 local p=string.rep("a",16)
 local site=World.sites[3]
@@ -2856,7 +2857,10 @@ local fake={
         return true
     end},
     native={resolve=function() return 1 end,call=native,available=function() return true end},
-    ui={on_hud=function(fn)render=fn end,viewport_size=function() return sw,sh end,
+    ui={on_hud=function(fn)
+            assert(not hud.started and #hud.handlers<8,"HUD registration outside VISE limits")
+            table.insert(hud.handlers,fn)
+        end,viewport_size=function() return sw,sh end,
         load_font=function(path,size) return size end,
         draw_rect=bounds,draw_line=function(x,y,u,v) bounds(x,y,0,0) bounds(u,v,0,0) end,
         measure_text=measure,draw_text=function(x,y,s,r,g,b,a,id)
@@ -2883,6 +2887,7 @@ local messages={}
 fake.log=function(s) logs=s table.insert(messages,s) end
 local nav,npc,input,gameKit=getLibs(fake)
 Start(fake,World,cfg,S,Interface,nav,npc,input,gameKit)
+hud.started=true
 local function advance(n,k)
     key=k
     for _=1,n do
@@ -2894,7 +2899,13 @@ local function advance(n,k)
         tick(0.125)
         assert(not badPad,"Unexpected PAD arguments for "..tostring(badPad))
         drawn={}
-        render()
+        hud.paints=0
+        for _,handler in ipairs(hud.handlers) do
+            hud.current=handler
+            handler()
+        end
+        hud.current=nil
+        assert(hud.paints<=1,"multiple HUD handlers painted one frame")
         key=nil
         assert(not table.find(drawn,"Perpetuity paused"),tostring(logs))
     end
@@ -3000,3 +3011,282 @@ state.camera=nil state.clock=600
 assert(service.targetReady(fake.native.call,state,actor),"valid NPC target query blocked by invalid interaction")
 assert(not service.targetReady(fake.native.call,state,string.rep("\0",16)))
 print("Cold load, start conditions, logs, timers, F3 and target checks passed")
+-- A bank can accept a deposit even when its deferred reply never arrives.
+-- Lose only the answer, then try the late answer again on a later payday.
+do
+    advance(1,"F3")
+    local send=fake.events.emit
+    local missing
+    fake.events.emit=function(name,q)
+        local n=send(name,q)
+        if name=="inperpetuity.bank.request" then
+            missing=result
+            result=nil
+        end
+        return n
+    end
+    w.pending=640 w.payAt=game
+    local initial=bank
+    advance(5)
+    assert(missing and w.transfer and w.transfer.id==missing.id and bank==initial+640)
+    fake.events.emit=send
+    -- A player may enter Crew before the answer arrives. Even with the
+    -- game timer stopped, settle the submission once and retry only the
+    -- campaign write. Both gates must unblock while the wall stays open.
+    repeated=true
+    advance(1,"F3") sees("Options")
+    local posted=fake.storage.set
+    local writes,at=0,w.t
+    fake.storage.set=function(k,v)
+        if k=="SARC0015."..cfg.saveKey and not v.transfer then
+            writes+=1
+            if writes==1 then return false end
+        end
+        return posted(k,v)
+    end
+    for _=1,124 do realTime+=125 advance(1) end
+    assert(w.t==at and not w.transfer and writes==1 and store.transfer and credits==1)
+    for _=1,42 do realTime+=125 advance(1) end
+    assert(w.t==at and writes==2 and not store.transfer and store.banked==640 and credits==1)
+    sees("Options")
+    fake.storage.set=posted
+    repeated=false
+    advance(1,"F3")
+    advance(146)
+    assert(not w.transfer and w.pending==0 and w.banked==640 and not w.receipt)
+    assert(credits==1 and not store.transfer and store.pending==0 and store.banked==640)
+    listeners["inperpetuity.bank.result"](missing)
+    w.pending+=37 game+=86400
+    advance(5)
+    assert(credits==2 and bank==initial+677 and w.banked==677 and w.receipt.amount==37)
+    assert(w.pending==0 and not w.transfer)
+    -- Older campaigns could contain an unresolved request with additional
+    -- earnings. Settle only the old amount, including after repeated loads.
+    w.pending=100 w.transfer={amount=40,before=bank,id=41}
+    for _=1,2 do
+        loadNumber+=1
+        advance(42)
+        assert(not store.transfer and store.pending==60 and store.banked==717 and store.receipt.amount==37)
+        assert(credits==2 and bank==initial+677)
+    end
+    print("PASS lost bank reply, late receipt ignored, fresh payday and two legacy reloads")
+end
+
+-- Independent phone launch and menu-only recovery. All clock movement and
+-- all phone, renderer and input calls here stay inside the mock.
+do
+    local tile,icon=317,"0xCB84ED74104A88F9"
+    local active,request,invalid,busy=false,nil,false,false
+    local registered,claimed,released,removed,loads,freed=0,0,0,0,0,0
+    local function frames(n,k)
+        for i=1,n do
+            realTime+=125
+            advance(1,if i==1 then k else nil)
+        end
+    end
+    local function closed()
+        assert(not table.find(drawn,"Options"),"unexpected wall")
+    end
+    fake.gameui.picture_load=function(path,name)
+        if path~="InPerpetuityWalls/king.png" or name~="InPerpetuityPhone" then return false end
+        loads+=1
+        if loads==1 then error("picture store still starting") end
+        return icon
+    end
+    fake.gameui.picture_release=function(k)
+        if k==icon then freed+=1 end
+        return true
+    end
+    fake.gameui.phone={
+        app_add=function(name,label,k)
+            if name~="InPerpetuity" or label~="Perpetuity" or k~=icon then return false end
+            registered+=1 return tile
+        end,
+        app_poll=function(id)
+            if id~=tile then return false end
+            if invalid then invalid=false return false,"not_found" end
+            local out=request request=nil return out or 0
+        end,
+        app_remove=function(id) if id==tile then removed+=1 end return true end,
+        screen_state=function() return {home_active=true,overlay_token=if busy then 55 else 0} end,
+        overlay_set=function(id,on)
+            if id~=tile then return false end
+            if on then claimed+=1 else released+=1 end
+            active=on
+            return true
+        end,
+    }
+    frames(1)
+    assert(loads==1 and registered==0)
+    -- No key events, only a down transition. Holding cannot double-toggle.
+    held="F3" frames(3) sees("Options")
+    held=nil frames(1)
+    frames(1,"F3") closed()
+    frames(24)
+    assert(registered==1 and loads==2)
+    request=tile+1 frames(1) closed()
+    request=tile busy=true frames(1) closed()
+    busy=false pausedGame=true request=tile frames(1)
+    pausedGame=false frames(1) closed()
+    request=tile frames(1,"ENTER") sees("Options")
+    assert(active and claimed==1)
+    request=tile frames(1) sees("Options")
+    assert(claimed==1)
+    held="W" frames(1,"F3") closed()
+    assert(not active and released>0)
+    -- A held old movement key must not swallow a deliberate re-open.
+    frames(1,"F3") sees("Options")
+    frames(1,"F3") closed()
+    frames(16)
+    local done=blocks
+    frames(3)
+    assert(done==blocks,"release guard captured controls indefinitely")
+    loggedOnce("Menu reset / release timeout")
+    held=nil frames(1)
+    -- Render failure releases the app and produces a fresh wall on retry.
+    local draw=fake.ui.draw_text
+    fake.ui.draw_text=function() error("mock renderer failed") end
+    request=tile frames(1)
+    fake.ui.draw_text=draw frames(1) closed()
+    assert(not active and claimed==2)
+    loggedOnce("Menu reset / HUD draw failed")
+    invalid=true frames(10)
+    assert(registered==2 and loads==2)
+    request=tile frames(1) sees("Options")
+    -- Real time continues during a frozen game clock and a skipped HUD.
+    for _=1,22 do realTime+=125 tick(0) end
+    frames(1) closed()
+    loggedOnce("Menu closed / no HUD callback")
+    assert(not active and claimed==3)
+    frames(1,"F3") sees("Options")
+    frames(1,"F3") closed()
+    assert(store.pending==60 and store.banked==717 and credits==2)
+    -- Exercise actual VISE edges, rendered frames and input release. Switch
+    -- devices between exits, without advancing the game clock on every pass.
+    do
+        local Camera=require("./wallcamera60")
+        local view,draw=nil,Interface.draw
+        Interface.draw=function(u,v,...)
+            hud.paints+=1
+            hud.painter=hud.current
+            view=v
+            return draw(u,v,...)
+        end
+        local function tap(k)
+            held=k frames(1,k)
+            held=nil frames(1)
+        end
+        local previous
+        local function reopen()
+            tap("F3")
+            assert(view.open and view.tabs and view.canvas and view.canvas~=previous and not view.canvas.focus,
+                "F3 did not recreate the hub / "..tostring(logs))
+            previous=view.canvas
+            sees("Options")
+        end
+        local function exit(k)
+            tap(k)
+            assert(not view.open and not view.canvas,k.." did not close the wall / "..tostring(logs))
+            frames(1)
+            assert(not next(controls) and not next(prompts) and not next(exclusive),k.." retained input")
+        end
+        for i=1,3 do
+            repeated=i==2
+            for _,k in ipairs({"F3","BACKSPACE","RMB","B"}) do
+                reopen()
+                exit(k)
+            end
+        end
+        repeated=false
+        for _,route in ipairs({{1,"UP"},{3,"LEFT"},{4,"LEFT","DOWN"},{5,"RIGHT","UP"},{6,"RIGHT"},{7,"DOWN"}}) do
+            reopen()
+            Camera.overview(view,listeners,sw,sh,frames)
+            tap(route[2])
+            if route[3] then tap(route[3]) end
+            Camera.read(view,tap,frames)
+            assert(view.open and not view.tabs and view.tab==route[1])
+            exit("F3")
+        end
+        reopen()
+        exit("BACKSPACE")
+        for _,k in ipairs({"B","RMB","BACKSPACE","F3"}) do
+            gameButtons[0x89EA3FA5]=true -- R3 through the GTA action alias
+            frames(1)
+            held="DPAD_DOWN" frames(1,"DPAD_DOWN")
+            gameButtons[0x89EA3FA5]=nil held=nil frames(1)
+            assert(view.open and view.tabs and view.canvas~=previous,"controller could not reopen after exit")
+            previous=view.canvas
+            exit(k)
+        end
+        -- The controller chord can also beat a stale keyboard release.
+        reopen()
+        held="W" frames(1,"F3")
+        assert(not view.open)
+        gameButtons[0x89EA3FA5]=true
+        frames(1)
+        gameButtons[0x4403F97F]=true
+        frames(1)
+        gameButtons[0x89EA3FA5]=nil gameButtons[0x4403F97F]=nil
+        held=nil frames(1)
+        assert(view.open and view.tabs and view.canvas~=previous,"R3 + Down lost behind previous held movement key")
+        exit("B")
+        -- A lost HUD must not leave the input handler listening for a new
+        -- binding after the wall has gone away. Use the actual System row.
+        reopen()
+        Camera.overview(view,listeners,sw,sh,frames)
+        tap("DOWN")
+        Camera.read(view,tap,frames)
+        for _=1,3 do tap("RIGHT") end
+        tap("DOWN") tap("DOWN") tap("ENTER")
+        assert(view.binding and view.selected==16 and view.activeKey=="F3")
+        for _=1,22 do realTime+=125 tick(0) end
+        frames(1)
+        assert(not view.open,"lost HUD left a key prompt open")
+        reopen()
+        exit("F3")
+        -- A VM budget failure retires just the active callback. VISE keeps
+        -- dispatching the other handlers in their original registration order.
+        for generation=2,3 do
+            reopen()
+            assert(hud.paints==1 and next(controls),"expected a visible wall with input captured")
+            local retired=hud.painter
+            table.remove(hud.handlers,assert(table.find(hud.handlers,retired)))
+            frames(4)
+            loggedOnce("HUD drawing resumed / handler "..generation)
+            assert(hud.painter~=retired and not view.open and not view.canvas,"standby did not reset the wall")
+            assert(not next(controls) and not next(prompts) and not next(exclusive),"retired HUD retained input")
+            for _=1,3 do
+                reopen()
+                assert(hud.paints==1 and hud.painter~=retired,"missing or duplicate wall after recovery")
+                exit("F3")
+            end
+        end
+        print("PASS two retired HUD callbacks, release, single rendering and repeated re-entry")
+        Interface.draw=draw
+        print("PASS F3, Backspace, RMB and pad B exits, clock repeats, all six regions, F3 and R3 + Down re-entry")
+    end
+    -- A genuine slot reload rebinds its own key. The shortcut remains
+    -- registered once, and never silently assigns F3 to the new profile.
+    store.options.menuKey="Page Up"
+    loadNumber+=1
+    frames(42)
+    frames(1,"F3") closed()
+    frames(1,"PAGEUP") sees("Options")
+    frames(1,"PAGEUP") closed()
+    assert(registered==2 and store.options.menuKey=="Page Up")
+    request=tile frames(1) sees("Options")
+    unload("shutdown")
+    assert(removed==1 and freed==1 and not active)
+    print("PASS native phone shortcut, stale launches, down-only hotkey, release guard, draw fault and lost HUD recovery")
+end
+
+do
+    local down
+    local controller=require("../release/Perpetuity/scripts/lib/inperpetuity_content").controller
+    local buttons=controller({is_down=function(k) return down==k end,just_pressed=function() return false end},cfg)
+    down="PAGEUP" buttons.bind("Page Up")
+    assert(not buttons.keyPressed())
+    down="F3" assert(not buttons.keyPressed())
+    down="PAGEUP" assert(buttons.keyPressed() and not buttons.keyPressed())
+    print("PASS configured campaign key and hold-through-rebind guard")
+end

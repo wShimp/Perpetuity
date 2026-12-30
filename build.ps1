@@ -1,4 +1,6 @@
+param([string]$ViseZip)
 $ErrorActionPreference='Stop'
+if($ViseZip){$ViseZip=(Resolve-Path -LiteralPath $ViseZip).Path}
 Push-Location $PSScriptRoot
 try {
     node source/build.cjs --release
@@ -10,8 +12,28 @@ try {
     Copy-Item release\plugins\InPerpetuity.asi "$out\plugins" -Force
     Copy-Item source\release\Perpetuity\scripts\* "$out\scripts" -Recurse -Force
     Copy-Item source\art\InPerpetuityFonts "$out\scripts" -Recurse -Force
-    # Refresh only our files. Keep VISE pinned to the published runtime.
+    # Refresh only our files. The VISE entries stay pinned to official bytes.
     $manifest = Get-Content -Raw installer\Payload.cs
+    if($ViseZip){
+        if((Get-FileHash -LiteralPath $ViseZip).Hash -ne '06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd'){
+            throw 'Expected the official VISE 1.2.2 Windows runner bundle.'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip=[IO.Compression.ZipFile]::OpenRead($ViseZip)
+        try{
+            $files=[regex]::Matches($manifest,'@"Files\\VISE\\([^"]+)", "([a-f0-9]{64})"')
+            if($files.Count -ne 12){throw 'Unexpected VISE manifest.'}
+            foreach($file in $files){
+                $rel=$file.Groups[1].Value
+                $entry=$zip.GetEntry('VISE-Runner-Bundle-1.2.2-windows-x64/'+$rel.Replace('\','/'))
+                if(!$entry){throw "Missing VISE component $rel"}
+                $dest=Join-Path "$PSScriptRoot\build\Files\VISE" $rel
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dest,$true)
+                if((Get-FileHash -LiteralPath $dest).Hash -ne $file.Groups[2].Value){throw "VISE mismatch at $rel"}
+            }
+        }finally{$zip.Dispose()}
+    }
     foreach ($match in [regex]::Matches($manifest,'@"(Files\\Perpetuity\\[^"]+)", "([a-f0-9]{64})"')) {
         $hash=(Get-FileHash -LiteralPath (Join-Path build $match.Groups[1].Value)).Hash.ToLowerInvariant()
         $manifest=$manifest.Replace($match.Groups[2].Value,$hash)

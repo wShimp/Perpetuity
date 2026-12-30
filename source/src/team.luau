@@ -1,7 +1,7 @@
 -- Crew. Build a bounded list on entry and after a decision.
 -- Commit by campaign identity, never by a moving list position.
 local Team={naming=4}
-local tabs={"Recruit","Roster","Assignments","Name","Funds"}
+local tabs={"Recruit","Roster","Assignments","Name","Funds","Style"}
 local function stage(w,i)
     if w.war and w.war.site==i then return 1 end
     if w.plan and w.plan.site==i then return 2 end
@@ -20,11 +20,15 @@ local perks={
     Hotheaded="Deals double damage",
     Resourceful="Unlimited ammo, no reloads",
 }
+Team.perks=perks
 local outlook={
     Bold="Favors defense",Hotheaded="Favors defense",Resourceful="Favors income",
     Cautious="Balances income and defense",Loyal="Strengthens defenses",
 }
 Team.management=outlook
+local function personal(p,w,M)
+    return p.style or (if w.crewDress==2 then #M.styles else 1)
+end
 local function refresh(t,w,S,C,journal,selectId)
     local M=S.crew
     local rows={}
@@ -36,15 +40,24 @@ local function refresh(t,w,S,C,journal,selectId)
         local p,at=M.find(w,t.posting)
         if not p then t.posting=nil t.tab=2 t.at=1 end
         if p then
-            if at==0 and S.guard then table.insert(rows,{id=-1,p=p,site=0,from=0,duty=true}) end
-            for _,i in ipairs(S.command(w,C.player)) do
-                if i~=at then table.insert(rows,{id=i,p=p,site=i,from=at,prior=w.bases[i].head.uid}) end
+            local sites=S.command(w,C.player)
+            local function post(i)
+                if i and i~=at then table.insert(rows,{id=i,p=p,site=i,from=at,prior=w.bases[i].head.uid}) end
             end
+            if at==0 and S.guard then
+                -- From the default assignment, Up calls the guard and Down
+                -- reaches their gear, even with every operation under control.
+                table.insert(rows,{id=-1,p=p,site=0,from=0,duty=true})
+                post(sites[1])
+                table.insert(rows,{id=-2,p=p,site=0,from=0,key="style",pick=personal(p,w,M)})
+                table.insert(rows,{id=-3,p=p,site=0,from=0,key="arm",pick=p.arm or 1})
+                for n=2,#sites do post(sites[n]) end
+            else for _,i in ipairs(sites) do post(i) end end
             table.insert(rows,{id=0,p=p,site=0,from=at})
         end
     end
     if not t.posting then
-        if t.tab==1 and #roster<M.limit then
+        if t.tab==1 and #roster<M.capacity(w) then
             local function consider(r)
                 local p=M.offer(w,r)
                 if p then append(p,0) end
@@ -100,15 +113,22 @@ local function refresh(t,w,S,C,journal,selectId)
             end
         end
     end
-    if t.tab==5 then rows={{id=1},{id=2}} end
-    t.rows=rows t.total=#roster t.limit=M.limit t.seq=w.seq
+    if t.tab==5 then rows={{id=1},{id=2},{id=3}} end
+    if t.tab==6 then
+        for n,opt in ipairs(M.options) do
+            local pick=if opt.items[w[opt.key]] then w[opt.key] else 1
+            rows[n]={id=n,label=opt.label,items=opt.items,pick=pick,current=pick}
+        end
+        table.insert(rows,{id=#rows+1,label="Bodyguard kits",items=M.arms,pick=1,kit=true})
+    end
+    t.rows=rows t.total=#roster t.limit=M.capacity(w) t.seq=w.seq
     t.raid=w.war and w.war.site t.plan=w.plan and w.plan.site
     t.at=math.clamp(t.at,1,math.max(1,#rows))
     for n,r in ipairs(rows) do if r.id==selectId then t.at=n break end end
     t.confirm=nil
 end
-function Team.open(w,S,C,journal)
-    local t={at=1,tab=if #S.crew.list(w)>0 then 2 else 1}
+function Team.open(w,S,C,journal,section)
+    local t={at=1,tab=section or (if #S.crew.list(w)>0 then 2 else 1)}
     refresh(t,w,S,C,journal,S.guard and S.guard.active())
     return t
 end
@@ -119,8 +139,10 @@ function Team.forSite(w,S,C,journal,i)
     return t
 end
 function Team.back(t)
+    if t.tab==6 and t.cursor==6 then return false end
     if t.cursor then t.cursor=nil t.preview=nil return true end
     if t.confirm then t.confirm=nil t.msg=nil return true end
+    if t.tab==6 then t.cursor=6 t.seq=nil t.msg=nil return true end
     if t.operation then return false end
     if t.manage then
         t.restore=t.manage t.manage=nil t.at=t.prior or 1 t.msg=nil t.seq=nil
@@ -130,8 +152,48 @@ function Team.back(t)
     t.posting=nil t.at=t.prior or 1 t.msg=nil t.seq=nil
     return true
 end
-function Team.input(t,w,S,C,journal,dx,dy,enter)
+function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
+    if dx~=0 then t.payoutReview=nil end
     if (dx~=0 or dy~=0) and t.confirm then t.confirm=nil t.msg=nil end
+    if t.tab==6 and not t.cursor then
+        local M,r=S.crew,t.rows[t.at]
+        if dx~=0 then
+            r.pick=(r.pick-1+dx)%#r.items+1
+            t.msg=nil
+        elseif dy~=0 then
+            r.pick=r.current or 1
+            if t.at==1 and dy<0 then t.cursor=6 else t.at=math.clamp(t.at+dy,1,#t.rows) end
+            t.msg=nil
+        elseif enter then
+            if r.kit then
+                local q=M.kitQuote(w,r.pick)
+                if t.confirm then
+                    t.good,t.msg=M.kit(w,r.pick,t.confirm,save)
+                    t.confirm=nil
+                elseif q.why then t.good=false t.msg=q.why
+                else
+                    t.confirm=q.key
+                    t.msg="Equip "..#q.rows.." hires with "..r.items[r.pick].label.." for $"..q.price.." total?"
+                end
+            elseif r.pick~=r.current then
+                t.good,t.msg=M.identityChoice(w,r.id,r.pick,save)
+                if t.good then
+                    r.current=r.pick
+                    if refreshIdentity then refreshIdentity() end
+                else r.pick=r.current end
+            end
+        end
+        return
+    end
+    if dx~=0 and t.posting then
+        local r=t.rows[t.at]
+        if r and r.key then
+            local choices=if r.key=="style" then S.crew.styles else S.crew.arms
+            r.pick=(r.pick-1+dx)%#choices+1
+            t.msg=nil
+        end
+        return
+    end
     if dx~=0 and not t.posting and not t.manage then
         t.cursor=((t.cursor or t.tab)-1+dx)%#tabs+1
         -- Keep the original rows and selection intact until the player enters a section.
@@ -141,7 +203,7 @@ function Team.input(t,w,S,C,journal,dx,dy,enter)
             refresh(t.preview,w,S,C,journal,if t.cursor==2 and S.guard then S.guard.active() else nil)
         end
     elseif t.cursor then
-        if (enter or dy>0) and t.cursor~=Team.naming then
+        if enter and t.cursor~=Team.naming then
             if t.preview then
                 local row=t.preview.rows[t.preview.at]
                 t.tab=t.cursor t.at=t.preview.at t.msg=nil
@@ -167,6 +229,16 @@ function Team.input(t,w,S,C,journal,dx,dy,enter)
                 msg="Dismiss this bodyguard first."
             elseif r.duty then
                 ok,msg=S.guard.request(p)
+            elseif r.key then
+                local price=if r.key=="arm" then M.cost(p,r.pick) else 0
+                if price>0 and t.confirm~=r then
+                    t.confirm=r
+                    t.msg="Spend $"..price.." of $"..w.families[C.player].funds.." in reserves for "..name(S,p).."?"
+                    return
+                end
+                t.confirm=nil
+                t.good,t.msg=M.equip(w,p,r.key,r.pick,save)
+                return
             elseif r.site>0 then
                 ok,msg=M.assign(w,p.uid,r.site)
             elseif at>0 then
@@ -290,14 +362,33 @@ function Team.view(v,t,w,S,C,journal)
     local a={name=C.groups[C.player].label,tab=t.tab,cursor=cursor,posting=t.posting,rows={},n=#t.rows,at=t.at,
         count=t.total.." / "..t.limit,home=w.hq and C.sites[w.hq].label,
         msg=t.msg,good=t.good and not t.confirm,confirm=t.confirm,active=active,wait=M.homeWait(w)}
+    a.crest=C.groups[C.player].crest a.tint=C.groups[C.player].tint
     v.team=a a.manage=t.manage and C.sites[t.manage].label a.operation=t.operation
-    v.back=if t.confirm then "Cancel" elseif t.operation then "Actions" elseif t.posting then "Roster" elseif t.manage then "Assignments" else "Tabs"
+    v.back=if t.confirm then "Cancel" elseif t.operation then "Actions" elseif t.posting then "Roster" elseif t.manage then "Assignments" elseif t.tab==6 and not t.cursor then "Crew" else "Wall"
     if t.tab==5 then return end
+    if t.tab==6 then
+        for _,u in ipairs(t.rows) do
+            local selected=u.items[u.pick]
+            table.insert(a.rows,{label=u.label,choice=selected.label or selected[1],at=u.pick,total=#u.items,
+                changed=not u.kit and u.current~=u.pick})
+        end
+        local hue=M.palette[t.rows[1].pick]
+        local badge=M.marks[t.rows[2].pick]
+        local card={tint=M.rgb(hue[2]),art=badge[2],palette=M.palette,swatch=t.rows[1].pick,marks=M.marks,
+            mark=t.rows[2].pick,look=t.rows[3].pick,all=t.rows[4].pick==2,balance=w.families[C.player].funds}
+        a.style=card
+        if r.kit then
+            local q=M.kitQuote(w,r.pick)
+            card.quote={count=#q.rows,buy=q.buy,price=q.price,why=q.why}
+            if not q.why then v.primary=if t.confirm then "Confirm" else "Review" end
+        elseif r.pick~=r.current then v.primary="Apply" end
+        return
+    end
     local first=math.clamp(t.at-3,1,math.max(1,#t.rows-6))
     a.first=first
     if t.tab==Team.naming then
         a.title="Rename your crew"
-        a.hint="Use up to 22 characters. Type on your keyboard or use the on-screen keys. Press Enter or choose Save to update the name on the map."
+        a.hint="Select up to 22 characters with the on-screen keys. Choose Save to update the name on the map."
         return
     end
     if not t.posting and (t.tab==1 or t.tab==2) then
@@ -324,6 +415,13 @@ function Team.view(v,t,w,S,C,journal)
                 row.label="Bring as bodyguard"
                 row.tag=if active then "BUSY" else "RESERVE"
                 row.note=if active then "Dismiss your current bodyguard first" else "Wages stay at $"..M.budget(w).wage.." per cycle"
+            elseif u.key then
+                local style=u.key=="style"
+                row.label=if style then "Appearance" else "Bodyguard weapon"
+                row.note="Left / Right    "..(if style then M.styles[u.pick] else M.arms[u.pick].label)
+                local cost=if style then 0 else M.cost(p,u.pick)
+                local selected=if style then personal(p,w,M) else p.arm or 1
+                row.tag=if selected==u.pick then "Selected" elseif cost>0 then "$"..cost else "Available"
             elseif i>0 then
                 local b=w.bases[i]
                 row.label=C.sites[i].label
@@ -390,8 +488,18 @@ function Team.view(v,t,w,S,C,journal)
     if t.manage and r.kind~="Home" then
         a.compare=comparison(w,S,C,p,if r.kind=="Recall" then 0 else i,if r.kind=="Recall" then i else r.from)
         v.primary=if t.confirm then "Confirm" else r.kind
+    elseif r.key then
+        a.guardChoice=true a.aim=M.guardAim(p,w)
+        if r.key=="style" then
+            a.hint="Left / Right to choose. Crew look follows Style. Original restores this recruit's saved appearance on their next call or assignment."
+            v.primary="Choose look"
+        else
+            a.hint="Left / Right to choose a weapon. Purchases use crew reserves and stay with this recruit for future bodyguard calls."
+            local cost=M.cost(p,r.pick)
+            v.primary=if t.confirm then "Confirm" elseif cost>0 then "Buy $"..cost else "Equip"
+        end
     elseif r.duty then
-        a.guardChoice=true a.aim=M.guardAim(p)
+        a.guardChoice=true a.aim=M.guardAim(p,w)
         a.hint=if active then "Dismiss your current bodyguard before calling another."
             else "Bring one reserve with you. Complete a contract together to earn Trust. Death is permanent."
         if not active then v.primary="Bring as bodyguard" end
@@ -409,7 +517,7 @@ function Team.view(v,t,w,S,C,journal)
         v.primary=if t.confirm then "Sign $"..a.budget.signing else "Review offer"
     elseif t.tab==2 then
         a.deployed=p.uid==active
-        a.aim=M.guardAim(p)
+        a.aim=M.guardAim(p,w)
         if not a.deployed then state=nil end
         a.hint=if state=="down" then "Down but alive. Get within 3.5 m on foot and use first aid. One attempt per call."
             elseif state=="calling" then "Joining you in free roam. Give them room to arrive."
@@ -417,7 +525,7 @@ function Team.view(v,t,w,S,C,journal)
             elseif state=="spent" then "First aid used. Protect them until they recover. Death is permanent."
             elseif a.deployed then "On duty. Finish a contract together to earn Trust. Death is permanent."
             elseif i~=0 then "You hired this manager to run "..C.sites[i].label..". They earn wages and build Trust. Recall them for bodyguard duty."
-            else "Choose Manage to assign a site or bring this reserve as your bodyguard."
+            else "Choose Manage to assign a site, change their look or weapon, or call them as a bodyguard."
         if state=="down" then v.primary="First aid"
         elseif state=="calling" then v.primary="Cancel call"
         elseif a.deployed and not state then v.primary="Dismiss bodyguard"

@@ -9,10 +9,11 @@ local rides={
 }
 local recruit={name="Test Guard",uid=74}
 local catalog=require("../src/catalog")
-local C={player="Gang",groups={Gang={models={hash}}},isWoman=catalog.isWoman,womanModel=catalog.womanModel}
-local w={t=0,jobs=0}
+local C={player="Gang",groups={Gang={models={hash}}},women={Gang={}},members={},isWoman=catalog.isWoman,womanModel=catalog.womanModel}
+local w={t=0,jobs=0,crew={recruit},bases={}}
 local rt={me=me,x=30,y=50,z=1}
-local S={crew={find=function() return recruit,0 end,guardAim=function() return 51 end,guardHealth=function() return 1 end}}
+local S={}
+S.crew=require("../src/crew")(C,S)
 local function ignore() end
 local actor,queued,serial,member=nil,nil,0,nil
 local seated,aboard,mounting,blocked,injured,dead,invalid=false,nil,false,false,false,false,false
@@ -102,7 +103,7 @@ end
 local g=Bodyguard(C,S,w,rt,call,exists,function(h) return dead and h==actor end,
     function(h) return rt.x+(if h==actor then gap else 0),rt.y,rt.z end,
     {Director={new=function() return director end}},
-    {guard=function(_,lost) if lost then killed+=1 end end,downed=function() return injured end},ignore,ignore)
+    {guard=function(_,lost) if lost then killed+=1 end end,downed=function() return injured end},ignore,ignore,nil,{})
 local function advance(t)
     for _=1,math.round(t*4) do
         w.t+=.25

@@ -2983,12 +2983,22 @@ end
 local view,draw=nil,Interface.draw
 Interface.draw=function(ui,v) view=v draw(ui,v) end
 local function enter(k) advance(1,k) advance(1) end
+local function readRegion(id)
+    local camera=require("./wallcamera60")
+    camera.overview(view,listeners,sw,sh,advance)
+    if id==5 then enter("DPAD_RIGHT") enter("DPAD_UP")
+    elseif id==7 then enter("DOWN")
+    else assert(id==1) enter("UP") end
+    assert(view.tabs and view.canvas.focus==id)
+    camera.read(view,enter,advance)
+    assert(view.canvas.active and not view.tabs and view.canvas.focus==id)
+end
 enter("F3")
-enter("DOWN")
-assert(view.pane=="list")
-enter("RIGHT")
-assert(view.pane=="actions")
-sees("YES")
+readRegion(1) enter("RIGHT")
+assert(view.pane=="actions" and view.opening and view.choice==1 and not j.active)
+sees("Decline")
+enter("LEFT") assert(view.choice==0 and view.opening and not j.active)
+sees("Accept")
 assert(view.enclosure:find(j.name,1,true) and view.enclosure:find(h.label,1,true))
 assert(view.contract.tier==1 and view.contract.group=="2 guards")
 enter("ENTER")
@@ -3048,7 +3058,8 @@ if recovery then
     local begin=ids
     advance(35)
     enter("F3")
-    if view.tabs then enter("DOWN") end
+    assert(view.tabs and view.tab==1)
+    readRegion(1)
     if view.pane=="list" then enter("RIGHT") end
     assert(view.retrySpawn and view.pane=="actions")
     sees("Retry spawn")
@@ -3267,12 +3278,12 @@ if not lethal then
     cfg.encounters=false
     print("PASS search keeps the original party and tension without street events, extra people or early identification")
     local journal=w.sightings
-    enter("F3") enter("Q")
-    if view.tabs then enter("DOWN") end
+    enter("F3") readRegion(7)
     for _=1,11 do enter("DOWN") end
-    assert(view.selected==12 and #view.settings==18 and view.settings[12][1]=="Easy contract mode")
+    assert(view.selected==12 and #view.settings>=19 and view.settings[12][1]=="Easy contract mode")
     assert(view.settings[12][2]=="Off" and not w.options.easy and view.settings[15][1]=="Map Key")
-    assert(view.settings[16][1]=="Menu hotkey" and view.settings[17][1]=="Check for updates" and view.settings[18][1]=="Restart mod")
+    assert(view.settings[16][1]=="Menu hotkey" and view.settings[17][1]=="Check for updates")
+    assert(view.settings[#view.settings-1][1]=="Campaign saving" and view.settings[#view.settings][1]=="Restart mod")
     enter("ENTER")
     local pin=assert(findMarker("Target - "..j.name))
     assert(w.options.easy and store.options.easy and view.settings[12][2]=="On")
@@ -3328,7 +3339,8 @@ advance(4)
 assert(h.found,"binocular label didn't identify target")
 sees(j.name)
 enter("F3")
-for _=1,3 do enter("RB") end
+readRegion(5)
+assert(view.filter==2) enter("DPAD_UP") enter("A") enter("DPAD_LEFT") enter("B") assert(view.filter==1)
 local present=false
 for _,person in ipairs(view.people or {}) do
     if person.uid==j.uid then
@@ -3342,8 +3354,8 @@ player.equipped=nil fov=55
 advance(3)
 assert(not table.find(drawn,j.name) and h.found)
 enter("F3")
-if view.tab==5 then for _=1,3 do enter("LB") end end
-enter("DOWN") sees("GPS target") enter("F3")
+assert(view.tabs and view.tab==1)
+readRegion(1) sees("GPS target") enter("F3")
 row.hurt=p
 advance(1)
 assert(w.job==j and j.flags.quiet==false)
@@ -3355,7 +3367,7 @@ advance(2)
 assert(w.job==nil and w.jobs==1 and w.pending>=j.fee and w.bases[3].head.uid==old and not w.claim)
 local earned=w.pending
 for _,id in ipairs(guards) do assert(entities[id] and tasks[id]==p,"escorts evaporated") end
-enter("F3") enter("DOWN")
+enter("F3") readRegion(1) enter("LEFT")
 assert(view.enclosure:find(h.label,1,true) and view.row.name==j.name)
 enter("F3")
 advance(215)

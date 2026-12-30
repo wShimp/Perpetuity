@@ -91,6 +91,7 @@ local function collect(w,rt,s,notify)
         for i=stop-1,1,-1 do
             local e=news[i]
             local k,text=e.who,e.text
+            if rt.quiet and (k=="DriveBy" or k=="Patrol" or k=="Wire") then continue end
             if not text or text=="" or text:find(" was spotted ",1,true) then continue end
             if k=="Death" then
                 -- A previous escape can make an ordinary member newsworthy.
@@ -170,15 +171,13 @@ end
 
 -- Small hand-drawn marks keep the event legible without relying on
 -- platform-specific font glyphs or new textures.
-local ink={.063,.071,.096}
 local text={.98,.985,1}
 local detail={.84,.858,.904}
 local mint={.42,.9,.73}
 local accent={promotion=mint,death={.79,.81,.92},betrayal={1,.69,.35},
     revenge={1,.46,.46},event={.48,.75,1},contract={1,.82,.48}}
-local function symbol(k,rect,line)
+local function symbol(k,line)
     local color=accent[k] or accent.event
-    rect(14,13,32,32,color,10,.15)
     local function stroke(x,y,a,b) line(30+x,29+y,30+a,29+b,color,2.2) end
     if k=="promotion" then
         for _,y in ipairs({-2,4}) do
@@ -239,11 +238,8 @@ function N.draw(notices,count,bottom,face,width:(string,any)->number,rect,line,l
             continue
         end
         anchor(w,bottom+h,h,opacity,15*(1-a)+13*exit)
-        rect(-1,3,w+2,h+1,ink,18,.19)
-        rect(0,0,w,h,detail,17,.19)
-        rect(1,1,w-2,h-2,ink,16,.92)
         if badgeName then badge(badgeName,30,29,14)
-        elseif t.motif then symbol(t.motif,rect,line) end
+        elseif t.motif then symbol(t.motif,line) end
         label(t.title,x,10,span,text,title)
         local y=paragraph(summary,x,35,span,detail,font,22,2)
         if t.pay then

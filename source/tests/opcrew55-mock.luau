@@ -2958,12 +2958,44 @@ assert(not table.find(drawn,"New message from John Dog"),"resume replayed an old
 local view,draw=nil,Interface.draw
 Interface.draw=function(ui,v) view=v draw(ui,v) end
 local function tap(k) advance(1,k) advance(1) end
-local function tab(n)
-    for _=1,8 do
-        if view.tab==n then return end
-        tap("E")
+local camera=require("./wallcamera60")
+local function overview() camera.overview(view,listeners,sw,sh,advance) end
+local function zoomHere()
+    camera.read(view,tap,advance)
+    assert(view.canvas.active and not view.tabs)
+    -- Centre the fixture so its text assertions cover the entire chart.
+    local c=view.canvas
+    local r=require("../src/wallpointer").regions[view.tab]
+    c.x,c.y=r.x,r.y c.pointer.x,c.pointer.y=800,450
+    advance(1)
+end
+local function aimAt(id)
+    local c=view.canvas
+    local P=require("../src/wallpointer")
+    local q=c.states[view.tab].pointer
+    for _,a in ipairs(q.hits) do
+        if a.id==id then
+            local x,y=P.screen(c,view.tab,a.x,a.y)
+            c.x+=(x-math.clamp(x,100,1500))/c.z
+            c.y+=(y-math.clamp(y,90,810))/c.z
+            c.pointer.x,c.pointer.y=P.screen(c,view.tab,a.x,a.y)
+            c.pointer.free=true
+            return true
+        end
     end
-    error("Could not reach tab "..n)
+    return false
+end
+local function tab(n,pad)
+    -- F3 always reopens on the central skunk.
+    if view and view.open then tap("F3") end
+    tap("F3")
+    assert(view.tabs and view.tab==1)
+    overview()
+    if n==3 or n==4 then tap(if pad then "DPAD_LEFT" else "LEFT") end
+    if n==4 or n==7 then tap(if pad then "DPAD_DOWN" else "DOWN") end
+    assert(view.tabs and view.tab==n)
+    zoomHere()
+    assert(not view.tabs and view.tab==n)
 end
 local function claim(i)
     assert(S.change(w,i,World.player,w.bases[i].head.uid,"Dispute"))
@@ -2977,15 +3009,15 @@ local site=1
 for i,p in ipairs(World.sites) do if p.label=="Casa Guardia" then site=i break end end
 local other=if site==2 then 5 else 2
 claim(site) claim(other)
-tap("F3") tab(4) tap("DOWN") tap("LEFT") tap("ENTER")
-local function current() return view.ops[view.selected] end
+for i in ipairs(World.sites) do S.discover(w,i) end
+tab(4)
+local function current() return assert(view.mapSite) end
 local function pick(i)
-    for _=1,#World.sites do if view.first+view.selected==2 then break end tap("UP") end
-    for _=1,#World.sites do
-        if current().id==i then return end
-        tap("DOWN")
-    end
-    error("Operation missing")
+    if view.siteAction then tap("B") end
+    local cursor=assert(view.explore)
+    cursor.x,cursor.y=require("../src/siteview").project(World.sites[i])
+    advance(1)
+    assert(current().id==i)
 end
 local function manage()
     tap("ENTER") tap("DOWN") tap("DOWN") tap("DOWN")
@@ -3021,16 +3053,41 @@ assert(not current().owned)
 tap("ENTER") tap("DOWN") tap("DOWN") tap("DOWN")
 assert(view.siteAction==4 and not table.find(drawn,"Assign Crew"))
 sees("Order raid")
-tap("UP") assert(view.siteAction==3) sees("Territory history")
-tab(7) tap("DOWN")
-for _=1,14 do tap("DOWN") end
+tap("UP") assert(view.siteAction==3 and view.explore and view.mapCommands[3])
+tab(7)
+for _=1,3 do tap("RIGHT") end tap("DOWN")
 assert(view.selected==15 and view.settings[view.selected][1]=="Map Key" and view.primary=="Open")
 tap("A") assert(view.legend and not view.tabs and view.back=="Options" and view.primary=="Done")
 sees("Map Key") sees("Turf war") sees("Takeover") sees("Contract area")
 tap("B") assert(view.settings and view.selected==15)
 tap("ENTER") tap("ENTER") assert(view.settings and view.selected==15)
 tap("DOWN") assert(view.settings[view.selected][1]=="Menu hotkey" and view.primary=="Choose")
+do
+    assert(aimAt("opt:16"))
+    advance(1)
+    tap("LMB")
+    assert(view.binding and view.editing and view.settings[16][2]=="Press a key")
+    for _,a in ipairs(view.canvas.states[7].pointer.hits) do
+        assert(a.id~="inc" and a.id~="dec" and a.id~="apply")
+    end
+    tap("K")
+    assert(not view.binding and view.activeKey=="K" and w.options.menuKey=="K" and store.options.menuKey=="K")
+    tap("ENTER")
+    assert(view.binding)
+    tap(27)
+    assert(not view.binding and store.options.menuKey=="K")
+    tap("ENTER") tap(100)
+    assert(view.activeKey=="Num 4" and store.options.menuKey=="Num 4")
+    tap("ENTER") tap("F3")
+    assert(view.activeKey=="F3" and store.options.menuKey=="F3" and view.open)
+    print("PASS click, direct letter, Escape, numeric keypad and F3 hotkey capture")
+end
 tap("DOWN") assert(view.primary=="Check" and view.update.state=="Not checked")
+tap("DOWN") assert(view.primary=="Choose" and view.settings[view.selected][1]=="Language")
+tap("DOWN") assert(view.primary=="Choose" and view.settings[view.selected][1]=="Campaign saving")
+tap("ENTER") assert(view.editing and view.primary=="Choose")
+tap("RIGHT") tap("ENTER") assert(view.editing and view.primary=="Confirm")
+tap("B") assert(not view.editing and view.settings[view.selected][2]=="Per save")
 tap("DOWN") assert(view.primary=="Restart" and gpsCalls==0)
 print("PASS operation assignment, confirmation, transfer, recall, rival-site actions and Options Map Key")
 
@@ -3039,27 +3096,77 @@ print("PASS operation assignment, confirmation, transfer, recall, rival-site act
 local crew=w.families[World.player]
 local opening,wallet=crew.funds,bank
 w.pending=3000
-tab(3) tap("DOWN")
-assert(view.team.tab==2)
-tap("DPAD_LEFT") tap("DPAD_LEFT")
-assert(view.team.cursor==5 and view.team.cash)
-tap("A") assert(view.team.cash.add and view.primary=="Choose amount")
-tap("A") assert(view.team.cash.delta==100 and view.primary=="Review")
-tap("A") assert(view.team.cash.confirm and view.primary=="Confirm")
-tap("B") assert(view.team.cash.picking and not view.team.cash.confirm)
-tap("B") assert(not view.team.cash.picking and crew.funds==opening and w.pending==3000)
-tap("A")
-for _=1,4 do tap("DPAD_DOWN") end
-assert(view.team.cash.delta==2500)
-tap("A") tap("A")
-assert(view.team.cash.success and crew.funds==opening+2500 and w.pending==500)
+tab(3)
+assert(view.teamWall and not view.tabs and view.teamWall.t.land[1])
+-- Target the centers of the currently painted words. A controller
+-- confirmation is sent through the same input path as a free cursor.
+local function crewHit(id)
+    assert(aimAt("cw:"..id),"Crew control missing "..id)
+    tap("A")
+end
+crewHit("style")
+assert(view.teamWall.t.detail=="style" and not w.crewColor)
+crewHit("style1_2")
+assert(w.crewColor==2 and store.crewColor==2 and World.groups.Crew.hex==0xFF816B)
+crewHit("style2_2")
+assert(store.crewMark==2 and World.groups.Crew.crest[1]=="shield")
+crewHit("style3_2")
+assert(store.crewLook==2 and World.groups.Crew.outfits[2]==World.women.Crew[2])
+crewHit("style4_2")
+assert(store.crewDress==2 and World.groups.Crew.matchRecruits)
+crewHit("gear") crewHit("arm2")
+if not S.crew.kitQuote(w,2).why then
+    assert(view.teamWall.t.confirm)
+    tap("B") assert(not view.teamWall.t.confirm)
+end
+assert(crew.funds==opening and wallet==bank)
+crewHit("funds")
+assert(view.teamWall.cash and not view.teamWall.cash.picking)
+crewHit("fund1") assert(view.teamWall.cash.delta==100 and view.teamWall.costAction=="Review")
+crewHit("cash") assert(view.teamWall.cash.confirm and view.teamWall.costAction=="Confirm")
+tap("B") assert(view.teamWall.cash.picking and not view.teamWall.cash.confirm)
+tap("B") assert(not view.teamWall.cash.picking and crew.funds==opening and w.pending==3000)
+crewHit("fund1")
+for _=1,4 do crewHit("more") end
+assert(view.teamWall.cash.delta==2500)
+crewHit("cash") crewHit("cash")
+assert(view.teamWall.cash.success and crew.funds==opening+2500 and w.pending==500)
 assert(store.families[World.player].funds==crew.funds and store.pending==500)
-tap("DOWN") tap("ENTER")
-assert(view.team.cash.delta==-100)
-tap("ENTER") tap("ENTER")
+crewHit("fund2")
+assert(view.teamWall.cash.delta==-100)
+crewHit("cash") crewHit("cash")
 local reserves=opening+2400
-assert(view.team.cash.success and crew.funds==reserves and store.pending==600 and w.pending==600)
+assert(view.teamWall.cash.success and crew.funds==reserves and store.pending==600 and w.pending==600)
 assert(credits==0 and wallet==bank)
+crewHit("fund3")
+assert(view.teamWall.cash.review and not w.internalFunds)
+tap("B") crewHit("fund3") crewHit("cash")
+assert(view.teamWall.cash.internal and store.internalFunds and w.pending==600 and credits==0)
+crewHit("fund3") crewHit("cash")
+assert(not w.internalFunds and not store.internalFunds and crew.funds==reserves)
+
+-- Hit the painted targets with the actual mouse path too. Repeated
+-- clicks on a heading must never reset the draft or move money.
+do
+    local function click(id)
+        assert(aimAt("cw:"..id))
+        advance(2)
+        assert(view.pointer.hover=="cw:"..id)
+        tap("LMB")
+    end
+    click("fund1") click("more") click("fund1") click("fund1")
+    assert(view.teamWall.cash.confirm and view.teamWall.cash.delta==250 and w.pending==600)
+    click("cash")
+    assert(view.teamWall.cash.success and store.pending==350 and crew.funds==reserves+250)
+    click("fund2") click("more") click("cash") click("cash")
+    assert(store.pending==600 and crew.funds==reserves)
+    click("fund3") click("fund3")
+    assert(view.teamWall.cash.review and not w.internalFunds)
+    click("cash") assert(w.internalFunds and store.internalFunds)
+    click("fund3") click("cash")
+    assert(not w.internalFunds and not store.internalFunds and bank==wallet and credits==0)
+    print("PASS Crew Funds / free mouse heading, +/- amount, review, explicit confirmation and saved payout mode")
+end
 
 local motel
 for i,p in ipairs(World.sites) do
@@ -3069,19 +3176,24 @@ assert(motel and w.bases[motel].owner~=World.player)
 local owner=w.bases[motel].owner
 local price=S.bank.raidCost(crew)
 assert(price==390)
-tab(4) tap("DPAD_DOWN")
-for _=1,#view.atlas.order do
-    if view.atlas.selectedOwner==owner then break end
-    tap("DPAD_DOWN")
-end
-assert(view.atlas.selectedOwner==owner)
+-- Selecting a family opens only that group's Crew view.
+tab(4,true)
+assert(aimAt("family:"..owner))
+advance(1)
+assert(view.familyTip.id==owner)
 tap("A")
-for _=1,#view.tree.pins do
-    if view.tree.operation.id==motel then break end
-    tap("DPAD_DOWN")
-end
-assert(view.tree.operation.site=="La Cascara Motel")
-tap("DPAD_LEFT")
+assert(not view.canvas.views[4])
+assert(view.tab==3 and view.teamWall.t.gang==owner)
+crewHit("officer"..motel)
+assert(view.teamWall.gang.selected.site==motel)
+crewHit("raid")
+assert(view.teamWall.order.site==World.sites[motel] and view.teamWall.order.price==price)
+tap("B")
+assert(not view.teamWall.order and view.teamWall.gang.selected.site==motel and not w.war and crew.funds==reserves)
+tab(4,true)
+pick(motel)
+assert(view.atlas.selectedOwner==owner and view.familyTip.id==owner)
+tap("A") tap("DPAD_DOWN") tap("DPAD_DOWN") tap("DPAD_DOWN") tap("A")
 local function review()
     assert(view.order.site==World.sites[motel] and view.order.owner==owner)
     assert(view.order.price==price and view.order.funds==reserves and not view.order.message)
@@ -3090,9 +3202,9 @@ local function review()
 end
 review()
 tap("B")
-assert(not view.order and view.tree.operation.id==motel and not w.war and crew.funds==reserves)
-tap("B") tap("LEFT") tap("ENTER") pick(motel)
+assert(not view.order and current().id==motel and not w.war and crew.funds==reserves)
 local function order()
+    if view.siteAction then tap("B") end
     tap("A") tap("DPAD_DOWN") tap("DPAD_DOWN") tap("DPAD_DOWN")
     assert(view.siteAction==4 and not current().owned)
     sees("Order raid")
@@ -3119,3 +3231,41 @@ tap("A") tap("A") tap("B")
 assert(w.war==live and crew.funds==reserves-price and w.pending==600)
 assert(credits==0 and wallet==bank and gpsCalls==0)
 print("PASS Crew Funds / transfer review, cancel, add, withdraw / La Cascara Motel family and site orders / stale quote / single charge")
+
+-- Fail a write while leaving the manual save. The next campaign cannot
+-- start until VISE commits the original. Then link using the actual menu.
+local set=fake.storage.set
+local refuse=true
+local writes=0
+fake.storage.set=function(k,v)
+    if k=="SARC0015.campaign" then
+        writes+=1
+        if refuse then return false end
+    end
+    return set(k,v)
+end
+w.pending=733 w.jobs=33 w.internalFunds=true
+loadNumber+=1 loadedSlot="SARC0007"
+advance(20)
+assert(writes==1 and not extraSlots["SARC0007.campaign"],"must wait before discarding prior campaign")
+refuse=false
+advance(44)
+assert(store.pending==733 and store.jobs==33)
+assert(extraSlots["SARC0007.campaign"].jobs==0)
+fake.storage.keys=function() return {"SARC0015.campaign","SARC0007.campaign"} end
+tab(7)
+for _=1,3 do tap("RIGHT") end for _=1,5 do tap("DOWN") end
+assert(view.settings[view.selected][1]=="Campaign saving")
+tap("ENTER") tap("RIGHT") tap("RIGHT")
+assert(view.settings[view.selected][2]=="Link / SARC0015")
+tap("ENTER") tap("ENTER")
+assert(extraSlots["PerpetuitySharing1"].links.SARC0007=="SARC0015")
+assert(otherKeys["beforeSharing.campaign"].pending==733)
+loadNumber+=1
+advance(20)
+assert(store.jobs==33 and store.pending==733 and store.slotLedgers.SARC0007.pending==0,"bad wallet switch")
+assert(extraSlots["SARC0007.campaign"].jobs==0)
+loadNumber+=1 loadedSlot="SARC0015"
+advance(20)
+assert(store.pending==733 and store.jobs==33 and store.slotLedgers.SARC0007.pending==0)
+print("PASS runtime transition retry, UI link, independent bank and switch back")

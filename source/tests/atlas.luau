@@ -155,7 +155,21 @@ local function render(a)
     local function dot(x,y,r,c)
         if r==10 and x~=64 then rings+=1 end
         if r==6.5 and x<672 then
-            for _,p in ipairs(pins) do assert((x-p[1])^2+(y-p[2])^2>=17^2) end
+            -- All pins stay at their geographic centers, even when close together.
+            -- The zoom view expands clusters without changing coordinates.
+            local i=0
+            local matched=false
+            for _,site in ipairs(C.sites) do
+                if site.retired then continue end
+                i+=1
+                if i==#pins+1 then
+                    local u=70+1.65*(152+(site.x+2722)*.01925)
+                    local z=137+1.65*(190+(1084-site.y)*.01925)
+                    matched=math.abs(x-u)<.001 and math.abs(y-z)<.001
+                    break
+                end
+            end
+            assert(matched,"misplaced operation")
             table.insert(pins,{x,y})
         end
         rect(x-r,y-r,r*2,r*2,c)

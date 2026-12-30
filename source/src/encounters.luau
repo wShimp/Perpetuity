@@ -29,6 +29,35 @@ function E.pace(w,rt,dt,cfg)
         rt.street=nil
     end
 end
+-- Once per staged offer, look for a single gang present around the player.
+-- Mixed or empty neighborhoods keep the normal campaign draw. No territory
+-- or previously saved sighting can nominate a gang here.
+function E.streetOwner(rt,people,closest)
+    local seen,owner={},nil
+    local function mixed(h)
+        if not h or seen[h] then return end
+        seen[h]=true
+        local group=people.streetMember(h)
+        if not group then return end
+        if owner and owner~=group then return true end
+        owner=group
+    end
+    for h,a in pairs(people.transient) do
+        if a.owner~="Civilian" and a.owner~="Animal" and mixed(h) then return end
+    end
+    for h in pairs(rt.outside or {}) do if mixed(h) then return end end
+    -- The population index accepts at most a 16 m radius. Cover the
+    -- immediate block with overlapping probes and deduplicate people.
+    for i=0,8 do
+        local r=if i==0 then 0 else 22
+        local x,y=rt.x+r*math.cos(i*math.pi/4),rt.y+r*math.sin(i*math.pi/4)
+        local rows=rt.candidates and rt.candidates(x,y,rt.z,16)
+        if rows then
+            for _,h in ipairs(rows) do if mixed(h) then return end end
+        elseif mixed(closest(x,y,rt.z,16,true)) then return end
+    end
+    return owner
+end
 function E.loss(w,p,owner,site)
     local list=w.losses or {}
     for _,q in ipairs(list) do
@@ -206,7 +235,7 @@ function E.start(c,v)
     if k=="Defection" then
         -- A junior member can change sides without duplicating their boss.
         local model=c.C.womanModel(v.actors[1].model)
-        local p=c.S.identity(c.w,v.e.owner,nil,not model)
+        local p=v.e.member or c.S.identity(c.w,v.e.owner,nil,not model)
         if model then p.look=model:upper() end
         v.actors[1].identity=p
         v.e.person,v.e.name=p.uid,p.name

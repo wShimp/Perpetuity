@@ -9,7 +9,7 @@ local function sample(name,record,yaw,zoom,w,h)
     end
     local function drawLine(x,y,a,b,c)
         inside(x,y) inside(a,b)
-        if c[1]>c[3] then colored+=1 cy+=(y+b)*.5 end
+        if c[1]>c[2] then colored+=1 cy+=(y+b)*.5 end
         n+=1 shape+=(x*b-y*a)*n
     end
     local function dot(x,y)

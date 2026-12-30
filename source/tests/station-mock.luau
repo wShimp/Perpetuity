@@ -2958,7 +2958,7 @@ assert(not table.find(drawn,"New message from John Dog"),"resume replayed an old
 local i=7
 local op=World.sites[i]
 local id=0x7E003FD0
-local reads,orders,resets,ignore=0,0,0,0
+local reads,orders,resets,respect=0,0,0,0
 local nearby={}
 local prior=fake.native.call
 fake.story={}
@@ -2981,13 +2981,13 @@ fake.native.call=function(name,sig,...)
     if name=="PED::_IS_REGISTERED_RELATIONSHIP_GROUP" then return false end
     if name=="PED::ADD_RELATIONSHIP_GROUP" then buffer.writeu32(b,0,a) return true end
     if name=="PED::SET_RELATIONSHIP_BETWEEN_GROUPS" then
-        assert(b==id and ((c==id and a==1) or (c==777 and a==3)))
-        if a==3 then ignore+=1 end
+        assert(b==id and (c==id or c==777) and a==1)
+        if c==777 then respect+=1 end
         return
     end
     if name=="PED::GET_RELATIONSHIP_BETWEEN_PEDS" then
-        assert(b==p and row.team==id)
-        return 3
+        assert(b==p)
+        return if row.team==id then 1 else 3
     end
     if name=="PED::GET_PED_RELATIONSHIP_GROUP_HASH" then return row.team or 777 end
     if name=="PED::GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH" then return row.base or 777 end
@@ -3016,7 +3016,7 @@ local n=0
 for h,r in pairs(entities) do
     if r.team==id then n+=1 assert(r.posted and r.base==id and h~=p) end
 end
-assert(ignore==1 and n==5,"expected five private staff, got "..n.." / "..tostring(logs))
+assert(respect==1 and n==5,"expected five private staff, got "..n.." / "..tostring(logs))
 assert(reads==0 and resets==0 and orders==0)
 entities[foe]=attacker
 attacker.target=p attacker.fighting=true
@@ -3044,3 +3044,571 @@ w.war=war
 advance(140)
 assert(ids>before and raidOrders>0 and reads==0,"raid defense: "..raidOrders.." orders / "..reads.." polls / "..(ids-before).." arrivals")
 print("Live wave order scope passed")
+
+-- While they have an assigned enemy, a home guard must still drop a new
+-- scripted aim at the player. Leave the actual raid combat order in place.
+do
+    local liveCall=fake.native.call
+    local threatened,removals,interrupted={},0,false
+    local total=0
+    for h,r in pairs(entities) do
+        if r.team==id and r.posted then threatened[h]=true total+=1 end
+    end
+    fake.native.call=function(name,sig,...)
+        local a,b=...
+        if threatened[a] then
+            if name=="PED::_IS_PED_TARGETTING_ENTITY" then return b==p end
+            if name=="PED::IS_PED_IN_COMBAT" then return b~=p end
+            if name=="PED::_REMOVE_TARGET" and b==p then
+                threatened[a]=nil removals+=1 return
+            end
+        end
+        if name=="TASK::CLEAR_PED_TASKS_IMMEDIATELY" and entities[a] and entities[a].team==id then interrupted=true end
+        return liveCall(name,sig,...)
+    end
+    advance(4)
+    assert(total>0 and removals==total and not interrupted,"player still targeted during active defense")
+    fake.native.call=liveCall
+end
+
+-- Slator Towing. Scripted chop-shop guards often exist before the population hook.
+w.war=nil
+player.x+=400 advance(12)
+local garage=World.sites[11]
+assert(garage.label=="Slator Towing Inc" and garage.owner=="Independent")
+assert(S.change(w,11,"Crew",w.bases[11].head.uid,"Takeover"))
+game+=86400 advance(6)
+local head=w.bases[11].head
+local teamName="Da Gang"
+w.crewName=teamName World.groups.Crew.label=teamName w.options.names=3 w.options.nameRange=40
+local crewSize=#S.crew.list(w)
+local members={}
+local function resident(n,dx,dy,dz,group,model)
+    local h=string.format("%016d",600+n)
+    entities[h]={x=garage.x+dx,y=garage.y+dy,z=garage.z+dz,
+        team=group,base=group,model=model or "0x24EBDE8C8D81E063",legacy=true}
+    return h
+end
+local guard=0xB85C6736
+for k,q in ipairs({{-4.7,-2.9,-1.2},{-17.3,10,-.9},{5.4,-10.6,-1.6},{-24.3,6.5,-1.2}}) do
+    members[k]=resident(k,q[1],q[2],q[3],guard,if k==4 then "0x0E84B9588F32D6CF" else nil)
+end
+local shopper=resident(5,-4.7,-2.9,-1.2,guard,"0xFD8BE3600D59CC8B")
+local rival=resident(6,-4.7,-2.9,-1.2,0x35ABD691)
+local upstairs=resident(7,-4.7,-2.9,4.2,guard)
+local cop=resident(8,-4.7,-2.9,-1.2,guard)
+entities[cop].cop=true
+local named=resident(9,-4.7,-2.9,-1.2,guard)
+local tags,draw={},Interface.draw
+Interface.draw=function(ui,v,angle)
+    table.clear(tags)
+    for _,tag in ipairs(v.tags or {}) do tags[tag.h]=tag end
+    draw(ui,v,angle)
+end
+local delayed,removes,scope=nil,0,fake.native.call
+fake.native.call=function(name,sig,...)
+    local a,b=...
+    local row=entities[a]
+    if name=="PLAYER::_GET_DISCOVERABLE_NAME_STRING_FOR_ENTITY" and a==named then return "Existing Person" end
+    if name=="VISE::_CREATE_PED" then
+        local answer=scope(name,sig,...)
+        if not delayed then delayed=string.format("%016d",ids) entities[delayed].created=w.t end
+        return answer
+    end
+    if name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then
+        if a==delayed and w.t-row.created<5.25 then return nil end
+        return row.legacy==true
+    elseif name=="PED::_IS_PED_TARGETTING_ENTITY" then return row.target==b
+    elseif name=="PED::_REMOVE_TARGET" and row.legacy then
+        assert(a==members[1] and b==p)
+        row.target=nil removes+=1 return
+    elseif name=="TASK::TASK_COMBAT_PED" and row.legacy then error("scripted resident was commanded") end
+    return scope(name,sig,...)
+end
+player.x,player.y,player.z=garage.x+2,garage.y,garage.z
+advance(20)
+local function verifyMembers()
+    local seen={}
+    for k,h in ipairs(members) do
+        local r=entities[h]
+        assert(r.team==id and r.base==id and r.posted,"unrecognized Slator post "..k)
+        local t=tags[h]
+        assert(t and t.owner=="Crew" and t.info==teamName.." / Member" and t.disposition=="Respects you","wrong affiliation "..k)
+        assert(not seen[t.uid] and t.uid~=head.uid)
+        seen[t.uid]=true
+    end
+    for _,h in ipairs({shopper,rival,upstairs,cop,named}) do
+        assert(entities[h].team~=id and not entities[h].posted and (not tags[h] or tags[h].owner~="Crew"))
+    end
+end
+verifyMembers()
+local reset=entities[members[1]]
+reset.team=guard reset.base=guard reset.target=p reset.posted=false
+advance(8)
+verifyMembers()
+assert(removes==1)
+advance(72)
+assert(delayed and entities[delayed].team==id and tags[delayed] and tags[delayed].uid==head.uid,"late foreman lost")
+assert(#S.crew.list(w)==crewSize and w.bases[11].head==head)
+for _,veteran in ipairs(w.bases[11].vets or {}) do
+    for _,h in ipairs(members) do assert(veteran.uid~=tags[h].uid,"resident became a permanent hire") end
+end
+-- Visit a live staffed shop without a prop provider. Only the actual
+-- assigned foreman can host. A visitor cannot spend site funds.
+do
+    local old,interface=fake.native.call,Interface.draw
+    local px,py,pz=player.x,player.y,player.z
+    local f=w.families.Crew
+    local cash,reason,change=f.funds,f.reason,f.change
+    local b=w.bases[11]
+    local view
+    local cast=entities[delayed]
+    local wanted,scenario,coffee,eating,added=false,false,0,0,0
+    local useUntil=0
+    fake.native.call=function(name,sig,...)
+        local actor,item=...
+        if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return if wanted then 2 else 0 end
+        if name=="PED::COUNT_PEDS_IN_COMBAT_WITH_TARGET_WITHIN_RADIUS" then return 0 end
+        if actor==p then
+            if name=="PED::IS_PED_ON_FOOT" then return true end
+            if name=="PED::IS_PED_SHOOTING" or name=="PED::IS_PED_IN_MELEE_COMBAT" then return false end
+            if name=="TASK::IS_PED_ACTIVE_IN_SCENARIO" or name=="PED::IS_PED_USING_ANY_SCENARIO" then return scenario and w.t<useUntil end
+            if name=="TASK::TASK_START_SCENARIO_IN_PLACE_HASH" then
+                assert(item==0x68AA60CB or item==0xA399EA23 or item==0xCFA764BC)
+                scenario=item useUntil=w.t+9 return
+            end
+            if name=="PED::CHANGE_PED_STAMINA" then coffee+=1 return true end
+            if name=="PED::GET_PED_MAX_HEALTH" then return 200 end
+            if name=="ENTITY::GET_ENTITY_HEALTH" then return 110 end
+            if name=="ENTITY::SET_ENTITY_HEALTH" then eating+=1 return end
+        end
+        if name=="CLOCK::ADD_TO_CLOCK_TIME" then added+=actor return end
+        return old(name,sig,...)
+    end
+    Interface.draw=function(ui,v,a) view=v interface(ui,v,a) end
+    player.x,player.y,player.z=cast.x+1,cast.y,cast.z
+    local function tap(k) advance(1,k) advance(1) end
+    f.funds=10000
+    wanted=true advance(6) assert(not view.homeHint)
+    wanted=false advance(12)
+    assert(view.homeHint and view.homeHint.key=="manager","no manager: "..table.concat(drawn,"|"))
+    tap("H")
+    local home=view.talk
+    assert(home and home.house and home.i==11 and home.uid==b.head.uid)
+    assert(home.manager==S.displayName(b.head))
+    tap("DOWN") tap("ENTER")
+    assert(home.confirm and not b.watchDog and f.funds==10000)
+    tap("RIGHT")
+    assert(not home.confirm and home.dog==2)
+    tap("ENTER") tap("ENTER")
+    assert(b.watchDog=="0x93E7B25792C942F7" and b.watchName=="Pepper" and f.funds==8200)
+    tap("ENTER") assert(f.funds==8200)
+    tap("RIGHT") tap("ENTER") assert(home.confirm and b.watchName=="Pepper" and f.funds==8200)
+    tap("LEFT") assert(not home.confirm)
+    tap("DOWN") tap("ENTER") assert(home.edit and home.edit.text=="Pepper")
+    tap("ENTER") tap("DOWN") tap("DOWN") tap("DOWN") tap("DOWN")
+    tap("LEFT") tap("ENTER")
+    assert(b.watchName=="PepperQ" and not home.edit)
+    tap("UP") tap("UP") assert(home.row==1)
+    tap(if home.target==2 then "RIGHT" else "LEFT") tap("ENTER") if home.confirm then tap("ENTER") end assert(b.postCount==home.posts,tostring(b.postCount).." "..tostring(home.posts).." "..tostring(home.msg).." "..tostring(home.target))
+    for i=1,4 do tap("DOWN") end
+    assert(home.row==5)
+    tap("ENTER") assert(not view.talk and scenario==0x68AA60CB)
+    advance(32)
+    assert(coffee==1 and eating==0 and added==0)
+    advance(46)
+    tap("H") assert(view.talk)
+    for i=1,5 do tap("DOWN") end
+    tap("ENTER") assert(scenario==0xA399EA23)
+    wanted=true advance(36) assert(eating==0)
+    wanted=false advance(48)
+    tap("H") assert(view.talk)
+    wanted=true advance(2) assert(not view.talk)
+    wanted=false advance(6) tap("H") assert(view.talk)
+    for i=1,5 do tap("DOWN") end
+    tap("ENTER") advance(30)
+    assert(eating==1)
+    advance(54)
+    tap("H") assert(view.talk)
+    tap("DOWN") tap("DOWN") tap("DOWN") tap("LEFT")
+    tap("ENTER") assert(view.talk and view.talk.confirm=="sleep" and added==0)
+    tap("ENTER") assert(not view.talk and scenario==0xCFA764BC)
+    advance(66) assert(added==5 and coffee==1 and eating==1)
+    advance(12) assert(added==5)
+    player.x,player.y,player.z=px,py,pz
+    b.watchDog,b.watchName,b.postCount,b.paidPosts=nil,nil,nil,nil
+    f.funds,f.reason,f.change=cash,reason,change
+    Interface.draw=interface fake.native.call=old
+    advance(10)
+    print("PASS home shift, guarded payment, dog rename, drink, interruption and safe release")
+end
+-- A visitor is free to pass the mechanic or look at him. Only a real
+-- assault should bring the sentries running. The staff never fight.
+do
+    local prev=fake.native.call
+    local hit,glance=0,true
+    fake.native.call=function(name,sig,...)
+        local a,b=...
+        if a==foe then
+            if name=="PED::GET_MELEE_TARGET_FOR_PED" then return nil end
+            if name=="PED::_IS_PED_TARGETTING_ENTITY" or name=="PED::IS_PED_IN_COMBAT" then
+                return not glance and attacker.target==b
+            end
+        end
+        if name=="TASK::TASK_COMBAT_PED" and entities[a].team==id then
+            assert(b==foe and not entities[a].legacy,"resident received an order or friendly was targeted")
+            hit+=1
+        end
+        return prev(name,sig,...)
+    end
+    entities[foe]=attacker
+    attacker.x,attacker.y,attacker.z=garage.x+3,garage.y,garage.z
+    attacker.target=members[2] attacker.fighting=false
+    advance(18)
+    assert(hit==0,"a look at a member is harmless")
+    attacker.target=shopper attacker.fighting=true glance=false
+    advance(18)
+    assert(hit==0,"an unrelated scuffle is not an attack on crew")
+    attacker.target=members[2] attacker.animal=true
+    advance(18)
+    assert(hit==0,"wildlife cannot be a gunfight target")
+    attacker.animal=false
+    advance(24)
+    assert(hit>0,"sentries ignored a confirmed assault on a member at work")
+    entities[foe]=nil attacker.target=nil advance(25)
+    fake.native.call=prev
+    print("PASS working members protected, passing visitors, bystanders, wildlife, no staff orders")
+end
+-- A confirmed compound dog uses the independent post group too. The
+-- animal can protect the site, but its old handler cannot sic it on you.
+local dogHandle=resident(10,6.6,-4.5,-2.5,guard,"0x3CD15BC7AE86F886")
+local dog=entities[dogHandle]
+dog.animal=true dog.warning=.4
+do
+    local prev=fake.native.call
+    local soft,bites=0,0
+    fake.native.call=function(name,sig,...)
+        local a,b=...
+        if a==dogHandle then
+            if name=="PED::GET_CURRENT_TARGET_FOR_PED" then return dog.target
+            elseif name=="PED::GET_MELEE_TARGET_FOR_PED" then return dog.melee
+            elseif name=="PED::IS_PED_IN_COMBAT" then return dog.target==b
+            elseif name=="PLAYER::_GET_SUSPICION_LEVEL_OF_PED" then return dog.warning or 0
+            elseif name=="PED::_REMOVE_TARGET" then
+                assert(b==p or b==members[1],"dog was diverted from an intruder")
+                return
+            elseif name=="TASK::CLEAR_PED_TASKS" then
+                assert(dog.posted and not dog.target and not dog.melee)
+                soft+=1 return
+            elseif name=="TASK::CLEAR_PED_TASKS_IMMEDIATELY" then
+                assert(dog.melee==p or dog.target==members[1],"wrong canine interruption")
+                bites+=1 dog.melee=nil dog.target=nil return
+            elseif name=="TASK::TASK_COMBAT_PED" then error("dog given sentry orders") end
+        end
+        return prev(name,sig,...)
+    end
+    advance(40)
+    assert(dog.team==id and dog.base==id and dog.posted,"missed the home kennel")
+    assert(soft==1 and bites==0,"warning failed to blend out once")
+    dog.warning=nil dog.melee=p
+    advance(8)
+    assert(not dog.melee and bites==1 and dog.team==id,"compound dog attacked the owner")
+    dog.target=members[1]
+    advance(8)
+    assert(not dog.target and bites==2,"compound dog attacked a member")
+    dog.target=foe
+    advance(12)
+    assert(dog.target==foe and not dog.posted and dog.team==id,"interrupted an animal defending home")
+    dog.target=nil advance(12)
+    assert(dog.posted and dog.team==id and soft==1 and bites==2,"dog failed to settle after fighting")
+    fake.native.call=prev
+end
+player.x+=310 advance(10)
+assert(dog.team==guard and dog.base==guard and not dog.posted,"dog affinity leaked on exit")
+print("PASS station dog warning, bite interception, member safety, natural defense and exit")
+for _,h in ipairs(members) do
+    assert(entities[h].team==guard and entities[h].base==guard and not entities[h].posted,"borrowed staff state leaked")
+end
+print("PASS Slator Towing, four local members, reset and aim override, late foreman, civilians, rival, police, floor, name, cleanup")
+
+-- Offensive raid on a closed apartment block. The inner 35 metres are
+-- sealed. The first legal approach lies outside the old search radius.
+local apartment=World.sites[8]
+assert(apartment.label=="Parlor Apartments" and apartment.owner=="S4S")
+local attack={site=8,uid=w.bases[8].head.uid,attacker="Crew",ends=w.t+120,defeated=0,lost=0}
+local allowed,arrivals,assaults=false,0,0
+local raidScope=fake.native.call
+fake.native.call=function(name,sig,...)
+    local a,b,c,d=...
+    local function outside(x,y) return (x-apartment.x)^2+(y-apartment.y)^2>35^2 end
+    if name=="INTERIOR::GET_INTERIOR_AT_COORDS" then
+        return if allowed and outside(a,b) then 0 else 45
+    elseif name=="VISE::_CREATE_PED" then
+        assert(allowed and outside(b,c),"placed a raider in sealed apartments")
+        arrivals+=1
+    elseif name=="TASK::TASK_COMBAT_PED" then
+        local actor=entities[a]
+        if actor.team==id then
+            assert(b~=p and entities[b].team~=id and actor.posted,"offensive friendly fire")
+            assaults+=1
+        end
+        return
+    end
+    return raidScope(name,sig,...)
+end
+w.war=attack
+player.x,player.y,player.z=apartment.x-12,apartment.y,apartment.z
+advance(46)
+assert(w.war==attack and attack.released==4 and arrivals==0 and not attack.leaderDown)
+allowed=true
+advance(120)
+local live=0
+for _,r in pairs(entities) do if r.team==id and r.posted then live+=1 end end
+assert(w.war==attack and live==4 and assaults>0 and arrivals==9,
+    "Parlor deployment / "..live.." crew / "..assaults.." commands / "..arrivals.." arrivals / "..tostring(logs))
+print("PASS Parlor Apartments, blocked entry, four committed attackers, five defenders, exterior arrival, no friendly orders")
+
+-- After takeover the shell is still locked. A successful exterior raid
+-- must not be followed by a permanently empty home on the same block.
+do
+    w.war=nil w.job=nil w.offerAt=1e8 w.warAt=1e8
+    player.x=15000 player.y=15000 advance(6)
+    for h in pairs(entities) do if h~=p then entities[h]=nil end end
+    local b=w.bases[8]
+    assert(S.change(w,8,"Crew",b.head.uid,"Takeover") and b.vacantUntil)
+    local function visit()
+        player.x,player.y,player.z=apartment.x-38,apartment.y,apartment.z
+        advance(6)
+    end
+    local function staffed()
+        local count=0
+        for h,r in pairs(entities) do
+            if h~=p and r.team==id then
+                local distance=(r.x-apartment.x)^2+(r.y-apartment.y)^2
+                assert(r.base==id and r.posted and distance>35^2 and distance<=52^2,"unsafe apartment arrival")
+                count+=1
+            end
+        end
+        assert(count==5,"closed apartment block needs a foreman and four posts, got "..count)
+    end
+    allowed=false visit()
+    assert(b.owner=="Vacant")
+    game+=86400 advance(70)
+    b=w.bases[8]
+    assert(b.owner=="Crew" and not b.vacantUntil and arrivals==9,"staff bypassed locked shell")
+    local uid=b.head.uid
+    allowed=true advance(120) staffed()
+    player.x=15000 player.y=15000 advance(8)
+    for h,r in pairs(entities) do assert(h==p or r.team~=id,"staff leaked after exit") end
+    visit() advance(120) staffed()
+    assert(b.head.uid==uid and arrivals==19,"owner changed or duplicate arrival on return")
+    print("PASS Parlor Apartments, handoff while shut, exterior crew, clean return with same foreman")
+end
+
+-- The station path requires a working VISE population index. Exercise
+-- every active compound through the real handoff, exit and reload paths.
+do
+    w.war=nil w.job=nil w.offerAt=1e8 w.warAt=1e8
+    player.x=15000 player.y=15000 advance(6)
+    for h in pairs(entities) do if h~=p then entities[h]=nil end end
+    local posts=require("../src/residents")
+    local groups={Kingfishers=0x0072A73D,S4S=0x35ABD691,Guardia=0x2B2C5C38,
+        M7=0x618CAA60,Polilla=0x6548CAB1,PTT=0x701A77A4,FinalChapter=0x8C74960F,Kolt=0xCC7D7358,Independent=0xB85C6736}
+    local h=string.rep("g",16)
+    local resident,wrong,aims,checks,seen=nil,false,0,0,0
+    fake.native.call=function(name,sig,...)
+        local a,b,c,d,_,_,out=...
+        local row=entities[a]
+        if name=="PED::GET_CLOSEST_PED" and resident and (resident.x-a)^2+(resident.y-b)^2+(resident.z-c)^2<=d^2 then
+            buffer.writestring(out,0,h,16) return true
+        elseif name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return a==h
+        elseif name=="PED::_IS_PED_TARGETTING_ENTITY" then
+            if a==h then checks+=1 end
+            return row.target==b
+        elseif name=="PED::IS_PED_IN_COMBAT" then return row.target==b
+        elseif name=="PED::_REMOVE_TARGET" then
+            if b~=p then wrong=true end
+            if a==h then aims+=1 end
+            row.target=nil return
+        elseif name=="PED::GET_PED_CONFIG_FLAG" and b==33 then return row.canAttack==true
+        elseif name=="PED::SET_PED_CONFIG_FLAG" and b==33 then row.canAttack=c return
+        elseif name=="TASK::TASK_COMBAT_PED" then
+            if a==h or row.team==id and (b==p or b==h or entities[b].team==id) then wrong=true end
+            return
+        end
+        return scope(name,sig,...)
+    end
+    for k,place in ipairs(World.sites) do
+        if place.retired then continue end
+        local base=w.bases[k]
+        if base.owner~="Crew" then
+            assert(S.change(w,k,"Crew",base.head.uid,"Takeover"),place.label)
+            assert(base.owner=="Vacant" and base.vacantUntil)
+        end
+    end
+    -- Remain on the property across a handoff. A vacant site does not
+    -- employ the former owner's guard. He becomes friendly after transfer.
+    local first=World.sites[1]
+    local original,point=next(posts[1])
+    local oldGroup=groups[first.owner]
+    player.x,player.y,player.z=first.x,first.y,first.z
+    resident={model=original,x=first.x+point[1]/10,y=first.y+point[2]/10,z=first.z+point[3]/10,
+        team=oldGroup,base=oldGroup,canAttack=true,target=p}
+    entities[h]=resident
+    advance(10)
+    assert(w.bases[1].owner=="Vacant" and resident.team==oldGroup and not resident.posted)
+    game+=86400 advance(14)
+    assert(w.bases[1].owner=="Crew" and resident.team==id and resident.posted and not resident.target)
+    player.x=15000 player.y=15000 advance(5)
+    assert(resident.team==oldGroup and not resident.posted)
+    entities[h]=nil resident=nil
+    for k,place in ipairs(World.sites) do
+        if place.retired then continue end
+        local base=w.bases[k]
+        assert(base.owner=="Crew" and not base.vacantUntil,place.label)
+        local model,offset=next(posts[k])
+        local team=groups[place.owner]
+        local function arrive()
+            player.x,player.y,player.z=place.x,place.y,place.z
+            resident={model=model,x=place.x+offset[1]/10,y=place.y+offset[2]/10,z=place.z+offset[3]/10,
+                team=team,base=team,canAttack=true,target=p}
+            entities[h]=resident
+        end
+        local function protected(stage)
+            assert(resident.team==id and resident.base==id and resident.posted and not resident.canAttack
+                and not resident.target and not wrong,place.label.." / "..stage.." / "..tostring(logs))
+        end
+        local function depart()
+            player.x=15000 player.y=15000 advance(5)
+            assert(entities[h]==resident and resident.team==team and resident.base==team
+                and not resident.posted and resident.canAttack,place.label.." / cleanup")
+            entities[h]=nil resident=nil
+        end
+        arrive() advance(16) protected("arrival")
+        local before=checks
+        advance(if k==1 then 800 else 32)
+        protected("stay")
+        assert(checks-before<=(if k==1 then 252 else 11),"excessive targeting queries")
+        resident.team=team resident.base=team resident.posted=false resident.target=p resident.canAttack=true
+        advance(6) protected("compound reset")
+        depart()
+        player.x,player.y,player.z=place.x,place.y,place.z
+        advance(10)
+        arrive() advance(12) protected("late arrival on revisit")
+        depart()
+        w.war={site=k,uid=base.head.uid,attacker=place.owner,ends=w.t+120,lost=0,defeated=0}
+        arrive()
+        local rival=string.rep("v",16)
+        entities[rival]=table.clone(resident) -- identical uniform, not scripted site staff
+        advance(18) protected("original owner raid")
+        assert(entities[rival].team==team and not entities[rival].posted,place.label.." / claimed attacking side")
+        entities[rival]=nil
+        depart() w.war=nil
+        seen+=1
+    end
+    assert(seen==38 and aims>=seen*4 and not wrong)
+    print("PASS 38 owned sites under independent staffing, long stay, guard resets, exits, returns and original owner raids")
+end
+-- The field animal has a separate director. The customer's named animal,
+-- even the same breed on the property, is never recruited or dismissed.
+do
+    local b=w.bases[11]
+    local breed="0x3CD15BC7AE86F886"
+    b.watchDog=breed b.watchName="Maple" b.postCount=5
+    local pet,spoken,orders,walks,bad,settled,spawns=nil,0,0,0,false,0,0
+    local customer=resident(30,6.6,-4.5,-2.5,guard,breed)
+    entities[customer].scripted=true entities[customer].animal=true
+    local function ownedCount()
+        local n=0
+        for h,r in pairs(entities) do if r.team==id and not r.animal then n+=1 end end
+        return n
+    end
+    fake.native.call=function(name,sig,...)
+        local a,c=...
+        local row=entities[a]
+        if name=="VISE::_CREATE_PED" then
+            local answer=scope(name,sig,...)
+            local h=string.format("%016d",ids)
+            if a:upper()==breed:upper() then
+                pet=h entities[h].animal=true spawns+=1
+            end
+            return answer
+        elseif name=="ENTITY::SET_ENTITY_AS_MISSION_ENTITY" and row then row.scripted=true return
+        elseif name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return row and row.scripted==true
+        elseif name=="PLAYER::_GET_DISCOVERABLE_NAME_STRING_FOR_ENTITY" and a==customer then return "Buddy"
+        elseif name=="TASK::TASK_WANDER_IN_AREA" and a==pet then walks+=1 return
+        elseif name=="PED::REGISTER_TARGET" then
+            if a~=pet or c==p or not entities[c] or entities[c].team==id or c==customer then bad=true end
+            orders+=1 row.target=c return
+        elseif name=="PED::_REMOVE_TARGET" and a==pet then
+            if c==p then settled+=1 end
+            row.target=nil row.melee=nil return
+        elseif name=="PED::GET_CURRENT_TARGET_FOR_PED" and a==pet then return row.target
+        elseif name=="PED::GET_MELEE_TARGET_FOR_PED" and a==pet then return row.melee
+        elseif name=="TASK::TASK_COMBAT_PED" then
+            if a==pet or c==p and row.team==id or a==customer then bad=true end
+            return
+        elseif name=="AUDIO::PLAY_PED_AMBIENT_SPEECH_NATIVE" then
+            if row.team~=id or a==pet or a==p or a==customer or sig~="h,buf->b" then bad=true end
+            spoken+=1 return true
+        elseif name:sub(1,7)=="AUDIO::" or name=="PED::IS_PED_IN_MELEE_COMBAT" or name=="PED::IS_PED_IN_ANY_VEHICLE"
+            or name=="PED::IS_PED_SHOOTING" or name=="PED::IS_PED_RESPONDING_TO_THREAT" or name=="PED::IS_PED_FLEEING"
+            or name=="PED::IS_PED_RAGDOLL" or name=="PED::_IS_PED_TARGETTING_ENTITY" then return false end
+        return scope(name,sig,...)
+    end
+    player.x,player.y,player.z=garage.x+1,garage.y,garage.z
+    advance(132)
+    assert(pet and entities[pet] and entities[pet].team==id and walks==1 and spawns==1,"paid arrival "..tostring(pet).." / "..walks.." / "..tostring(logs))
+    assert(entities[customer].team==guard and ownedCount()==6,"lost a guard slot or borrowed a pet")
+    assert(tags[pet] and tags[pet].name=="Maple" and tags[pet].owner=="Crew" and tags[pet].info==teamName.." / Guard dog","missing paid dog label")
+    b.watchName="Pepper"
+    advance(8)
+    assert(tags[pet].name=="Pepper" and spawns==1,"a rename respawned the dog")
+    entities[pet].melee=p
+    advance(6)
+    assert(settled==1 and not bad,"paid dog failed to recognize owner")
+    for h,r in pairs(entities) do
+        if r.team==id and not r.animal then player.x,player.y,player.z=r.x+3,r.y,r.z break end
+    end
+    advance(24)
+    assert(spoken==1,"missing or repeated voice from the active homecoming hook: "..spoken)
+    w.war={site=11,uid=b.head.uid,attacker="Kingfishers",ends=w.t+120,lost=0,defeated=0}
+    advance(52)
+    assert(w.war.posts==6,"lost custom post target")
+    local animal=entities[pet]
+    for h,r in pairs(entities) do
+        if h~=p and h~=customer and r.team~=id and not r.animal then
+            r.x,r.y,r.z=animal.x+8,animal.y,animal.z
+        end
+    end
+    advance(18)
+    assert(not bad and orders>=1 and orders<4,"missing or repeated wave response: "..orders)
+    w.war=nil
+    advance(10)
+    assert(walks>=2 and not bad and spoken==1,"pet never stood down")
+    player.x=15000 player.y=15000 advance(8)
+    assert(not entities[pet] and entities[customer].team==guard,"unload mishandled a pet")
+    b.postCount=2
+    player.x,player.y,player.z=garage.x+1,garage.y,garage.z
+    advance(126)
+    assert(ownedCount()==3 and spawns==2 and tags[pet] and tags[pet].name=="Pepper","next visit did not follow saved staffing or dog choice")
+    player.x=15000 player.y=15000 advance(8)
+    assert(not entities[pet] and entities[customer] and not bad)
+    for i,hash in ipairs({"0x93E7B25792C942F7","0x72FA12A8666EFEF6","0x1CFE14F55D98CE23","0x757D29DD008C9A10"}) do
+        breed=hash b.watchDog=hash b.watchName="Nix "..i
+        player.x,player.y,player.z=garage.x+1,garage.y,garage.z
+        advance(126)
+        assert(ownedCount()==3 and spawns==i+2 and tags[pet] and tags[pet].name==b.watchName and entities[pet].model:upper()==hash:upper(),"missing breed "..hash)
+        if i==4 then
+            -- GTA may recycle a stale dog handle for a native mission animal.
+            local old=entities[pet]
+            entities[pet]={x=old.x,y=old.y,z=old.z,model="0x3CD15BC7AE86F886",animal=true,scripted=true,team=guard,base=guard}
+            advance(6)
+        end
+        player.x=15000 player.y=15000 advance(8)
+        assert(entities[customer] and not bad)
+        if i==4 then assert(entities[pet] and entities[pet].team==guard,"recycled animal touched")
+        else assert(not entities[pet],"owned pet left behind") end
+    end
+    print("PASS 5 guard dog breeds, natural voice, rename, safety, hostile wave, patrol, borrowed and recycled pet protection, visits, guard count")
+end

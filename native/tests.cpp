@@ -130,7 +130,7 @@ void imageAndPlanTests() {
 }
 
 struct TestHost {
-    vise_event_fn event=nullptr,query=nullptr,watch=nullptr,update=nullptr;
+    vise_event_fn event=nullptr,query=nullptr,watch=nullptr,pointer=nullptr,update=nullptr;
     bool rejectTick=false;
     vise_tick_fn tick=nullptr;
     void* user=nullptr;
@@ -160,6 +160,7 @@ void pluginTest() {
     api.subscribe_event=[](void* ctx,vise_str_view_t name,vise_event_fn fn,void* user,vise_handle_t* out) {
         auto& m=*static_cast<TestHost*>(ctx);
         if (vise::view(name)=="inperpetuity.slots.query") m.query=fn;
+        else if (vise::view(name)=="inperpetuity.wall.watch") m.pointer=fn;
         else if (vise::view(name)=="inperpetuity.pad.watch") m.watch=fn;
         else if (vise::view(name)=="inperpetuity.update.check") m.update=fn;
         else {
@@ -194,7 +195,7 @@ void pluginTest() {
     h.rejectTick=true;
     check(init(&api,&info)==VISE_ERR_UNAVAILABLE && !h.subscriptions && !h.tick,"init rollback");
     h.rejectTick=false;
-    check(init(&api,&info)==VISE_OK && vise::view(info.name)=="InPerpetuity" && vise::view(info.author)=="Perpetuity" && h.subscriptions==5 && h.tick && h.query && h.watch && h.update,"VISE init");
+    check(init(&api,&info)==VISE_OK && vise::view(info.name)=="InPerpetuity" && vise::view(info.author)=="Perpetuity" && h.subscriptions==6 && h.pointer && h.tick && h.query && h.watch && h.update,"VISE init");
     h.query(nullptr,vise::view("inperpetuity.slots.query"),vise::view("{}"));
     check(!h.last.empty() && h.sent==0,"isolated slot query");
     h.watch(nullptr,vise::view("inperpetuity.pad.watch"),vise::view(R"({"active":true})"));

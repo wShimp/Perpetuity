@@ -60,6 +60,25 @@ return function(C,S)
         while #rows>0 and rows[#rows].at<start do table.remove(rows) end
         return rows,start,#rows
     end
+    -- Old campaigns can have property records but no visit list. Only an
+    -- actual Crew tenure establishes that the player knew the address.
+    -- Read both bounded histories, since either one can roll over first.
+    local held,bases,transfers
+    function N.heldByCrew(w,i)
+        if bases~=w.bases or transfers~=w.turf then
+            bases,transfers,held=w.bases,w.turf,{}
+            for k,s in ipairs(C.sites) do
+                local entries=ledger(w,k)
+                if not s.retired and entries and entries:find("|"..C.player.."|",1,true) then held[k]=true end
+            end
+            if type(w.turf)=="string" then
+                for _,r in ipairs(history(w,true)) do
+                    if r.old==C.player then held[r.i]=true end
+                end
+            end
+        end
+        return held[i]==true
+    end
     -- Per-site totals survive the rolling event ledger. A vacancy is a
     -- pending handoff. Count it only once, when a new owner arrives.
     local function totals(w,site,old)
@@ -140,13 +159,18 @@ return function(C,S)
         if r and n<limit then a.site,a.before,a.after=r.i,r.old,a.owners[r.i] end
         return a
     end
-    function N.overview(w)
+    function N.overview(w,known)
         local a=N.atlas(w)
         a.moves,a.partial=totals(w)
         a.starting={} a.transfers=0 a.touched=0 a.peak=0
         for _,id in ipairs(a.order) do a.starting[id]=0 end
         for i,s in ipairs(C.sites) do
             if s.retired then continue end
+            if known and not known[i] then
+                a.sites-=1
+                a.counts[a.owners[i]]-=1 a.owners[i]=nil a.moves[i]=0
+                continue
+            end
             a.starting[s.owner]+=1
             local n=a.moves[i]
             if n>0 then a.transfers+=n a.touched+=1 end
