@@ -1,4 +1,4 @@
-# Perpetuity 0.6.2 Experimental
+# Perpetuity 0.6.3 Experimental
 
 Perpetuity is an independent, unofficial mod for offline Story Mode.
 It contains no game source code from Rockstar Games or Take-Two

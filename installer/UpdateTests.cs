@@ -79,7 +79,96 @@ internal static class UpdateTests {
             Assert(new Setup(root,root,files,modOnly:true).Changes.Count==0,"mod-only second run");
         }finally{Directory.Delete(root,true);}
     }
+    static string Fixture(string dir,string name,string data="mock"){
+        string file=Path.Combine(dir,name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        File.WriteAllText(file,data);
+        return file;
+    }
+    static void RunnerTests(){
+        string root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Perpetuity-"+Guid.NewGuid().ToString("N"))).FullName;
+        try{
+            string local=Path.Combine(root,"local"),roam=Path.Combine(root,"roaming");
+            foreach(string stem in new[]{"larp-znver5","vodka-rdna","victory-amd","larpslop","LarpCity","lmb","LarpMoreBetter",
+                "CNF","Inevitable","CoinTosser","Tequila","Anachronic","GimzzyLarp","Fidelity-Hustler","Hustler-AMD",
+                "Vespera","WingVIn","VIBox","Yotikz","Dagorhir","Off-Record","GhostX-Engine","Shadder-V10-Engine",
+                "VCRR","JHX","Legend-FAC","Viking-Engine","Sludgemu","JBox","Leonida Larp City","Suspect-Classic","Suspect-Native"})
+                Assert(Runners.IsRunner(stem+".EXE"),"runner "+stem);
+            foreach(string stem in new[]{"Suspect-Launcher","larp-launcher","larp-shader-baker","larp-convert","larp-pack",
+                "larp-debug","vodka-helper","Tequila-native","victory_test","coroq","kelvaroq","darner-native",
+                "Vesper-Updater","Game_Scarlett_Master","unrelated","Suspect-Native-setup","JBox-Installer"})
+                Assert(!Runners.IsRunner(stem+".exe"),"wrong target "+stem);
+
+            string classic=Fixture(local,@"Suspect\classic\suspect-classic.exe");
+            string older=Fixture(local,@"Suspect\versions\v3.1.0\suspect-classic.exe");
+            string bootstrap=Fixture(local,@"Suspect\native\suspect-native.exe");
+            string inner=Path.Combine(local,@"Suspect\native\native");
+            Fixture(inner,"suspect_native.dll");
+            string generated=Fixture(inner,"suspect-native.exe");
+            string cmd=Fixture(local,@"Suspect\Suspect-Launcher.exe");
+            string wrong=Fixture(local,@"Suspect\cache\suspect-classic.exe");
+            string outer=Path.GetDirectoryName(bootstrap);
+            string alias=Fixture(roam,@"Programs\LarpSandwich\LarpSandwich.exe");
+            string sandwich=Fixture(roam,@"Programs\LarpSandwich\bin\larp.exe");
+            string darner=Fixture(local,@"Darner\darner.exe");
+            string darnerDir=Path.Combine(local,@"Darner\native");
+            Fixture(darnerDir,"xinput1_4.dll");
+            Fixture(darnerDir,"darner-native.exe");
+            string lmb=Fixture(local,@"larp-more-better\larp.exe");
+            string stale=Fixture(local,@"larp-more-better\bin\larp.exe");
+            string custom=Path.Combine(root,"Custom runners");
+            string shared=Fixture(custom,@"foo\source\target\release\victory.exe");
+            string release=Fixture(local,@"AmericasLauncher\releases\fork\runtime\bin\JBox.exe");
+            string moved=Fixture(root,@"Elsewhere\wingvin.exe");
+            string customPlayer=Fixture(root,@"Player\vicE.exe");
+            string viaKit=Fixture(root,@"Portable\victory.exe");
+            string amd=Fixture(local,@"Hustler-AMD-Macko\amd\hustler.exe");
+            string unused=Fixture(local,@"Hustler-AMD-Macko\bin\hustler.exe");
+            Fixture(local,@"Hustler-AMD-Macko\PLAY.cmd",@"cd .\amd\");
+            var json=new JavaScriptSerializer();
+            Fixture(local,@"VIKitLauncher\config.json",json.Serialize(new{runtimes=new[]{new{exePath=viaKit}}}));
+            Fixture(local,@"AmericasLauncher\config.json",json.Serialize(new{CustomRunnersDir=custom,
+                RunnerInstallFolders=new{wingvin=Path.GetDirectoryName(moved)},PlayerRunnerFolders=new[]{Path.GetDirectoryName(customPlayer)}}));
+            string tequila=Fixture(root,@"Custom Engine\tequila.exe");
+            Fixture(roam,@"app.tequila.launcher\launcher-config.json",json.Serialize(new{paths=new{larp_exe=tequila}}));
+            Fixture(local,@"app.skuza.vodka\launcher-config.json","{bad");
+            string corr=Fixture(local,@"Coroq\native\coroq-engine.exe");
+            string hook=Fixture(local,@"Coroq\VISE-Hook\vise_kelvaroq_hook.dll");
+            string hookRoot=Path.GetDirectoryName(hook);
+            var found=Runners.Detect(local,roam,inner);
+            foreach(var file in new[]{classic,older,generated,sandwich,lmb,shared,release,moved,tequila,hook,customPlayer,viaKit,amd}){
+                string dir=Path.GetDirectoryName(file);
+                Assert(found.Contains(dir)&&Runners.ResolveFile(file)==dir,"detect and browse "+file);
+            }
+            Assert(found.Count==14,"only expected canonical targets: "+String.Join(", ",found));
+            Assert(Runners.ResolveFile(unused)==Path.GetDirectoryName(amd),"Macko AMD preference");
+            Assert(!found.Contains(outer)&&Runners.ResolveFile(bootstrap)==inner,"Suspect bootstrap redirect");
+            Assert(Runners.ResolveFile(alias)==Path.GetDirectoryName(sandwich),"GUI wrapper redirect");
+            Assert(!found.Contains(Path.GetDirectoryName(stale)),"ignore stale LMB bin");
+            Assert(found.Contains(darnerDir)&&Runners.ResolveFile(darner)==darnerDir,"Darner native preference");
+            Assert(Runners.ResolveFile(cmd)==null&&!found.Contains(Path.GetDirectoryName(wrong)),"no launchers or caches");
+            Assert(new Choice(inner).ToString().Contains("Suspect Native")&&new Choice(Path.GetDirectoryName(older)).ToString().Contains("v3.1.0"),"distinct menu labels");
+            Assert(Runners.ResolveFile(corr)==hookRoot&&!found.Contains(Path.GetDirectoryName(corr)),"script hook only");
+            var zip=Archive(Setup.Bundled.ToString());
+            var files=Update.Latest("["+Release(Setup.Bundled.ToString(),zip)+"]").Verify(zip);
+            Reject(()=>new Setup(hookRoot,root,files),"no proxy over hook");
+            Reject(()=>new Setup(hookRoot,root,files,modOnly:true),"incomplete hook");
+            foreach(var entry in files)if(entry.Key.StartsWith(@"Files\VISE\")&&!entry.Key.EndsWith("xinput1_4.dll"))
+                Fixture(hookRoot,entry.Key.Substring(11));
+            var plan=new Setup(hookRoot,root,files,modOnly:true);
+            Assert(plan.Runtime==0&&!plan.Ini&&plan.Changes.TrueForAll(x=>x.Rel.StartsWith(@"scripts\")),"hook scripts only");
+            Reject(()=>new Setup(outer,root,files),"no outer install");
+            string portable=Path.Combine(root,"Moved Suspect");
+            string other=Fixture(portable,@"native\Suspect-Native-3.0.0.exe");
+            string leaf=Path.Combine(portable,@"native\native");
+            Fixture(leaf,"darner_native.dll");
+            Fixture(local,@"Suspect\home.txt",portable+Environment.NewLine);
+            var relocated=Runners.Detect(local,null,null);
+            Assert(relocated.Contains(leaf)&&Runners.ResolveFile(other)==leaf&&!relocated.Contains(inner),"custom Suspect home and versioned launcher");
+        }finally{Directory.Delete(root,true);}
+    }
     static void Main(){
+        RunnerTests();
         ModOnlyTests();
         string exe=Update.InstallerName;
         byte[] image=Encoding.UTF8.GetBytes("test setup");

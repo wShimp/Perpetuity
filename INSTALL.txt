@@ -1,4 +1,4 @@
-PERPETUITY   /   0.6.2 EXPERIMENTAL
+PERPETUITY   /   0.6.3 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. Controls, site behavior and native storage interactions still
@@ -23,9 +23,10 @@ QUICK INSTALL AND UPDATES
    Keep Install-Perpetuity.exe somewhere convenient. You can pin it to
    Start. Check the offered version before installing.
 
-3. Open the installer, select the runner your launcher actually starts,
-   then click Check for updates. Approve the Setup update and restart
-   if prompted. Once Setup reopens, review the release notes and choose
+3. Open the installer and click Check for updates. You can do this even
+   when the old installer cannot find your runner. Approve the Setup
+   update and restart if prompted. Select the runner your launcher
+   actually starts, review the release notes and choose
    Install or Update to the offered version. Setup retrieves the Windows
    ZIP from the public GitHub release and checks its SHA-256 against both
    GitHub and the checksum at the release tag. No GitHub login is needed.
@@ -81,6 +82,15 @@ You can use the manual steps below if you prefer.
 
 WHICH FOLDER?
 
+Suspect Classic and Native
+  Run your chosen engine once, then close it and the launcher. Select
+  Suspect Classic or Suspect Native in Setup. If needed, press Win+R,
+  enter %LOCALAPPDATA%\Suspect and check classic, native or versions.
+  In Browse, select suspect-classic.exe or suspect-native.exe. For
+  Native, Setup follows the engine to the inner native directory with
+  suspect_native.dll or darner_native.dll. Check the path before installing.
+  For a moved installation, Setup follows the location in home.txt.
+
 Larp More Better
   %LOCALAPPDATA%\larp-more-better\bin
   Choose larp.exe or larp-znver5.exe. Both share this folder.
@@ -93,10 +103,18 @@ Setup asks before installing to other recognized runners. You can
 continue after the warning. Setup identifies LARP More Better by its
 folder name, so a custom installation may also prompt you.
 
-Use the directory containing the executable that runs the game. Skip the
-launcher, game content, cache and build dependency folders. Detection checks
-common launcher locations and nearby folders. Detection alone cannot confirm
-a runner's compatibility. Use one runner at a time.
+Setup also checks common package folders, AmericasLauncher sources and
+releases, custom runner directories and profiles from supported launchers
+including VIKitLauncher. If needed, browse to the active engine executable.
+Skip launchers, caches and build dependencies. Check the destination shown
+in Setup, especially for nested engines and multiple builds of one runner.
+Detection alone cannot confirm compatibility. Use one runner at a time.
+
+Coroq and Kelvaroq
+  Set up VISE-Hook first using VISE Manager. Select the existing VISE-Hook
+  directory in Setup or browse to vise_kelvaroq_hook.dll. Setup uses
+  Perpetuity only and leaves the hook and runtime in place. Do not copy
+  the standard VISE proxy DLL into these runners.
 
 WHAT SETUP CHANGES
 

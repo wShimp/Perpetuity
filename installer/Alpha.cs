@@ -14,8 +14,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.6.2.0")]
-[assembly: AssemblyFileVersion("0.6.2.0")]
+[assembly: AssemblyVersion("0.6.3.0")]
+[assembly: AssemblyFileVersion("0.6.3.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -23,9 +23,115 @@ internal static class Runners {
     static string[] Subdirs(string path) {
         try { return Directory.GetDirectories(path); } catch {return new string[0];}
     }
+    // Keep the executable allowlist separate from launcher/folder aliases.
+    // A brand folder alone never makes an installation target.
+    const string Brands=@"larp|larpcity|larpslop|larpsandwich|larpmorebetter|lmb|cnf|cointosser|inevitable|fidelity-hustler|hustler|vodka|tequila|victory|revictory|nvictory|vespera?|jaxe|minixs|minivi|aura|scarlett|thanos|kittygasm|dilih|sousa|gimzzy(?:larp)?|gimmzy(?:larp)?|darner|oceandrive|pengvin|wingvin|flint-vi|bandaid|clancy|ctavi|darlinglucia|fatality|justcity|kestrel-next|kovak|leila|leonida|palmline|port|ravana|revive-runtime|sixmoon|vivid|xcl|whiskey|vice-tay|foxhound|ditto|xmem|vice|vibox|yotikz|dagorhir|off-record|ghostx-engine|shadder-v10-engine|vcrr|jhx|legend|viking-engine|sludgemu|jbox|anachronic";
+    const string Aliases=@"app\.skuza\.vodka|app\.tequila\.launcher|suspect|cgbj|sandbar|slaktarnvi|smoothlarp|whiplash|project.*(kovak|revive)|revive|mandy|hitman-v7|longroad|kilo-nvidia|cool_fox|oldwolf|razda4a|fidelity|coroq|kelvaroq|ryuki|rodrion|jordsplayset|delusion|golden-?hour|j-box|darp|funk|sas|kxr|nerr|sacirema|triple-j|ghostx|shadder|offrecord|classy|unvitect|battlemage|slopsoup|soggybiscot|viking";
+    static readonly Regex Runner=new Regex(@"^(?:(?:"+Brands+@")(?:[-_. ][a-z0-9_. +()-]+)?|suspect-classic|suspect-native(?:-\d+\.\d+\.\d+(?:[-.][a-z0-9]+)*)?)\.exe$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static readonly Regex Package=new Regex(@"^(?:"+Brands+"|"+Aliases+")",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    internal const string Hook="vise_kelvaroq_hook.dll";
+    static readonly string[] HookApps={"coroq.exe","coroq-engine.exe","kelvaroq.exe","kelvaroq-engine.exe","coroq-launcher.exe","kelvaroq-launcher.exe"};
+    static readonly string[] Children={"bin",@"Larp\bin",@"runtime\bin","engine","runtime","amd","vesper","LARPSLOP","app","game","classic","native",@"native\native","runner","release","diag","fast","dist"};
+    static readonly string[] WrapperDirs={"bin",@"Larp\bin",@"runtime\bin","engine","runtime","amd","vesper","LARPSLOP","target\\release"};
+    static bool Wrapper(string name){
+        return Match(name,@"^(?:bandaid|ryuki|dilih-stable|gim+m?z+ylarp|golden-?hour|darp|delusion|classy|kxr|nerr|unvitect|yotikz|cnf - inevitable build|larpslop|vibox|anachronic|larpsandwich|leonida larp city|(?:larp|vespera?|funk|jhx|off-record|sas|ghostx|triple-j|jaxe|yotikz|jbox)[ -]?launcher)\.exe$");
+    }
     internal static bool IsRunner(string name) {
-        return !Match(name,@"launcher|setup|installer|updater|helper|crash|unins|fixer|server")
-          && Match(name,@"^((cnf-)?larp|vodka|victory|revictory|nvictory|vesper|jaxe|minixs|minivi|aura|scarlett|thanos|kittygasm|dilih|sousa|gimzzy|gimmzy|darner|oceandrive|pengvin|flint-vi|bandaid|clancy|ctavi|darlinglucia|fatality|justcity|kestrel-next|kovak|leila|leonida|palmline|port|ravana|revive-runtime|sixmoon|vivid|xcl|whiskey|vice-tay|foxhound|ditto|xmem|vice)([-_. ][a-z0-9_. +()-]+)?\.exe$");
+        return Runner.IsMatch(name) && !Match(name,@"launcher|setup|install|updat|helper|crash|unins|fixer|server|trainer|[-_](test|debug|bench|pack|convert|baker)\.exe$|^(darner-native|tequila-native)");
+    }
+    static bool Has(string dir,string file){
+        var p=Path.Combine(dir,file);
+        return File.Exists(p)&&!Link(p);
+    }
+    static bool SafeDir(string path){
+        try{
+            if(String.IsNullOrWhiteSpace(path)||path.StartsWith(@"\\")||!Directory.Exists(path))return false;
+            for(var d=new DirectoryInfo(path);d!=null;d=d.Parent)if(Link(d.FullName))return false;
+            return true;
+        }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}catch(ArgumentException){return false;}
+    }
+    static string[] Exes(string dir){
+        return Directory.GetFiles(dir,"*.exe").Where(f=>!Link(f)).Select(Path.GetFileName).ToArray();
+    }
+    static bool NativeMarker(string dir){
+        return Has(dir,"suspect_native.dll")||Has(dir,"darner_native.dll");
+    }
+    static bool Suspect(string name){return name.StartsWith("suspect-native",StringComparison.OrdinalIgnoreCase)&&IsRunner(name);}
+    internal static bool IsHook(string dir){return Has(dir,Hook);}
+    static bool HookHost(string dir){
+        return HookApps.Any(n=>Has(dir,n)||Has(dir,@"bin\"+n)||Has(dir,@"native\"+n))||Has(dir,"coroq_simd.dll");
+    }
+    static bool DarnerInner(string root){
+        var inner=Path.Combine(root,"native");
+        return Has(root,"darner.exe")&&(Has(inner,"xinput1_4.dll")||
+            (Has(inner,"xinput1_4.dll.off")&&!Has(root,"xinput1_4.dll")));
+    }
+    // Macko packages can retain an unused bin next to the launched AMD build.
+    static bool UsesAmd(string root){
+        var amd=Path.Combine(root,"amd");
+        if(!SafeDir(amd)||!(Has(amd,"hustler.exe")||(Has(amd,"hustler_game.dll")&&Has(amd,"game_scarlett_master.exe"))))return false;
+        if(Has(amd,"launch.cmd"))return true;
+        string play=Path.Combine(root,"PLAY.cmd");
+        return Has(root,"PLAY.cmd")&&new FileInfo(play).Length<=65536&&
+            File.ReadAllText(play).Replace('/','\\').IndexOf(@"amd\",StringComparison.OrdinalIgnoreCase)>=0;
+    }
+    // Return the process names for a canonical runtime. Some launch from
+    // one directory above the DLLs, so the EXE need not live beside scripts.
+    internal static string[] Names(string path) {
+        try {
+            if(!SafeDir(path))return new string[0];
+            if(IsHook(path))return new[]{Hook};
+            if(HookHost(path))return new string[0];
+            var files=Exes(path);
+            var names=files.Where(IsRunner).ToList();
+            var parent=Directory.GetParent(path);
+            if(UsesAmd(path)||(parent!=null&&IC.Equals(Path.GetFileName(path),"bin")&&UsesAmd(parent.FullName)))return new string[0];
+            if(parent!=null&&IC.Equals(Path.GetFileName(path),"native")){
+                var root=parent.FullName;
+                if(HookHost(root))return new string[0];
+                if(NativeMarker(path))names.AddRange(Exes(root).Where(Suspect));
+                if(DarnerInner(root))names.Add("darner.exe");
+                if(Has(path,"darner-native.exe")&&names.Count==0)return new string[0];
+            }
+            if(names.Any(Suspect)&&NativeMarker(Path.Combine(path,"native")))names.RemoveAll(Suspect);
+            if(names.Any(Suspect)&&!NativeMarker(path))names.RemoveAll(Suspect);
+            if(DarnerInner(path))names.RemoveAll(n=>IC.Equals(n,"darner.exe"));
+            if(IC.Equals(Path.GetFileName(path),"bin")&&parent!=null&&Has(parent.FullName,"larp.exe")&&
+                (Has(parent.FullName,"larp_runtime.dll")||Has(parent.FullName,"larp-manifest.json")||
+                 Match(parent.Name,@"^(lmb|larp[- ]?more[- ]?better)")))names.RemoveAll(n=>n.StartsWith("larp",StringComparison.OrdinalIgnoreCase));
+            if(files.Any(Wrapper)&&WrapperDirs.Any(d=>Directory.Exists(Path.Combine(path,d))&&
+                SafeDir(Path.Combine(path,d))&&Exes(Path.Combine(path,d)).Any(IsRunner)))names.RemoveAll(Wrapper);
+            if(names.Count==0&&Has(path,"game_scarlett_master.exe")&&
+                new[]{"lmb_native.dll","larp_native.dll","larpmorebetter_native.dll","lmb_game.dll","larp_game.dll","hustler_game.dll"}.Any(n=>Has(path,n)))
+                names.Add("game_scarlett_master.exe");
+            return names.Distinct(IC).OrderBy(a=>a.Length).ThenBy(a=>a,IC).ToArray();
+        }catch{return new string[0];}
+    }
+    internal static string ResolveFile(string file){
+        try{
+            string dir=Path.GetDirectoryName(file),name=Path.GetFileName(file);
+            if(!SafeDir(dir)||!Has(dir,name))return null;
+            if(IC.Equals(name,Hook))return dir;
+            if(IsRunner(name)){
+                var root=IC.Equals(Path.GetFileName(dir),"bin")?Path.GetDirectoryName(dir):dir;
+                if(root!=null&&UsesAmd(root))return Path.Combine(root,"amd");
+            }
+            if(HookApps.Contains(name,IC)){
+                string root=Match(Path.GetFileName(dir),"^(native|bin)$")?Path.GetDirectoryName(dir):dir;
+                var hook=Path.Combine(root,"VISE-Hook");
+                return SafeDir(hook)&&IsHook(hook)?hook:null;
+            }
+            if(Suspect(name)||(IC.Equals(name,"darner.exe")&&DarnerInner(dir))){
+                var inner=Path.Combine(dir,"native");
+                if(Names(inner).Contains(name,IC))return inner;
+            }
+            if(Names(dir).Contains(name,IC))return dir;
+            if(Wrapper(name)){
+                var options=WrapperDirs.Select(d=>Path.Combine(dir,d)).Where(d=>Names(d).Length>0).ToList();
+                if(options.Count==1)return options[0];
+            }
+        }catch{}
+        return null;
     }
     // Setup installs into a directory shared by every runner in it. A plain
     // larp.exe can be any fork. Only identify LMB by its own folder name.
@@ -34,55 +140,135 @@ internal static class Runners {
         return names.Any(name=>!IC.Equals(name,"vodka.exe") &&
             !(lmb && (IC.Equals(name,"larp.exe") || IC.Equals(name,"larp-znver5.exe"))));
     }
-    internal static string[] Names(string path) {
-        try { return Directory.GetFiles(path,"*.exe").Select(Path.GetFileName).Where(IsRunner).OrderBy(a=>a.Length).ToArray(); }
-        catch { return new string[0]; }
-    }
     internal static bool Link(string path){
         try{return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0;}
         catch(FileNotFoundException){return false;}catch(DirectoryNotFoundException){return false;}
     }
     static void Check(string folder,HashSet<string> found){
         try{
-            if(Directory.Exists(folder)&&!Link(folder)&&Names(folder).Length>0)found.Add(Path.GetFullPath(folder));
-        } catch {}
+            if(Directory.Exists(folder)&&!found.Contains(folder)&&Names(folder).Length!=0)
+                found.Add(Path.GetFullPath(folder).TrimEnd('\\'));
+        }catch{}
     }
-    static void Probe(string p,HashSet<string> results){
-        if(!Directory.Exists(p)) return;
-        Check(p,results);
-        foreach(string sub in new[]{"bin","app","game","engine","runtime","release","diag","fast","dist"})Check(Path.Combine(p,sub),results);
-        foreach(string sub in new[]{"target",@"target\x86_64-pc-windows-msvc",@"runtime\target"})
-            foreach(string flavor in new[]{"release","diag","dist","fast"}) Check(Path.Combine(p,sub,flavor),results);
+    static void Probe(string p,HashSet<string> found){
+        if(!SafeDir(p))return;
+        Check(p,found);
+        Check(Path.Combine(p,"VISE-Hook"),found);
+        if(IsHook(p)||HookHost(p))return;
+        foreach(string sub in Children)Check(Path.Combine(p,sub),found);
+        foreach(string sub in new[]{"target",@"target\x86_64-pc-windows-msvc",@"runtime\target"}){
+            var target=Path.Combine(p,sub);
+            if(Directory.Exists(target))foreach(string flavor in new[]{"release","diag","dist","fast"})Check(Path.Combine(target,flavor),found);
+        }
     }
-    static string Setting(string dir,string file,string key) {
+    static string LocalPath(object value){
+        var s=value as string;
+        if(String.IsNullOrWhiteSpace(s)||!Match(s.Trim(),@"^[A-Z]:[\\/]"))return null;
+        try{
+            string p=Path.GetFullPath(s.Trim()).TrimEnd('\\');
+            return p.Length>3?p:null;
+        }catch{return null;}
+    }
+    static Dictionary<string,object> Settings(string dir,string file){
         try{
             string path=Path.Combine(dir,file);
-            if(new FileInfo(path).Length>2000000)return null;
-            var conf=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path));
-            string value=(conf[key] as string).Trim();
-            if(Match(value,@"^[A-Z]:[\\/]"))return value;
+            if(Has(dir,file)&&new FileInfo(path).Length<=2000000)
+                return new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path));
         }catch{}
         return null;
     }
+    static void Configured(object value,HashSet<string> found){
+        string p=LocalPath(value);
+        if(p==null)return;
+        if(Directory.Exists(p))Probe(p,found);
+        else if(File.Exists(p))Check(ResolveFile(p),found);
+    }
     static void Collection(string root,HashSet<string> found) {
-        if(String.IsNullOrEmpty(root)||!Directory.Exists(root))return;
+        if(!SafeDir(root))return;
         Probe(root,found);
-        foreach(string pkg in Subdirs(root).Take(125))Probe(pkg,found);
+        foreach(string pkg in Subdirs(root).Take(125)){
+            if(!SafeDir(pkg)||Match(Path.GetFileName(pkg),@"^(data|backup[s]?|cache|shader[s]?|saves|mods|plugins|profiles|scripts|deps|debug|build|target)$"))continue;
+            Probe(pkg,found);
+            foreach(var child in Subdirs(pkg).Take(100))
+                if(Package.IsMatch(Path.GetFileName(child))||IC.Equals(Path.GetFileName(child),"source"))Probe(child,found);
+        }
+    }
+    static void SuspectHome(string dir,HashSet<string> found){
+        string home=dir;
+        if(Has(dir,"home.txt")){
+            string note=Path.Combine(dir,"home.txt");
+            if(new FileInfo(note).Length>4096)return;
+            home=LocalPath(File.ReadAllText(note));
+        }
+        if(!SafeDir(home))return;
+        Probe(home,found);
+        Collection(Path.Combine(home,"versions"),found);
+    }
+    static IEnumerable<object> Entries(object obj){
+        var map=obj as Dictionary<string,object>;
+        if(map!=null)return map.Values;
+        var list=obj as System.Collections.IList;
+        return list==null?Enumerable.Empty<object>():list.Cast<object>();
+    }
+    static void Americas(string p,HashSet<string> found){
+        var cfg=Settings(p,"config.json");
+        foreach(var part in new[]{"sources","releases"})Collection(Path.Combine(p,part),found);
+        if(cfg==null)return;
+        object value;
+        if(cfg.TryGetValue("CustomRunnersDir",out value)){
+            string root=LocalPath(value);
+            if(root!=null){
+                Collection(root,found);
+                foreach(var part in new[]{"sources","releases"})Collection(Path.Combine(root,part),found);
+            }
+        }
+        foreach(var key in new[]{"MiniXsLinkedDir","DarnerFolder","ReVIctoryFolder","TequilaFolder"})
+            if(cfg.TryGetValue(key,out value))Configured(value,found);
+        foreach(string key in new[]{"RunnerInstallFolders","PlayerRunnerFolders"})
+            if(cfg.TryGetValue(key,out value))
+                foreach(var path in Entries(value).Take(125))Configured(path,found);
+    }
+    static void LauncherPaths(string p,string name,HashSet<string> found){
+        if(Match(name,@"^(app\.skuza\.vodka|app\.tequila\.launcher|vodka.*|tequila.*|larp-launcher|vikitlauncher)$")){
+            var cfg=Settings(p,IC.Equals(name,"VIKitLauncher")?"config.json":"launcher-config.json");
+            object obj;
+            if(cfg!=null){
+                var paths=cfg.TryGetValue("paths",out obj)?obj as Dictionary<string,object>:cfg;
+                if(IC.Equals(name,"VIKitLauncher")){
+                    foreach(var field in new[]{"runtimes","runtime_profiles","runtimeProfiles","profiles","games"}){
+                        if(!cfg.TryGetValue(field,out obj))continue;
+                        foreach(var item in Entries(obj).Take(125).OfType<Dictionary<string,object>>())
+                            foreach(var key in new[]{"path","exe","exePath","exe_path","victory_path","victoryPath","runtime_path","runtimePath"})
+                                if(item.TryGetValue(key,out obj))Configured(obj,found);
+                    }
+                }
+                if(paths!=null)foreach(var key in new[]{"larpExe","larp_exe","vodkaExe","vodka_exe","exePath","exe_path","victory_path","victoryPath","runtime_path","runtimePath"})
+                    if(paths.TryGetValue(key,out obj))Configured(obj,found);
+            }
+        }
+        if(IC.Equals(name,"AmericasLauncher"))Americas(p,found);
+        if(Match(name,"^(larp-?launcher|ignition)$"))Collection(p,found);
+        if(Match(name,"^(xsemu|vilauncher|vicelauncher|minixslauncher|victorybogdy)$")){
+            foreach(string s in new[]{"runners","target","ports","builds",@"launcher\versions"})Collection(Path.Combine(p,s),found);
+            var settings=Settings(p,"settings.json");
+            object v;
+            bool vi=IC.Equals(name,"VILauncher");
+            if((vi||IC.Equals(name,"ViceLauncher"))&&settings!=null&&settings.TryGetValue(vi?"install_dir":"WorkspaceRoot",out v)){
+                string custom=LocalPath(v);
+                if(custom!=null)Collection(vi?Path.Combine(custom,"target"):custom,found);
+            }
+        }
     }
     static void FindIn(string root,HashSet<string> found){
-        if(String.IsNullOrEmpty(root)||!Directory.Exists(root))return;
-        foreach(string p in Subdirs(root)) {
+        if(!SafeDir(root))return;
+        foreach(string p in Subdirs(root))try{
             string name=Path.GetFileName(p);
-            if(Match(name,@"^(larp|cnf|vodka|app\.skuza\.vodka|victory|smoothlarp|cgbj|sandbar|vesper|minixs|jaxe|darlinglucia|whiplash|project.*(kovak|revive))")) Probe(p,found);
-            if(name.Equals("AmericasLauncher",StringComparison.OrdinalIgnoreCase)){
-                Collection(Path.Combine(p,"sources"),found);
-                var custom=Setting(p,"config.json","CustomRunnersDir");
-                if(custom!=null)Collection(Path.Combine(custom,"sources"),found);
-            }
-            if(Match(name,"^(larp-?launcher|ignition)$"))Collection(p,found);
-            if(Match(name,"^(xsemu|vilauncher|vicelauncher|minixslauncher|victorybogdy)$"))
-                foreach(string s in new[]{"runners","target","ports","builds",@"launcher\versions"})Collection(Path.Combine(p,s),found);
-        }
+            if(!Package.IsMatch(name)&&!Match(name,"^(AmericasLauncher|Ignition|XSEmu|VILauncher|VIKitLauncher|MiniXSLauncher)$"))continue;
+            if(!SafeDir(p))continue;
+            if(Match(name,"^(Suspect|VIctorySuspect)$")){SuspectHome(p,found);continue;}
+            Probe(p,found);
+            LauncherPaths(p,name,found);
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
     }
     internal static List<string> Detect(string local,string roaming,string nearby) {
         var found=new HashSet<string>(IC);
@@ -93,14 +279,21 @@ internal static class Runners {
             Probe(nearby,found);var parent=Directory.GetParent(nearby);
             if(parent!=null)Probe(parent.FullName,found);
         }
-        return found.OrderByDescending(a=>a.ToLowerInvariant().Contains("larp-more-better")).ThenBy(a=>a).ToList();
+        return found.OrderByDescending(a=>a.ToLowerInvariant().Contains("larp-more-better")).ThenBy(a=>a,IC).ToList();
     }
     internal static void Closed(string root){
-        foreach(string s in Names(root))foreach(Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(s)))using(p){
-            bool same=true;
-            try {same=IC.Equals(Path.GetDirectoryName(p.MainModule.FileName),root);}catch{}
-            if(same)throw new IOException("Close "+s+" and the game, then try again.");
-        }
+        var names=Names(root);
+        if(names.Length==0)throw new IOException("The runner location changed. Select the active engine again.");
+        var folders=new HashSet<string>(IC){root};
+        bool hook=IsHook(root);
+        if(hook||IC.Equals(Path.GetFileName(root),"native"))folders.Add(Path.GetDirectoryName(root));
+        var processes=hook?HookApps:names;
+        foreach(string s in processes.Concat(new[]{"game_scarlett_master.exe","darner-native.exe"}).Distinct(IC))
+            foreach(Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(s)))using(p){
+                bool same=true;
+                try {same=hook||folders.Contains(Path.GetDirectoryName(p.MainModule.FileName));}catch{}
+                if(same)throw new IOException("Close "+s+" and the game, then try again.");
+            }
     }
 }
 
@@ -270,15 +463,17 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.6.2");
+    internal static readonly Version Bundled=new Version("0.6.3");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
         const string prefix=@"Files\VISE\";
+        bool hook=Runners.IsHook(root);
         for(int i=0;i<Payload.Files.GetLength(0);i++){
             string name=Payload.Files[i,0];
             if(!name.StartsWith(prefix,StringComparison.Ordinal))continue;
             string rel=name.Substring(prefix.Length);
+            if(hook&&rel=="xinput1_4.dll")rel=Runners.Hook;
             var file=new FileInfo(Target(root,rel));
             if(!file.Exists||file.Length==0)return rel;
         }
@@ -306,6 +501,8 @@ internal sealed class Setup {
         if(modOnly&&(official!=null||targetRuntime!=null||rollback))
             throw new IOException("Perpetuity only cannot change VISE.");
         Root=Path.GetFullPath(root).TrimEnd('\\');
+        if(!modOnly&&Runners.IsHook(Root))
+            throw new IOException("Use Perpetuity only for an existing VISE-Hook installation.");
         if(!Environment.Is64BitOperatingSystem||Root.Length<=3||Runners.Names(Root).Length==0)
             throw new IOException("Select a supported 64-bit runner, such as larp.exe or vodka.exe.");
         if(Root.StartsWith(@"\\")||(update==null&&Runners.IC.Equals(Root,Path.GetFullPath(source).TrimEnd('\\'))))
@@ -386,6 +583,7 @@ internal sealed class Setup {
     internal void Install(string backupRoot){
         if(Changes.Count==0)return;
         Runners.Closed(Root);
+        if(!modOnly&&Runners.IsHook(Root))throw new IOException("The VISE loader changed. Reopen Setup.");
         if(modOnly)RequireVise();
         foreach(var file in observed)
             if(Hash(Read(Target(Root,file.Key)))!=file.Value)
@@ -433,6 +631,12 @@ internal sealed class Choice {
     public Choice(string p){Folder=p;}
     public override string ToString(){
         var names=Runners.Names(Folder);
+        if(Runners.IsHook(Folder))return "VISE-Hook   /   "+Path.GetFileName(Path.GetDirectoryName(Folder));
+        if(names.Any(n=>n.StartsWith("suspect-",StringComparison.OrdinalIgnoreCase))){
+            string engine=names.Contains("suspect-classic.exe",Runners.IC)?"Classic":"Native";
+            string version=Regex.Match(Folder,@"(?i)\\versions\\([^\\]+)").Groups[1].Value;
+            return "Suspect "+engine+(version==""?"":"   /   "+version)+"     \u00b7     "+String.Join(", ",names);
+        }
         string label=Folder.ToLowerInvariant().Contains("larp-more-better")?"Larp More Better":Path.GetFileNameWithoutExtension(names.FirstOrDefault()??"Runner");
         var m=Regex.Match(Folder,@"\\sources\\([^\\]+)\\target\\",RegexOptions.IgnoreCase);
         if(m.Success)label="AmericasLauncher   /   "+m.Groups[1].Value+"   /   "+Path.GetFileName(Folder);
@@ -444,6 +648,7 @@ internal sealed class Window : Form {
     const string Detected="Perpetuity only (VISE detected)";
     const string Required="Perpetuity only (requires VISE)";
     readonly ComboBox runtimeChoice;
+    int previousRuntime=-1;
     readonly bool local;
     readonly Button check,notes;
     readonly Label status;
@@ -542,24 +747,30 @@ internal sealed class Window : Form {
         int choice;
         if((args.Length!=3&&args.Length!=4)||args[0]!="--resume"||!int.TryParse(args[1],out choice)||choice<0||choice>ModOnly)return;
         if(args.Length==4)Perpetuity.Update.CleanPrevious(args[3]);
-        runtimeChoice.SelectedIndex=choice;
+        // Older Setup passes "-" when it doesn't know the player's engine yet.
+        // Let the new scan supply the choices and continue the update check.
+        if(args[2]=="-"){
+            if(selected<0||!Runners.IsHook(paths[selected]))runtimeChoice.SelectedIndex=choice;
+            Shown+=delegate{Check(this,EventArgs.Empty);};
+            return;
+        }
         string dir;
         try{dir=Encoding.UTF8.GetString(Convert.FromBase64String(args[2]));}
         catch(FormatException){return;}
         if(!Regex.IsMatch(dir,@"^[a-zA-Z]:\\")||Runners.Names(dir).Length==0)return;
         if(!paths.Contains(dir,Runners.IC)){paths.Add(dir);options.Add(new Choice(dir));}
         selected=paths.FindIndex(p=>Runners.IC.Equals(p,dir));
+        previousRuntime=-1;
+        runtimeChoice.SelectedIndex=choice;
         Preview();
         Shown+=delegate{Check(this,EventArgs.Empty);};
     }
     void Browse(object sender,EventArgs e){
-        using(var pick=new OpenFileDialog{Title="Select your runner executable, such as larp.exe or vodka.exe",Filter="Runner executable (*.exe)|*.exe",CheckFileExists=true,RestoreDirectory=true}){
+        using(var pick=new OpenFileDialog{Title="Select the game runner or installed VISE hook",Filter="Runner or VISE hook|*.exe;vise_kelvaroq_hook.dll",CheckFileExists=true,RestoreDirectory=true}){
             if(pick.ShowDialog(this)!=DialogResult.OK)return;
-            string dir=Path.GetDirectoryName(pick.FileName);
-            if(!Runners.IsRunner(Path.GetFileName(pick.FileName))){
-                string bin=Path.Combine(dir,"bin");
-                if(Path.GetFileName(pick.FileName).StartsWith("larp-launcher",StringComparison.OrdinalIgnoreCase)&&Runners.Names(bin).Length!=0)dir=bin;
-                else{MessageBox.Show(this,"Choose the game runner itself, such as bin\\larp.exe or target\\release\\vodka.exe. See INSTALL.txt for manual setup.","Choose a supported runner");return;}
+            string dir=Runners.ResolveFile(pick.FileName);
+            if(dir==null){
+                MessageBox.Show(this,"Choose the active engine executable. For Suspect, start the engine once first. For Coroq or Kelvaroq, select the installed vise_kelvaroq_hook.dll. See INSTALL.txt for details.","Choose a supported runner");return;
             }
             if(!paths.Contains(dir,Runners.IC)){paths.Add(dir);options.Add(new Choice(dir));}
             selected=paths.FindIndex(p=>Runners.IC.Equals(p,dir));Preview();
@@ -631,6 +842,17 @@ internal sealed class Window : Form {
         }
         path.Text=paths[selected];tips.SetToolTip(path,path.Text);
         try{
+            bool hook=Runners.IsHook(path.Text);
+            runtimeChoice.Enabled=!hook;
+            if(hook&&runtimeChoice.SelectedIndex!=ModOnly){
+                previousRuntime=runtimeChoice.SelectedIndex;
+                runtimeChoice.SelectedIndex=ModOnly;
+                return;
+            }
+            if(!hook&&previousRuntime>=0){
+                int restore=previousRuntime;previousRuntime=-1;
+                if(runtimeChoice.SelectedIndex!=restore){runtimeChoice.SelectedIndex=restore;return;}
+            }
             Version current=Setup.Installed(path.Text);
             string missing=Setup.MissingVise(path.Text);
             string label=missing==null?Detected:Required;
@@ -639,7 +861,7 @@ internal sealed class Window : Form {
             if(modOnly&&missing!=null){
                 summary.ForeColor=Color.Salmon;
                 summary.Text="Incomplete VISE installation. Missing or empty file: "+missing;
-                action.Text="Select bundled VISE to repair verified files, or restore your existing VISE first.";
+                action.Text=hook?"Repair VISE-Hook in VISE Manager first.":"Select bundled VISE to repair verified files, or restore your existing VISE first.";
                 return;
             }
             if(modOnly)action.Text="Existing VISE files and vise.ini stay unchanged. Built for VISE 1.2.2.";

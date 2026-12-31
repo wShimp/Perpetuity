@@ -1,2 +1,2 @@
-781627177edea6a4a1d09b92249763e4c6800ddac0b004f635c92f3333339812  Perpetuity-0.6.2-Alpha-Windows.zip
-661cd0feeb3c177af00908a8e3d1c0f7e8aff7f494ad358c046576de6354c3fe  Install-Perpetuity.exe
+785d75c83e5879fc8a3283907c072520fbf577e5d5b4d5885d47c041900f00d3  Perpetuity-0.6.3-Alpha-Windows.zip
+41c933669330d05857f294fc51214c74bf11faec5fbed0d6d98e38f1300fe66e  Install-Perpetuity.exe

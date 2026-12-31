@@ -2,14 +2,14 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.6.2 Experimental
+# Perpetuity 0.6.3 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.2-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.2-alpha/Perpetuity-0.6.2-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.2-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.3-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.3-alpha/Perpetuity-0.6.3-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.3-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
 
 > **Experimental build. Expect bugs.** Back up your Story Mode saves and Perpetuity campaign together. Use a separate Story slot with **Per save** enabled. Controls, site encounters and wardrobe or locker interactions still need in-game testing across runners. The tag and ZIP retain “alpha” for compatibility with existing installers.
 
@@ -34,6 +34,8 @@ We kept the two F3 layouts and the existing John Dog letters. Optional hints cov
 
 ## Install or update
 
+Setup now detects Suspect Classic and Native, additional launcher profiles and existing VISE-Hook installations. See [runner selection](INSTALL.txt) for details.
+
 You need game build **1.0.2.1** and a compatible Windows x64 runner. Back up your saves and the runner's `scripts\.data` folder together. Close the game and runner before updating.
 
 1. **Already have Setup 0.5.14 or later?** Open your existing copy and choose **Check for updates**. Approve the Setup update and restart if prompted, then choose the mod update. Setup downloads both for you. For a first install, use the linked installer. For offline setup, extract the ZIP, run `Install Perpetuity.exe` beside the `Files` folder and choose bundled VISE.
@@ -52,11 +54,11 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.2 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.3 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.2-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.3-alpha)
 
 ## Report a bug
 
