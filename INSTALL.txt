@@ -1,4 +1,4 @@
-PERPETUITY   /   0.7.0 EXPERIMENTAL
+PERPETUITY   /   0.7.1 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. The new SQLite campaign system needs testing in game.
@@ -278,7 +278,35 @@ settings before changing your save or campaign.
 
 REMOVE PERPETUITY
 
-Close the game. Remove only these entries from the runner folder.
+Close the game and runner. Open Setup, select the runner you use and
+check the folder path. Click Uninstall next to Choose your runner.
+You can do this offline, even without the Files folder or working VISE.
+
+  Uninstall and keep my saves (default)
+    Removes the mod. Keeps this runner's campaigns, preferences, rotating
+    backups and old VISE save. Reinstall with this Setup in the same
+    runner folder to continue. If you used the legacy InPerpetuity.asi,
+    Setup disables it as plugins\InPerpetuity.slot-reader.saved. Accept
+    the prompt on reinstall to restore the verified release copy. Setup
+    won't load an unrecognized reader. Keep a trusted original if you
+    used a custom build.
+
+  Full uninstall
+    Also permanently deletes all Perpetuity saves for the selected
+    runner, including linked campaigns, settings, automatic database
+    backups and scripts\.data\InPerpetuity.json. Check the runner and
+    campaign paths in the final prompt. Choose No to cancel. You can
+    use this option later if you previously kept your saves.
+
+Both choices leave GTA Story Mode saves, other runners, VISE, vise.ini,
+other mods, shader caches and existing Setup backups alone. Separate
+copies you backed up yourself stay in place.
+
+MANUAL REMOVAL
+
+If your installer has no Uninstall button, close the game and runner.
+Remove only these entries from the runner folder. Keep a copy of the
+legacy slot reader if you plan to return to an older campaign.
 
   plugins\InPerpetuity.asi (if present)
   plugins\PerpetuityStorage.asi

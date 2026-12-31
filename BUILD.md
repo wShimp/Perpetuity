@@ -1,4 +1,4 @@
-# Building Perpetuity 0.7.0 Experimental
+# Building Perpetuity 0.7.1 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -18,7 +18,7 @@ Include `luau source/tests/paging70.luau` in regression runs. Test large People 
 
 After packaging, run `luau source/tests/vault70.luau` and `luau source/tests/archive70.luau` for migration, transaction failures, long histories and browsing the archive. These tests use disposable in-memory stores. The native build also exercises real SQLite files. Keep `luau source/tests/savebudget.luau` and `luau source/tests/progress60.luau` in regression runs for legacy storage pressure, partial journal blocks, independent ledgers, sharing backups and interrupted payments.
 
-Use the matching 0.7.0 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
+Use the matching 0.7.1 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
@@ -34,9 +34,11 @@ Follow [the installation guide](INSTALL.txt). Back up saves and campaign data be
 
 ## GitHub updates
 
-The player-facing label is **0.7.0 Experimental**. Existing installers recognize the tag `v0.7.0-alpha` and archive `Perpetuity-0.7.0-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers require the automatic Setup update first because the allowlist changed. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
+The player-facing label is **0.7.1 Experimental**. Existing installers recognize the tag `v0.7.1-alpha` and archive `Perpetuity-0.7.1-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
 
-The build runs the offline installer tests in `installer/UpdateTests.cs`. Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
+The build runs the offline installer tests in `installer/UpdateTests.cs`. These include uninstall, rollback and reinstall in disposable runner and LocalAppData directories. Keep the campaign filename list in installer/Uninstall.cs synchronized with native/storage.hpp and storage-wire.hpp. Only the selected runner's mod files and explicitly confirmed save files are eligible. A new database layout needs new removal tests.
+
+Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
 
 The installer checks the most recent 30 public releases for the highest numeric vX.Y.Z-alpha or vX.Y.Z with a matching Windows ZIP. Publish SHA-256 for both the ZIP and Install-Perpetuity.exe in SHA256SUMS.txt at the tagged commit, with two spaces before each filename. GitHub's asset digests must match. Both checks trust the project’s GitHub account. They do not authenticate the publisher independently. Keep the assembly name “Install Perpetuity” and version X.Y.Z.0 for restart verification. Run the ZIP through a prior installer before publishing.
 

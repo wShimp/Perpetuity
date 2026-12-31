@@ -1,6 +1,6 @@
 // Edit correspondence directly in src/dispatches.luau.
 const fs=require("node:fs"),path=require("node:path");
-const buildVersion="0.7.0";
+const buildVersion="0.7.1";
 const base=path.resolve(__dirname,'release/Perpetuity');
 const read=file=>fs.readFileSync(path.join(__dirname,'src',file+'.luau'),'utf8').replace(/^\uFEFF/,'').trim();
 const portrait=fs.readFileSync(path.join(__dirname,'art','JohnDog.spans'),'ascii');

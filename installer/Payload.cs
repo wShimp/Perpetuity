@@ -1,7 +1,7 @@
 internal static class Payload { internal static readonly string[,] Files = new string[,] {
-  { @"Files\Perpetuity\plugins\PerpetuityStorage.asi", "160c8fd6a1623dc4624274dcb0c352f89d3d68292879f61b6f5b6006b91a4084" },
+  { @"Files\Perpetuity\plugins\PerpetuityStorage.asi", "a99811ebd73e6e901a0409a6fcb9295b17243adb2587ba13d46a1bbcfe362f66" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_extended.luau", "f6bdf1b23f735101bac215e75ae2ed8071d1aa9b0e1c1a8658065a0e24818e30" },
-  { @"Files\Perpetuity\scripts\InPerpetuity.luau", "2242508efa4f4c26480449d949ca1664290257f36e99cb4eb7c72ace0b249723" },
+  { @"Files\Perpetuity\scripts\InPerpetuity.luau", "fa9288aa2ef7d4b6e9b604e60aa07a50e19349b84550dd5343e00ea3ec2b8779" },
   { @"Files\Perpetuity\scripts\InPerpetuityAudio\betrayal.wav", "98049d1e8117e780761f7580210571afb1bf0f507654d8d8afd43cab4cd872ec" },
   { @"Files\Perpetuity\scripts\InPerpetuityAudio\contract.wav", "10b2c8a73565aec91d2fe1185b00d99e35cb0f0c5a3e128a78743bf94be66197" },
   { @"Files\Perpetuity\scripts\InPerpetuityAudio\death.wav", "c7f427f457aeef7e2f9313d10f2e401bbee09b596dec5a6194e3d0d0cfa785ba" },
@@ -47,7 +47,7 @@ internal static class Payload { internal static readonly string[,] Files = new s
   { @"Files\Perpetuity\scripts\InPerpetuityWalls\yard.png", "986c204aca8e88d73d348d18d8ea2700ed29460e99c667b2882a83862c396ed9" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_content.luau", "fca46444e165cf05f650784f7e1522ddf614c04fc185ab2a5a93df24c3984933" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_crew.luau", "33de9dbcdcb769ee4eeb3336a3bf53e8df845ba228ec4782e2c3abdd512d73c8" },
-  { @"Files\Perpetuity\scripts\lib\inperpetuity_people.luau", "ff34b49542461baa650e401f9e9e3183984a3674decabe369e6374fc034b8196" },
+  { @"Files\Perpetuity\scripts\lib\inperpetuity_people.luau", "16bbab9b908d0f33c45f2fdc9720de6709d00b4d4d64d219b4f99d8be7a3c94c" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_world.luau", "aa1fc6b07d0060bf136c98b3b3d261c5eebeb2fa54e86622262a3d964df44c87" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_words.luau", "a34866479c2fdb39b5e8642d0b2258342b197bcbcf6526ec39426c82f4666060" },
   { @"Files\Perpetuity\scripts\lib\inperpetuity_stories.luau", "ccb41515aa9c4391fe3e2c3816295aacca94a94c6cd72f6e0a0ad8142df7e374" },

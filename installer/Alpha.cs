@@ -15,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.7.0.0")]
-[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.7.1.0")]
+[assembly: AssemblyFileVersion("0.7.1.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -44,7 +44,7 @@ internal static class Runners {
         var p=Path.Combine(dir,file);
         return File.Exists(p)&&!Link(p);
     }
-    static bool SafeDir(string path){
+    internal static bool SafeDir(string path){
         try{
             if(String.IsNullOrWhiteSpace(path)||path.StartsWith(@"\\")||!Directory.Exists(path))return false;
             for(var d=new DirectoryInfo(path);d!=null;d=d.Parent)if(Link(d.FullName))return false;
@@ -383,17 +383,18 @@ internal sealed class Setup {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int LCMapStringEx(string locale,uint flags,string text,int length,
         [Out] char[] output,int size,IntPtr version,IntPtr reserved,IntPtr handle);
-    // Match native/storage.hpp exactly. This is a location hint only.
-    // Setup never creates, opens, migrates or overwrites campaign data.
-    internal static string CampaignFolder(string root){
-        const string parent=@"%LOCALAPPDATA%\Perpetuity\Runners";
+    // Match native/storage.hpp exactly. Never fall back to the shared parent.
+    internal static string CampaignId(string root){
         var path=Path.GetFullPath(root).TrimEnd('\\');
         var upper=new char[path.Length];
         if(LCMapStringEx("",0x200,path,path.Length,upper,upper.Length,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero)!=upper.Length)
-            return parent;
+            throw new IOException("Cannot identify the campaign folder for this runner.");
         ulong id=14695981039346656037UL;
         foreach(char ch in upper)id=unchecked((id^ch)*1099511628211UL);
-        return Path.Combine(parent,id.ToString("x16"));
+        return id.ToString("x16");
+    }
+    internal static string CampaignFolder(string root){
+        return Path.Combine(@"%LOCALAPPDATA%\Perpetuity\Runners",CampaignId(root));
     }
     static readonly string[] Binaries={@"xinput1_4.dll",@"vise_core.dll",@"plugins\vise-luau.asi"};
     readonly Dictionary<string,string> observed=new Dictionary<string,string>();
@@ -455,7 +456,7 @@ internal sealed class Setup {
         preserved=MatchRuntime(Binaries.Select(p=>observed[p]).ToArray(),catalog);
         if(preserved==null&&observed.Values.All(h=>h!=null))CheckPreviousRuntime();
     }
-    static readonly Dictionary<string,string> Legacy=new Dictionary<string,string>{
+    internal static readonly Dictionary<string,string> Legacy=new Dictionary<string,string>{
         { @"plugins\InPerpetuityBank.asi","ded3d84048a1d59b936eada5056ee6da0531a0367e0261dda45a069a34a0005b" },
         { @"plugins\InPerpetuitySlots.asi","317dc257c3864363816bbac6ddb815e4bd8dfc67c45098203208cf056db01a0b" }
     };
@@ -469,7 +470,7 @@ internal sealed class Setup {
         if(new FileInfo(f).Length>32000000)throw new IOException("Unexpected file size at "+f);
         return File.ReadAllBytes(f);
     }
-    static string Target(string root,string rel){
+    internal static string Target(string root,string rel){
         if(Runners.Link(root))throw new IOException("Select the actual runner folder instead of a link.");
         string path=root;
         foreach(string part in rel.Split('\\')){
@@ -483,7 +484,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.7.0");
+    internal static readonly Version Bundled=new Version("0.7.1");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
@@ -504,6 +505,7 @@ internal sealed class Setup {
         if(missing!=null)throw new IOException("Perpetuity only requires an existing VISE installation. Missing or empty file: "+missing);
     }
     internal readonly Version VersionNumber;
+    internal readonly bool RestoreReader;
     internal static Version ScriptVersion(byte[] script){
         if(script==null)return null;
         string line=Encoding.UTF8.GetString(script,0,Math.Min(100,script.Length)).TrimStart('\uFEFF');
@@ -546,6 +548,16 @@ internal sealed class Setup {
             if(data==null)continue;
             if(Hash(data)!=old.Value)throw new IOException("Move the old helper out of plugins first. Its version is unknown.\r\n"+old.Key);
             Add(old.Key,data,null); AnyOld=true;
+        }
+        // Only this runner's previously disabled, release-pinned reader can
+        // be reactivated. Never load an arbitrary binary out of a save folder.
+        byte[] parked=Read(Target(Root,Uninstall.Parked));
+        if(parked!=null && !File.Exists(Target(Root,Uninstall.Reader))){
+            if(!Uninstall.ReleasedReader(Hash(parked)))
+                throw new IOException("Cannot verify the disabled legacy slot reader. Restore your trusted original InPerpetuity.asi or move the disabled copy to a safe folder before installing.\r\n"+Path.Combine(Root,Uninstall.Parked));
+            RestoreReader=true;
+            Add(Uninstall.Reader,null,parked);
+            Add(Uninstall.Parked,parked,null);
         }
         for(int i=0;i<Payload.Files.GetLength(0);i++){
             string name=Payload.Files[i,0];
@@ -691,7 +703,7 @@ internal sealed class Window : Form {
     readonly List<Choice> options=new List<Choice>();
     int selected=-1;
     readonly Label path,campaign,summary,action;
-    readonly Button install,browse;
+    readonly Button install,browse,uninstall;
     readonly ToolTip tips=new ToolTip();
     readonly List<string> paths;
     bool finished;
@@ -720,7 +732,11 @@ internal sealed class Window : Form {
         Copy("SETUP    /    "+Setup.Bundled+"    /    EXPERIMENTAL",278,30,423,36,18,Mint,true).TextAlign=ContentAlignment.MiddleRight;
         Copy("There may be bugs we haven't found yet. Back up your saves.",254,72,447,36,15,Text1).TextAlign=ContentAlignment.MiddleRight;
         Controls.Add(new Panel{Left=34,Top=126,Width=668,Height=1,BackColor=Muted});
-        Copy("Choose your runner",31,146,672,36,25,Text1,true);
+        Copy("Choose your runner",31,146,490,36,25,Text1,true);
+        uninstall=Btn("Uninstall\u2026",561,141,140,39,Muted);
+        uninstall.AccessibleName="Uninstall Perpetuity";
+        uninstall.Click+=RemoveMod;
+        tips.SetToolTip(uninstall,"Remove Perpetuity from the selected runner. Choose whether to keep your saves.");
         Copy("Close the game and runner first. Select the copy you use to play.",33,188,678,27,16,Quiet);
         choices=Btn("Select a runner",35,227,529,37,Muted);
         choices.TextAlign=ContentAlignment.MiddleLeft;choices.Padding=new Padding(10,0,32,0);
@@ -761,7 +777,7 @@ internal sealed class Window : Form {
         runtimeChoice.SelectedIndexChanged+=delegate{Preview();};
         Controls.Add(runtimeChoice);
         Controls.Add(new Panel{Left=34,Top=534,Width=668,Height=1,BackColor=Muted});
-        action=Copy("Your saves and campaign stay in place.",33,558,444,52,15,Quiet);
+        action=Copy("",33,558,444,52,15,Quiet);
         install=Btn("Install Perpetuity",484,556,217,54,Blue);
         install.Enabled=false;install.Click+=Confirm;
         foreach(string root in paths)options.Add(new Choice(root));
@@ -805,9 +821,95 @@ internal sealed class Window : Form {
             selected=paths.FindIndex(p=>Runners.IC.Equals(p,dir));Preview();
         }
     }
+    internal sealed class RemoveDialog : Form {
+        internal readonly RadioButton Keep,Full;
+        internal readonly Button ConfirmRemoval;
+        Label Explain(string message,int x,int y,int height){
+            var label=new Label{Text=message,Left=x,Top=y,Width=606-x,Height=height,
+                ForeColor=Quiet,Font=Face(15,false),UseMnemonic=false};
+            Controls.Add(label);return label;
+        }
+        RadioButton Option(string title,string help,int top){
+            var choice=new RadioButton{Text=title,Left=29,Top=top,Width=576,Height=31,
+                Font=Face(18,true),Cursor=Cursors.Hand,AccessibleDescription=help};
+            Controls.Add(choice);
+            var description=Explain(help,46,top+33,47);
+            description.Cursor=Cursors.Hand;
+            description.Click+=delegate{choice.Checked=true;choice.Focus();};
+            return choice;
+        }
+        internal RemoveDialog(string folder){
+            Text="Uninstall Perpetuity";
+            AutoScaleMode=AutoScaleMode.None;BackColor=Ink;ForeColor=Text1;Font=Face(16,false);
+            ClientSize=new Size(636,444);FormBorderStyle=FormBorderStyle.FixedDialog;
+            StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;MaximizeBox=MinimizeBox=false;
+            var title=Explain("Uninstall Perpetuity",25,19,38);
+            title.Font=Face(25,true);title.ForeColor=Text1;
+            var target=new TextBox{Text=folder,Left=29,Top=63,Width=576,Height=44,Multiline=true,
+                ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=Ink,ForeColor=Mint,
+                Font=Face(15,false),TabStop=false,AccessibleName="Selected runner folder"};
+            if(TextRenderer.MeasureText(folder,target.Font,new Size(target.Width,Int32.MaxValue),
+                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height>target.Height || folder.Length>120){
+                target.ScrollBars=ScrollBars.Vertical;target.TabStop=true;
+            }
+            Controls.Add(target);
+            Keep=Option("Uninstall and keep my saves",
+                "Remove the mod and keep all Perpetuity campaigns, settings and backups. Reinstall in this same runner folder to continue.",119);
+            Full=Option("Full uninstall",
+                "Permanently delete this runner's Perpetuity campaigns, settings, automatic backups and legacy saves along with the mod.",205);
+            Keep.Checked=true;
+            Controls.Add(new Panel{Left=29,Top=299,Width=576,Height=1,BackColor=Muted});
+            Explain("Both options leave GTA Story saves, VISE, other mods, other runners and existing Setup backups alone.",26,313,49);
+            var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Left=252,Top=375,Width=115,Height=45,
+                FlatStyle=FlatStyle.Flat,BackColor=Muted,Cursor=Cursors.Hand};
+            ConfirmRemoval=new Button{Text="Uninstall and keep saves",DialogResult=DialogResult.OK,Left=379,Top=375,
+                Width=226,Height=45,FlatStyle=FlatStyle.Flat,BackColor=Blue,Font=Face(16,true),Cursor=Cursors.Hand};
+            cancel.FlatAppearance.BorderSize=ConfirmRemoval.FlatAppearance.BorderSize=0;
+            Controls.Add(cancel);Controls.Add(ConfirmRemoval);CancelButton=cancel;
+            Full.CheckedChanged+=delegate{
+                ConfirmRemoval.BackColor=Full.Checked?Color.FromArgb(174,47,57):Blue;
+                ConfirmRemoval.Text=Full.Checked?"Uninstall and delete saves":"Uninstall and keep saves";
+            };
+        }
+    }
+    void RemoveMod(object sender,EventArgs e){
+        if(busy||finished||selected<0)return;
+        string folder=paths[selected];
+        try{
+            Runners.Closed(folder);
+            bool full;
+            using(var dialog=new RemoveDialog(folder)){
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                full=dialog.Full.Checked;
+            }
+            var removal=new Uninstall(folder,full);
+            if(removal.Count==0){
+                MessageBox.Show(this,full?"No Perpetuity files or saves found in this runner.":
+                    "No installed Perpetuity files found in this runner. Any saved campaigns are still in place.",
+                    "Nothing to uninstall",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+            if(full && MessageBox.Show(this,
+                "Permanently remove Perpetuity and all its progress for this runner?\r\n\r\n"+folder+
+                "\r\n\r\nAll Perpetuity campaigns, settings and automatic backups in this folder will be deleted.\r\n"+removal.Campaign+
+                "\r\n\r\nIt also removes the older "+Uninstall.LegacySave+" if present. GTA Story saves stay in place. This cannot be undone.",
+                "Delete Perpetuity saves?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            Busy(true);
+            removal.Execute();
+            summary.ForeColor=Mint;
+            summary.Text=full?"Perpetuity and its save data were removed from this runner.":
+                "Perpetuity was uninstalled. Your saves and settings are still here.\r\nReinstall in this runner folder to continue.";
+            action.Text=removal.ParkReader?"Legacy slot reader disabled. Use this Setup to restore it on reinstall.":
+                "GTA Story saves, VISE and other mods are unchanged.";
+            Finish();
+        }catch(Exception error){
+            MessageBox.Show(this,error.Message,"Could not uninstall Perpetuity",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }finally{Busy(false);Preview();}
+    }
     void Busy(bool on){
         busy=on;
         choices.Enabled=browse.Enabled=check.Enabled=install.Enabled=runtimeChoice.Enabled=!on;
+        uninstall.Enabled=!on&&!finished&&selected>=0;
         UseWaitCursor=on;
     }
     async void Check(object sender,EventArgs e){
@@ -853,7 +955,7 @@ internal sealed class Window : Form {
         }
     }
     void Finish(){
-        runtimeChoice.Visible=false;
+        runtimeChoice.Visible=uninstall.Visible=false;
         finished=true;install.Enabled=true;install.Text="Done";choices.Visible=browse.Visible=check.Visible=false;
         Copy(options[selected].ToString(),33,232,661,33,18,Text1,true);
         notes.Visible=false;status.ForeColor=Quiet;status.Text="Keep this installer for future updates. The EXE works on its own.";
@@ -863,7 +965,8 @@ internal sealed class Window : Form {
         if(finished||busy)return;
         install.Enabled=false;install.Text="Install Perpetuity";mode=Mode.None;
         check.Visible=local||latest!=null||selected<0;
-        path.Text=campaign.Text="";tips.SetToolTip(summary,null);summary.ForeColor=Mint;action.Text="Your saves and campaign stay in place.";
+        uninstall.Enabled=selected>=0;
+        path.Text=campaign.Text="";tips.SetToolTip(summary,null);summary.ForeColor=Mint;action.Text="Installing or updating keeps your saves.";
         choices.Text=selected<0?(options.Count==0?"Browse for a runner\u2026":"Select a runner\u2026"):options[selected].ToString();
         if(selected<0){
             summary.Text=options.Count==0?"No runner found. Browse to larp.exe, vodka.exe or another supported runner.":"Choose one of the "+options.Count+" detected folders or browse to your runner.";
@@ -1004,6 +1107,9 @@ internal sealed class Window : Form {
                     plan=new Setup(folder,source,files,official,target,rollback);
                 }
             }
+            if(plan.RestoreReader && MessageBox.Show(this,
+                "This runner used an older Perpetuity slot reader. Setup verified its saved copy against a released version. Restore InPerpetuity.asi with the mod so it can recognize your original campaigns?",
+                "Restore legacy slot reader?",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             string warning="Shared files match an official VISE release. Back up your saves before playtesting. Restore bundled VISE selects 1.2.2.";
             if(plan.Changes.Count>0&&plan.VersionNumber==Setup.Bundled&&MessageBox.Show(this,
                 "Perpetuity "+Setup.Bundled+" is experimental. You may encounter bugs we haven't found yet.\r\n\r\n"+

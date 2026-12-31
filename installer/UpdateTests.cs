@@ -213,7 +213,114 @@ internal static class UpdateTests {
             Assert(relocated.Contains(leaf)&&Runners.ResolveFile(other)==leaf&&!relocated.Contains(inner),"custom Suspect home and versioned launcher");
         }finally{Directory.Delete(root,true);}
     }
-    static void Main(){
+    static void UninstallTests(){
+        string temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Perpetuity-"+Guid.NewGuid().ToString("N"))).FullName;
+        string oldLocal=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        try{
+            string local=Directory.CreateDirectory(Path.Combine(temp,"Local")).FullName;
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",local);
+            string root=Path.Combine(temp,"Runner");
+            string other=Path.Combine(temp,"Elsewhere");
+            string db=Path.Combine(local,@"Perpetuity\Runners",Setup.CampaignId(root));
+            string app=AppDomain.CurrentDomain.BaseDirectory;
+            string runner=Fixture(root,"vodka.exe");
+            string shared=Fixture(root,@"scripts\.data\AnotherMod.json","other mod");
+            string story=Fixture(root,@"saves\SARC0001","Story");
+            string cache=Fixture(root,@"shader_cache\cache.bin");
+            string restore=Fixture(local,@"Perpetuity\Backups\previous\restore.txt");
+            string second=Fixture(local,Path.Combine(@"Perpetuity\Runners",Setup.CampaignId(other),"Perpetuity.db"),"second");
+            Assert(new Uninstall(root,false).Count==0 && new Uninstall(root,true).Count==0,"clean runner, no saves");
+            Assert(!Directory.Exists(db),"preview never creates a campaign");
+            Reject(()=>new Uninstall(other,true),"no recognized runner");
+            string legacy=Fixture(root,Uninstall.LegacySave,"old data");
+            string custom=Fixture(root,@"scripts\InPerpetuityWalls\my.png");
+            string extra=Fixture(root,@"scripts\lib\inperpetuity_custom.luau");
+            string keepDb=Fixture(db,"Backup4.db","manual copy");
+            string customDb=Fixture(db,"Perpetuity.db.personal");
+            string unknown=Fixture(db,"Pending-copy-3.db");
+            string nested=Fixture(db,@"other\Perpetuity.db");
+            var saves=new[]{"Perpetuity.db","Perpetuity.db-wal","Perpetuity.db-shm","Perpetuity.db-journal",
+                "Initialized","Writer.lock","Backup1.db","Backup2.db","Backup3.db","Backup3.db-journal",
+                "Pending-123-456.db","Pending-123-456.db-wal"};
+            foreach(string name in saves)Fixture(db,name,"saved "+name);
+            byte[] zip=Archive(Setup.Bundled.ToString());
+            var files=Update.Latest("["+Release(Setup.Bundled.ToString(),zip)+"]").Verify(zip);
+            foreach(var pair in files)if(pair.Key.StartsWith(@"Files\VISE\"))Fixture(root,pair.Key.Substring(@"Files\VISE\".Length));
+            string ini=Fixture(root,"vise.ini","unchanged");
+            new Setup(root,app,files,modOnly:true).Install(temp);
+            string companion=Fixture(root,Uninstall.Reader,"local reader");
+            string parked=Path.Combine(root,Uninstall.Parked);
+            string plugin=Path.Combine(root,Setup.StoragePlugin);
+            string script=Path.Combine(root,@"scripts\InPerpetuity.luau");
+            var preserve=new Uninstall(root,false);
+            Assert(preserve.Count==files.Count-12+1&&preserve.ParkReader,"mod plus old reader, no shared files");
+            // The last operation (parking the reader) fails after all other
+            // handles were marked. Check that cancellation restores every file.
+            using(var held=File.Open(companion,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Reject(()=>preserve.Execute(),"reader cannot be renamed");
+            Assert(File.Exists(companion)&&!File.Exists(parked)&&new Setup(root,app,files,modOnly:true).Changes.Count==0,
+                "pending deletes cancelled after failed rename");
+            using(var held=File.Open(legacy,FileMode.Open,FileAccess.Read,FileShare.None))preserve.Execute();
+            Assert(!File.Exists(companion)&&File.ReadAllText(parked)=="local reader"&&!File.Exists(script)&&!File.Exists(plugin),
+                "keep removes active files and disables reader");
+            Assert(new Uninstall(root,false).Count==0 && File.Exists(custom)&&File.Exists(extra)&&
+                !Directory.Exists(Path.Combine(root,@"scripts\InPerpetuityFonts")),"repeat keep and remove only empty mod directories");
+            foreach(string name in saves)Assert(File.ReadAllText(Path.Combine(db,name))=="saved "+name,"kept "+name);
+            Assert(File.ReadAllText(legacy)=="old data"&&Setup.MissingVise(root)==null,"old campaign and VISE kept");
+            Reject(()=>new Setup(root,app,files,modOnly:true),"do not reactivate an unknown native reader");
+            File.Delete(parked);
+            new Setup(root,app,files,modOnly:true).Install(temp);
+            Assert(Setup.Installed(root)==Setup.Bundled && File.ReadAllText(Path.Combine(db,"Perpetuity.db"))=="saved Perpetuity.db",
+                "reinstall after keep uses the same runner and store");
+            File.Delete(Path.Combine(root,"vise_core.dll")); // uninstall does not need functioning VISE
+            Fixture(root,Uninstall.Reader);
+            foreach(var old in Setup.Legacy.Keys)Fixture(root,old);
+            var all=new Uninstall(root,true);
+            Assert(all.Campaign==db && all.Count==files.Count-12+3+1+saves.Length,"full removal scope");
+            using(var held=File.Open(Path.Combine(db,"Writer.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+                Reject(()=>all.Execute(),"refuse a busy storage writer");
+            using(var held=File.Open(legacy,FileMode.Open,FileAccess.Read,FileShare.Read))
+                Reject(()=>all.Execute(),"refuse a locked legacy store");
+            File.AppendAllText(legacy," changed");
+            Reject(()=>all.Execute(),"changed save before confirmation");
+            Assert(File.Exists(script)&&File.Exists(plugin)&&File.Exists(companion)&&File.Exists(Path.Combine(db,"Perpetuity.db")),
+                "failed full uninstall leaves campaign and mod intact");
+            File.SetAttributes(legacy,FileAttributes.ReadOnly);
+            try{Reject(()=>new Uninstall(root,true),"read-only save");}
+            finally{File.SetAttributes(legacy,FileAttributes.Normal);}
+            new Uninstall(root,true).Execute();
+            Assert(!File.Exists(script)&&!File.Exists(plugin)&&!File.Exists(companion)&&!File.Exists(parked)&&
+                !File.Exists(legacy)&&new Uninstall(root,true).Count==0,"full removes mod and old store");
+            foreach(string name in saves)Assert(!File.Exists(Path.Combine(db,name)),"deleted "+name);
+            foreach(var old in Setup.Legacy.Keys)Assert(!File.Exists(Path.Combine(root,old)),"retired helper removed");
+            Assert(File.ReadAllText(ini)=="unchanged"&&File.ReadAllText(story)=="Story"&&File.ReadAllText(second)=="second"&&
+                File.ReadAllText(shared)=="other mod"&&File.ReadAllText(keepDb)=="manual copy","other mods, Story and second runner unaffected");
+            foreach(string item in new[]{runner,cache,restore,custom,extra,customDb,unknown,nested})
+                Assert(File.ReadAllText(item)=="mock","unrelated file preserved "+Path.GetFileName(item));
+            string hook=Path.Combine(temp,@"Kelvaroq\VISE-Hook");
+            string loader=Fixture(hook,Runners.Hook);
+            string hookDb=Path.Combine(local,@"Perpetuity\Runners",Setup.CampaignId(hook));
+            Fixture(hookDb,"Perpetuity.db");
+            Fixture(hook,Uninstall.Parked);
+            new Uninstall(hook,true).Execute();
+            Assert(File.Exists(loader)&&!Directory.Exists(hookDb)&&!File.Exists(Path.Combine(hook,Uninstall.Parked)),
+                "full uninstall after previous keep preserves hook and removes empty database folder");
+            Fixture(hook,Uninstall.LegacySave);
+            var changed=new Uninstall(hook,true);
+            File.Delete(loader);
+            Reject(()=>changed.Execute(),"missing runner after confirmation");
+            Assert(File.Exists(Path.Combine(hook,Uninstall.LegacySave)),"runner change protects legacy store");
+            using(var dialog=new Window.RemoveDialog(root)){
+                Assert(dialog.Keep.Checked&&!dialog.Full.Checked&&dialog.CancelButton!=null,"keep saves is the default, Esc available");
+                dialog.Full.Checked=true;
+                Assert(!dialog.Keep.Checked&&dialog.ConfirmRemoval.Text.Contains("delete saves"),"full removal button names the consequence");
+            }
+        }finally{
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",oldLocal);
+            Directory.Delete(temp,true);
+        }
+    }
+    [STAThread] static void Main(){
         byte[] fresh=Config.Apply(null);
         Assert(Encoding.UTF8.GetString(fresh).Contains("[luau]\r\nmax_storage_bytes = 1048576\r\nmax_memory_bytes = 33554432"),"new 32 MiB script allowance");
         Assert(Setup.Hash(fresh)==Setup.Hash(Config.Apply(fresh)),"repeat setup keeps identical configuration");
@@ -228,6 +335,7 @@ internal static class UpdateTests {
         Assert(Setup.CampaignFolder("C:\\J\u00f6hn\\suspect\\NATIVE").EndsWith(@"\24d8b2aee097891e"),"Unicode runner identity");
         RunnerTests();
         ModOnlyTests();
+        UninstallTests();
         string exe=Update.InstallerName;
         byte[] image=Encoding.UTF8.GetBytes("test setup");
         string digest=Setup.Hash(image);

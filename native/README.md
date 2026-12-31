@@ -1,6 +1,6 @@
 # Perpetuity native plugin
 
-## PerpetuityStorage.asi in 0.7.0
+## PerpetuityStorage.asi in 0.7.1
 
 The storage plugin uses Windows WinSQLite and VISE's public event ABI. The script still identifies Story saves through VISE or the legacy reader. One database contains the current runner's independent campaigns, shared campaign links, per-slot payment records, history, and settings. The plugin never writes GTA files or edits the old VISE JSON.
 

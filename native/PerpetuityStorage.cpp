@@ -50,14 +50,14 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host,vise_plugin_info_v1* info) {
     if(auto rc=api.check();rc!=VISE_OK) return rc;
     if(active) return VISE_ERR_ALREADY_REGISTERED;
     if(!api.has_events()) return VISE_ERR_NOT_SUPPORTED;
-    if(auto rc=vise::fill_info(info,"PerpetuityStorage","0.7.0","Perpetuity");rc!=VISE_OK) return rc;
+    if(auto rc=vise::fill_info(info,"PerpetuityStorage","0.7.1","Perpetuity");rc!=VISE_OK) return rc;
     try {
         auto plugin=std::make_unique<Plugin>();
         plugin->host=api;
         const auto rc=api.subscribe_event(saves::requestEvent,receive,plugin.get(),&plugin->subscription);
         if(rc==VISE_OK) {
             active=plugin.release();
-            api.log(VISE_LOG_INFO,"Perpetuity storage 0.7.0 ready");
+            api.log(VISE_LOG_INFO,"Perpetuity storage 0.7.1 ready");
         }
         return rc;
     } catch(...) {return VISE_ERR_INTERNAL;}
