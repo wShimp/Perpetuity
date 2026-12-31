@@ -3045,6 +3045,9 @@ assert(not table.find(drawn,"New message from John Dog"),"resume replayed an old
 -- Full production campaign plus VISE director on a flat mock section of Leonida.
 local j=assert(w.job)
 local h=assert(j.hunt)
+-- This regression exercises a prior two-guard offer. New per-vehicle
+-- counts (including solo runs) are exercised in curated63.
+h.activity,h.guards=nil,2
 assert(cfg.hunts and not j.active and j.owner=="Civilian" and j.site==0)
 -- Old districts had a smaller circle. Loading an active or deferred contract
 -- upgrades its radius once, retaining the target and any recognition state.

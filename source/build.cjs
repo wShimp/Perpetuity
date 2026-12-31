@@ -1,6 +1,6 @@
 // Edit correspondence directly in src/dispatches.luau.
 const fs=require("node:fs"),path=require("node:path");
-const buildVersion="0.6.3";
+const buildVersion="0.6.4";
 const base=path.resolve(__dirname,'release/Perpetuity');
 const read=file=>fs.readFileSync(path.join(__dirname,'src',file+'.luau'),'utf8').replace(/^\uFEFF/,'').trim();
 const portrait=fs.readFileSync(path.join(__dirname,'art','JohnDog.spans'),'ascii');
@@ -37,9 +37,10 @@ const section=(name,file)=>'\nlocal '+name+' = (function()\n'+source(file).repla
 // Shared leaf library. These factories take their world dependencies from
 // the caller and never require the main script or another game system.
 const extraImport='local Extended=if type(vise)=="table" then require("inperpetuity_extended") else require("./inperpetuity_extended")\n';
-const extensionModules={Guide:'fieldguide',Campaigns:'campaigntags',Runs:'runs',Life:'life',Tactics:'tactics'};
+const extensionModules={Guide:'fieldguide',Campaigns:'campaigntags',Runs:'runs',Life:'life',Tactics:'tactics',
+  HuntPlans:'huntplans',HuntVehicles:'huntvehicles',StreetContext:'streetcontext'};
 const extra=compact((Object.entries(extensionModules).map(([name,file])=>section(name,file)).join('')+
-  '\nreturn {guide=Guide,campaigns=Campaigns,runs=Runs,life=Life,tactics=Tactics}\n')
+  '\nreturn {guide=Guide,campaigns=Campaigns,runs=Runs,life=Life,tactics=Tactics,huntPlans=HuntPlans,huntVehicles=HuntVehicles,streetContext=StreetContext}\n')
   .replace(/^[ \t]*--[^\n]*\n/gm,'').replace(/^[ \t]+/gm,''));
 if(Buffer.byteLength(extra)>262144) throw Error('VISE field library size limit exceeded: '+Buffer.byteLength(extra));
 for(const dir of [path.join(base,'scripts/lib'),path.join(__dirname,'lib')]) {

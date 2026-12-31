@@ -2,18 +2,20 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.6.3 Experimental
+# Perpetuity 0.6.4 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.3-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.3-alpha/Perpetuity-0.6.3-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.3-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.4-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.4-alpha/Perpetuity-0.6.4-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.4-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
 
 > **Experimental build. Expect bugs.** Back up your Story Mode saves and Perpetuity campaign together. Use a separate Story slot with **Per save** enabled. Controls, site encounters and wardrobe or locker interactions still need in-game testing across runners. The tag and ZIP retain “alpha” for compatibility with existing installers.
 
 ## What changes in Story Mode
+
+**New in 0.6.4** — The 50 contract locations now have their own routines. Watch for test drives, motorcycle rides, boat trips, an airboat in the swamp and helicopter flights. John Dog gives you a clue about what to look for. Ordinary street groups also check for a business or recent foot traffic and a safe place to meet.
 
 In **Options → Gameplay**, choose **Contracts only** for John Dog’s jobs or switch individual features on and off. Each campaign remembers its own settings. Turning the preset off restores your previous choices.
 
@@ -54,11 +56,11 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.3 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.4 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.3-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.4-alpha)
 
 ## Report a bug
 

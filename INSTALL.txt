@@ -1,4 +1,4 @@
-PERPETUITY   /   0.6.3 EXPERIMENTAL
+PERPETUITY   /   0.6.4 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. Controls, site behavior and native storage interactions still

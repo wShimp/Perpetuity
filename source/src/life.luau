@@ -59,7 +59,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
             or call("PED::IS_PED_FLEEING","h->b",h)==true or call("PED::IS_PED_SHOOTING","h->b",h)==true
     end
     local function walk(h,p)
-        call("TASK::TASK_GO_TO_COORD_ANY_MEANS","h,v3,f32,h,u64,u32,f32->",h,p.x,p.y,p.z,1,nobody,0,0,-1)
+        call("TASK::TASK_GO_TO_COORD_ANY_MEANS","h,v3,f32,h,b,u32,f32->",h,p.x,p.y,p.z,1,nobody,false,0,-1)
     end
     local function guards(g,fn)
         local n=0
@@ -74,7 +74,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         local f=party.npc.set_scenario
         if f then
             local ok,started=pcall(f,h,name,{duration_ms=ms,keep_blocking=true})
-            if ok and started then return end
+            if ok and started then return true end
         end
         idle(h,p)
     end
@@ -95,15 +95,38 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         local l=g.life
         l.walking=nil
         l.untilTime=t+(if l.quiet then 120 else 28+(g.hunt.seed%11)+l.stop*2)
-        if p==g.anchor and not p.interior then
+        if g.plan and not l.quiet then
+            local stop=g.plan.stops[l.stop]
+            l.untilTime=t+stop[3]
+            l.alternate=false
+            l.sitAt=t+1.6
+            pose(g.lead,stop[4],p,stop[3]*1000)
+        elseif p==g.anchor and not p.interior then
             call("TASK::TASK_USE_NEAREST_SCENARIO_TO_COORD","h,v3,f32,i32,b,b,b,b->",g.lead,p.x,p.y,p.z,6,30000,false,false,false,false)
             l.sitAt=t+6
         else
             pose(g.lead,orders[1+(g.hunt.seed+l.stop)%#orders],p,math.floor(1000*(l.untilTime-t)))
         end
     end
-    -- One fresh safe-point probe per interval. Do not use arbitrary exterior
-    -- destinations for an interior, or move a target the player hasn't found.
+    -- Start the short circuit before identification. Each stop is a hint,
+    -- never permission to put a person inside a building or in traffic.
+    local function circuit(g,l)
+        local h,a=g.hunt,g.anchor
+        if a.interior then return end
+        local index=1+(l.stop+l.tries)%#g.plan.stops
+        local stop=g.plan.stops[index]
+        l.tries+=1
+        local x,y=h.x+stop[1],h.y+stop[2]
+        local p=party.walkable(x,y,a.z,nil,"roam") or party.walkable(x,y,a.z,nil,"mesh")
+        if p and not p.interior and math.abs(p.z-a.z)<2.75 and distance(p,g.center)>6
+            and distance(p,rt)>8 and (p.x-h.x)^2+(p.y-h.y)^2<(h.radius-8)^2
+            and call("PATH::IS_POINT_ON_ROAD","v3->b",p.x,p.y,p.z)==false
+            and (not party.routeClear or party.routeClear(p)) then
+            l.stop=index
+            return p
+        end
+    end
+    -- Legacy tours and requests for a quiet spot still use radial probes.
     local function probe(g,l,quiet)
         local a,h=g.anchor,g.hunt
         if a.interior then return end
@@ -115,7 +138,8 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         if p and not p.interior and math.abs(p.z-a.z)<2.75 and distance(p,a)>r*.55
             and distance(p,g.center)>10 and distance(p,rt)>10
             and (p.x-h.x)^2+(p.y-h.y)^2<(h.radius-8)^2
-            and call("PATH::IS_POINT_ON_ROAD","v3->b",p.x,p.y,p.z)==false then return p end
+            and call("PATH::IS_POINT_ON_ROAD","v3->b",p.x,p.y,p.z)==false
+            and (not g.plan or not party.routeClear or party.routeClear(p)) then return p end
     end
     local function journey(g,w,l,visible)
         local t=w.t
@@ -137,8 +161,8 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
                 if distance(g.center,l.last)<2 or t-l.since>100 then
                     if l.lure then S.say(w,"Following","The route is blocked. Try again after they settle.") end
                     l.walking,l.lure,l.quiet,l.along,l.observed=nil,nil,nil,nil,nil
-                    l.untilTime=t+30
-                    idle(g.lead,g.center)
+                    if g.plan then pause(g,g.center,t)
+                    else l.untilTime=t+30 idle(g.lead,g.center) end
                 else l.last,l.checkAt=g.center,t+9 end
             end
             return
@@ -146,7 +170,13 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         if l.sitAt and t>=l.sitAt then
             l.sitAt=nil
             if call("PED::IS_PED_USING_ANY_SCENARIO","h,b->b",g.lead,false)~=true then
-                pose(g.lead,orders[1+g.hunt.seed%#orders],g.center,26000)
+                if g.plan and not l.quiet then
+                    if l.alternate then l.untilTime=t
+                    else
+                        l.alternate,l.sitAt=true,t+1.6
+                        pose(g.lead,g.plan.stops[l.stop][5],g.center,math.max(1000,math.floor(1000*(l.untilTime-t))))
+                    end
+                else pose(g.lead,orders[1+g.hunt.seed%#orders],g.center,26000) end
             end
         end
         if l.quiet then
@@ -156,15 +186,21 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
             end
             return
         end
-        if not g.hunt.found or (t<l.untilTime and not l.request) then return end
+        if (not g.plan and not g.hunt.found) or (t<l.untilTime and not l.request) then return end
         local p
-        if l.stop==4 and not l.request then p=g.anchor
+        if g.plan and not l.request and l.tries<3 then p=circuit(g,l)
+        elseif l.stop==4 and not l.request then p=g.anchor
         else p=probe(g,l,l.request) end
         if not p and l.tries<6 and not g.anchor.interior then return end
         l.tries=0
         if not p then
             if l.request then S.say(w,"Following","No quiet route nearby. Try again after they move.") end
             l.request,l.stays,l.untilTime=nil,true,t+30
+            if g.plan then
+                l.stop=l.stop%#g.plan.stops+1
+                pause(g,g.center,t)
+                return
+            end
             pose(g.lead,orders[1+(math.floor(t/30)+g.hunt.seed)%#orders],g.center,30000)
             return
         end
@@ -178,7 +214,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
                     if z then pose(a.h,"stand_guard_unarmed",{x=x,y=y,z=z},180000) end
                 end
             end)
-        else l.stop=l.stop%4+1 end
+        elseif not g.plan then l.stop=l.stop%4+1 end
         move(g,p,t)
     end
     local function warn(g,w,l,event)
@@ -201,6 +237,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         end
     end
     function H.tick(g,w,dt,open,sight)
+        if g.riding or g.aboard then g.life=nil return end
         if open or g.ended or g.alert or not g.ready or not g.anchor or not g.center or not party.walkable then return end
         local l=g.life
         if not l and not S.enabled(w,"routines") then return end
@@ -220,7 +257,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
             return
         end
         if not l then
-            l={stop=1,dt=0,tries=0,stops=0,level=0,stage=0}
+            l={stop=g.firstStop or 1,dt=0,tries=0,stops=0,level=0,stage=0}
             g.life=l
             pause(g,g.anchor,w.t)
             return
@@ -264,7 +301,7 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
     end
     local function eligible(g)
         local l=g and g.life
-        return l and l.here and not g.ended and not g.alert and l
+        return l and l.here and not g.riding and not g.ended and not g.alert and l
     end
     function H.can(g,w)
         local l=eligible(g)
@@ -277,6 +314,9 @@ function Life.hunt(S,rt,party,call,exists,dead,pos,spots)
         return true
     end
     function H.status(g)
+        if g and (g.seated or g.aboard) and g.plan and g.hunt.found and not g.alert and not g.ended then
+            return if g.plan.mode=="heli" then "Airborne" elseif g.plan.mode=="boat" or g.plan.mode=="airboat" then "On the water" else "On the road"
+        end
         local l=eligible(g)
         if not l then return end
         if l.stage==3 then return "Back off before they attack." end

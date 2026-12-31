@@ -3,6 +3,17 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
     local R={}
     local current,retry
     local life=Extended.life.hunt(S,rt,party,call,exists,dead,pos,spots)
+    local drives=party.drives
+    function R.onFoot(h)
+        return current and current.hunt==h and current.rideFallback and not current.aboard
+    end
+    function R.detail()
+        if not current or not current.ready then return "Contract target" end
+        for _,a in ipairs(current.actors) do
+            if a.slot~=0 and not a.loss and exists(a.h) and dead(a.h)==false then return "Under escort" end
+        end
+        return "Contract target"
+    end
     function R.follow() return life.status(current) end
     function R.canLure(w) return life.can(current,w) end
     function R.lure(w) return life.lure(current,w) end
@@ -15,6 +26,12 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
         local j=current and current.ended and current.job or w.job
         if not j or not j.active or not j.hunt then return false end
         local h=j.hunt
+        -- Never drop a moving party because the player crossed the original
+        -- search boundary while following them. A distant pin alone can't
+        -- maintain a pursuit after the player has actually left.
+        local c=current and current.job==j and current.center
+        if c and (current.riding or current.seated or current.aboard or current.alert) and
+            (rt.x-c.x)^2+(rt.y-c.y)^2<200^2 then return true end
         return (h.x-rt.x)^2+(h.y-rt.y)^2<(h.radius+135)^2
     end
     local function actor(w,g,a)
@@ -59,10 +76,14 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
         if z then
             g.center={x=x,y=y,z=z}
             if h.found then h.lastX,h.lastY,h.lastZ=x,y,z
-            elseif not g.ended and not g.alert and (not g.reported or (x-g.reported.x)^2+(y-g.reported.y)^2>26^2) then
+            elseif not g.ended and not g.alert and not (g.plan and g.plan.route and not g.seated
+                and not g.rideFallback and S.enabled(w,"routines")) and (not g.reported or
+                (w.t>=(g.reportAfter or 0) and (x-g.reported.x)^2+(y-g.reported.y)^2>26^2)) then
                 g.reported=g.center
+                g.reportAfter=w.t+3
                 h.field=S.hunts.sector(h,x,y)
-                h.street=rt.localNews and rt.localNews.road and rt.localNews.road(x,y,z)
+                local waterOrAir=(g.seated or g.aboard) and g.plan and (g.plan.mode=="heli" or g.plan.mode=="boat" or g.plan.mode=="airboat")
+                h.street=if waterOrAir then nil else rt.localNews and rt.localNews.road and rt.localNews.road(x,y,z)
                 rt.dirtyAt=w.t
             end
         end
@@ -96,17 +117,41 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
         end
         -- A fatal first hit can earn Stay unseen. The surviving detail still
         -- reacts immediately, before closing that contract and issuing pay.
+        if drives and g.plan and g.plan.mode~="foot" and g.ready and not g.rideFallback then
+            if g.ended or g.alert or assault then
+                if g.riding then drives.interrupt(g) end
+            elseif not open and z and (g.riding or S.enabled(w,"routines")) then
+                local was=g.seated
+                g.riding=drives.tick(g,g.plan,dt)
+                if not g.riding then g.rideFallback=true end
+                if was~=g.seated or g.rideFallback then
+                    g.reported=nil
+                    if not h.found then h.field,h.street=nil,nil end
+                    if not g.seated then g.life=nil end
+                end
+            end
+        end
+        -- An interrupted boarding request or a traffic handoff may leave
+        -- an actor seated. Wait until they're out before assigning foot AI.
+        if g.rideFallback and z and not g.ended and (not g.checkedSeat or (g.aboard and w.t>=g.checkedSeat)) then
+            g.aboard=call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",g.lead,false,false,false)==true
+            g.checkedSeat=w.t+.5
+        end
         if not assault and z then life.tick(g,w,dt,open,sight) end
         local detected=g.alert or (assault and not g.ended)
         if assault then g.alert=true end
         if g.alert then
-            for _,a in ipairs(g.actors) do hostile(a) end
+            for _,a in ipairs(g.actors) do
+                local aboard=g.plan and g.plan.route
+                    and call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",a.h,false,false,false)==true
+                if not aboard and not (g.riding and a.h==g.lead) then hostile(a) end
+            end
         end
         if g.ended and g.untilTime then return end
         g.aware=math.clamp((g.aware or 0)+(if sight then dt else -dt*2),0,2)
         g.seen=g.seen or g.aware>=.65 or detected
         if assault and not j.hunt.found then j.flags.identify=false end
-        local contact=g.seen or assault or j.hunt.found or (z and (rt.x-x)^2+(rt.y-y)^2<=55^2)
+        local contact=g.seen or assault or j.hunt.found or (z and (rt.x-x)^2+(rt.y-y)^2+(rt.z-z)^2<=55^2)
         if contact then
             j.contactClock=true
             S.contracts.contact(j,rt.guard~=nil)

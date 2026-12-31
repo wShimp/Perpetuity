@@ -4,6 +4,7 @@ local legacy=Districts or require("./districts")
 local places=Venues or require("./venues")
 local files=Cases or require("./cases")
 local tips=Tips or require("./tips")
+local plans=if Extended then Extended.huntPlans else require("./huntplans")
 local looks={
     "0x37E46824DE0001A9","0xFD8BE3600D59CC8B","0x58F87C69C353258B","0x69BE63292F881387",
     "0xBE1A87B5EF38F084","0x96826311FB061B98","0x702D0B73C40FB133","0x667AC671EED6C152",
@@ -67,7 +68,11 @@ function H.make(w,chapter,prior,storyApi)
     local story=files[chapter]
     for _=1,chapter do draw(50) end
     local team=if chapter==1 then 2 elseif chapter%5==0 then 4 else draw(3)+1
-    h.index,h.seed,h.found,h.guards=index,seed,false,team
+    -- The quote and rank still use the original difficulty draw. A bike
+    -- with a single passenger cannot bring an invisible four-person escort.
+    local plan=plans[index]
+    h.index,h.seed,h.found,h.guards=index,seed,false,plan.guards or team
+    h.activity=1
     local pool={"quiet","clean","cold","fast"}
     local a=table.remove(pool,draw(#pool))
     local b=table.remove(pool,draw(#pool))
@@ -97,6 +102,9 @@ function H.make(w,chapter,prior,storyApi)
 end
 local function venue(h)
     return (if h.edition==2 then places else legacy)[h.index]
+end
+function H.plan(h)
+    if h.activity==1 and h.edition==2 and places[h.index] and places[h.index].label==h.label then return plans[h.index] end
 end
 function H.valid(j)
     local h=j.hunt
@@ -151,18 +159,23 @@ function H.returnHint(h,rt,live)
     end
     rt.returningTo=nil
 end
-local function directions(h)
+local function directions(h,onFoot)
     if h.field then return "Look "..h.field.."." end
     if not h.seed then return nil end
+    local plan=H.plan(h)
+    if plan then
+        local first=if plan.route and not onFoot then plan.route[1] else plan.stops[1]
+        return "I'd start "..H.sector(h,h.x+first[1],h.y+first[2]).."."
+    end
     local angle=(h.seed*.61803399%1)*6.283185
     local limit=h.limit or 55
     local r=limit*(.53+.38*(h.seed*.1732%1))
     return "I'd start "..H.sector(h,h.x+r*math.cos(angle),h.y+r*math.sin(angle)).."."
 end
-function H.brief(h,chapter)
+function H.brief(h,chapter,onFoot,disabled)
     local p=files[chapter]
-    local num=({[2]="two",[3]="three",[4]="four"})[h.guards]
-    local clue=directions(h)
+    local num=({[0]="Travelling alone.",[1]="One guard.",[2]="Count on two guards.",[3]="Count on three guards.",[4]="Count on four guards."})[h.guards]
+    local clue=directions(h,onFoot)
     local route=if clue then clue:gsub("the pin",function() return h.label end) else h.label.."."
     if h.street then route..=" The nearest road is "..h.street.."." end
     -- A receipt points straight at a catalog row. Only a live job has an
@@ -170,6 +183,8 @@ function H.brief(h,chapter)
     local v=h.index and venue(h)
     local tip=h.tip or (v and v.tip) or tips[h.index or table.find(legacy,h)]
     local color=if tip then " "..tip else ""
-    return p.name..". "..route..color..(if num then " Count on "..num.." guards." else "").."  "..p.life.." "..p.lie
+    local plan=H.plan(h)
+    local action=plan and not disabled and (onFoot and plan.fallback or plan.activity)
+    return p.name..". "..route..(if action then " "..action else "")..color..(if num then " "..num else "").."  "..p.life.." "..p.lie
 end
 return H

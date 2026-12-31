@@ -1092,7 +1092,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 leader.job=w.job and w.job.active and w.job.site==t.i
                 leader.focus=focus
                 leader.name=if t.i==0 then w.job.name else S.displayName(w.bases[t.i].head)
-                leader.info=if t.i==0 then "Under escort" else C.groups[t.owner].label.." / "..S.rank(w,t.i)
+                leader.info=if t.i==0 then search.detail() else C.groups[t.owner].label.." / "..S.rank(w,t.i)
                 local state=people.injury(t.uid)
                 if state then leader.info..=" / "..state
                 elseif t.i~=0 and w.bases[t.i].head.hurtAt then leader.info..=" / Remembers you" end
@@ -1244,7 +1244,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         w.event=nil
     end
     local function dry(p)
-        local height=buffer.create(4)
+        local height=buffer.create(16)
         local wet=call("WATER::GET_WATER_HEIGHT_NO_WAVES","v3,buf->b",p.x,p.y,p.z+.5,height)
         return wet==false or (wet==true and buffer.readf32(height,0)<p.z-.1)
     end
@@ -1375,7 +1375,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         return p
     end
     local function openSearch()
-        return content.search(S,rt,content.huntParty(C,NPC,rt,call,exists,dead,pos,walkable,log,function() return enabled(w,"tough") end),
+        rt.huntVehicles=rt.huntVehicles or Extended.huntVehicles({vise=vise,rt=rt,call=call,exists=exists,dead=dead,
+            pos=pos,log=log,parking=personnel.parking,NPC=NPC})
+        return content.search(S,rt,content.huntParty(C,NPC,rt,call,exists,dead,pos,walkable,log,function() return enabled(w,"tough") end,rt.huntVehicles),
             call,exists,dead,pos,hit,responsible,engage,spots,inCombat,sample)
     end
     search=openSearch()
@@ -1616,7 +1618,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             rt.visitRetry=w.t+cfg.visitRetry
         end
         if excluded(rt.x,rt.y) then return end
+        local block=if not service and not field then Extended.streetContext.open(rt,w,call) else nil
+        local origin
         local function clear(spot)
+            if block and (not block.safe(spot) or (origin and
+                (not block.link(origin,spot) or not walkable(spot.x,spot.y,spot.z)))) then return false end
             if closest(spot.x,spot.y,spot.z,3) then return false end
             if not field and not stageClear(spot,not service) then return false end
             if j and not field and distance(spot.x,spot.y,spot.z,C.sites[j.site])<=450 then return false end
@@ -1632,14 +1638,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         end
         local spots,plan
         if service then spots=Incident.ground(place,walkable,clear)
-        else spots,plan=services.streetSpots(rt,w,field,nearSite,walkable,clear,S.outing) end
+        else spots,plan=services.streetSpots(rt,w,field,nearSite,walkable,clear,S.outing,block) end
         local from=spots[1]
         if not from then return end
+        origin=from
         local function nearby(ref,lo,hi)
             for n=2,#spots do
                 local p=spots[n]
                 local d=distance(ref.x,ref.y,ref.z,p)
-                if not p.used and d>=lo and d<=hi and math.abs(p.z-ref.z)<4 then
+                if not p.used and d>=lo and d<=hi and math.abs(p.z-ref.z)<4 and (not block or block.link(ref,p)) then
                     p.used=true
                     return p
                 end
@@ -1659,7 +1666,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         local e=w.event
         if not e then return end
         local v={rows={},actors={},e=e,goal=to,phase="gather",limit=w.t+20,plan=plan or S.outing(w),commit=commit,
-            ordinary=not field and not service}
+            ordinary=not field and not service,block=block}
         if field then
             rt.witnesses={}
             v.observation={center=from,scan=0,aware=0}
@@ -2004,7 +2011,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                     end
                     if not e.field then
                         local x,y,z=pos(h)
-                        if not z or not stageClear({x=x,y=y,z=z},v.ordinary) then
+                        local actual={x=x,y=y,z=z}
+                        if v.block and (not z or not v.block.safe(actual) or not dry(actual)
+                            or distance(x,y,z,p)>3.5 or not v.block.link(p,actual)) then
+                            visitors:delete(h)
+                            return
+                        end
+                        if not z or not stageClear(actual,v.ordinary) then
                             visitors:delete(h)
                             table.insert(v.rows,1,row)
                             return
@@ -2018,7 +2031,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                     table.insert(v.actors,if row.kind=="lead" then 1 else #v.actors+1,row)
                     if row.kind=="contact" then v.contact=h
                     elseif row.kind=="lead" then v.lead=h end
-                    call("TASK::TASK_STAND_STILL","h,i32->",h,if row.kind=="contact" then 95000 else 20000)
+                    if v.ordinary and row.kind=="contact" and (e.kind=="Meeting" or e.kind=="Walk" or e.kind=="Patrol") then
+                        NPC.set_scenario(h,"stand_cellphone",{duration_ms=95000,keep_blocking=true})
+                    else
+                        call("TASK::TASK_STAND_STILL","h,i32->",h,if row.kind=="contact" then 95000 else 20000)
+                    end
                 end)
                 if e.field and row.kind=="lead" then visitors:tick(dt) end
                 return
@@ -2054,7 +2071,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             if e.kind=="Skirmish" and not e.field then
                 v.phase="waiting"
                 for _,a in ipairs(v.actors) do
-                    if exists(a.h) then call("TASK::TASK_STAND_STILL","h,i32->",a.h,155000) end
+                    if exists(a.h) and not inCombat(a.h) then
+                        NPC.set_scenario(a.h,if a.other then "stand_armscrossed_gangvibe" else "stand_generic_gangvibe",
+                            {duration_ms=155000,keep_blocking=true})
+                    end
                 end
             elseif not Incident.start(context(dt),v) then walk(v) end
         end
@@ -2155,6 +2175,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         local x,y,z=pos(h)
         if not z or people.familiar(h,r.model) or people.namedResident(h,r.model) or h==rt.me
             or call("PED::IS_PED_A_PLAYER","h->b",h)==true or distance(x,y,z,rt)<=25 or distance(x,y,z,rt)>115 or not services.clearOfHunt(rt,x,y) then return end
+        local block=Extended.streetContext.open(rt,w,call)
+        local origin={x=x,y=y,z=z}
+        if not block.safe(origin) or not dry(origin) or not walkable(x,y,z)
+            or call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",h,false,false,false)==true then return end
         for n=1,6 do
             local angle=n*math.pi/3
             local candidate=closest(x+math.cos(angle)*3,y+math.sin(angle)*3,z,4)
@@ -2163,7 +2187,12 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 local other=modelRole[model]
                 if other and other.owner==r.owner and not people.familiar(candidate,model) and not people.namedResident(candidate,model)
                     and call("PED::IS_PED_A_PLAYER","h->b",candidate)~=true
-                    and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",candidate)~=true then peer=candidate break end
+                    and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",candidate)~=true then
+                    local px,py,pz=pos(candidate)
+                    local point={x=px,y=py,z=pz}
+                    if pz and block.safe(point) and block.link(origin,point) and dry(point)
+                        and call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",candidate,false,false,false)~=true then peer=candidate break end
+                end
             end
         end
         S.event(w,x,y,z,r.owner,r.model,peer~=nil,false,false,false,true)
@@ -3253,7 +3282,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 if row.hunt then row.place=row.hunt.label elseif row.site then row.place=C.sites[row.site].label end
                 if i==ui.mail then
                     v.row=row v.opening=Mail.read(key)
-                    if row.hunt then v.enclosure=S.hunts.brief(row.hunt,chapter) end
+                    if row.hunt then
+                        local disabled=not enabled(w,"routines")
+                        v.enclosure=S.hunts.brief(row.hunt,chapter,disabled or search.onFoot(row.hunt),disabled)
+                    end
                     v.subject=if key>100 then "Earlier correspondence" else "Contract "..row.num.."    /    "..row.status
                 end
                 table.insert(v.inbox,row)
@@ -3264,7 +3296,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 local dest,kind=map.destination(w)
                 local moving=job==j and kind=="Target" and dest and dest.id
                 v.contract={owner=job.owner,name=(if job==j and not h then (j.rank or S.rank(w,j.site)).." " else "")..S.displayName(job),
-                    group=if h then h.guards.." guards" else C.groups[job.owner].label,site=if moving then (if dest.handle then "Live target" elseif dest.approximate then p.label else "Last known") else (p.storefront or p.label),
+                    group=if h then (if h.guards==0 then "Alone" elseif h.guards==1 then "1 guard" else h.guards.." guards") else C.groups[job.owner].label,site=if moving then (if dest.handle then "Live target" elseif dest.approximate then p.label else "Last known") else (p.storefront or p.label),
                     distance=if moving then range(distance(rt.x,rt.y,rt.z,dest)) elseif h then range(distance(rt.x,rt.y,rt.z,h)) else dist(job.site),
                     base="$"..(job.fee or job.base),total="$"..(job.amount or S.value(job,true)),
                     extras={bonus(job,job.bonuses[1]),bonus(job,job.bonuses[2])}}
@@ -3696,7 +3728,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         local visit=rt.visit
         if visit and visit.hunt then visit=visit.roaming end
         rt.huntZone=nil
-        if not rt.scene and d>cfg.spawnRange and search.near(w) then
+        -- A pursuit can pass through the edge of an operation.
+        -- Entry, an active war and a claim still take precedence.
+        local passingHunt=rt.visit and rt.visit.hunt and (rt.visit.seated or rt.visit.alert)
+            and d>cfg.radius and not w.claim and not (w.war and w.war.site==i)
+        if not rt.scene and (d>cfg.spawnRange or passingHunt) and search.near(w) then
             search.tick(w,people,dt,ui.open or ui.talk)
             hunt=rt.visit
             rt.visit=visit
@@ -4138,6 +4174,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if S.guard then S.guard.tick(delta) end
         map.bodyguard(w,rt.guard,pos)
         if rt.driveCleanup then Incident.sweep(context(delta)) end
+        if rt.huntVehicles then rt.huntVehicles.sweep(delta) end
         if rt.ownershipCleanup then Ownership.sweep(context(delta)) end
         if rt.propCleanup then Home.sweep(context(delta)) end
         if rt.convoyFront or rt.convoyRear then Transit.sweep(context(delta)) end

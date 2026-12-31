@@ -2977,6 +2977,7 @@ end
 screenX=nil
 local speeding,car=false,string.rep("V",16)
 local ground,handoffs=nil,0
+local missingPath=false
 local retain
 local previousNames,previousWho,previousRange=w.options.names,w.options.who,w.options.nameRange
 local baseCall=fake.native.call
@@ -2991,7 +2992,9 @@ fake.native.call=function(name,sig,...)
     if name=="MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD" then
         buffer.writef32(d,0,ground or site.z) buffer.writef32(e,8,1) return true
     end
-    if name=="PATH::GET_SAFE_COORD_FOR_PED" then return false end
+    -- Ordinary visits now require a pedestrian route. Use the base safe
+    -- coordinate stub for this inhabited block.
+    if missingPath and name=="PATH::GET_SAFE_COORD_FOR_PED" then return false end
     if name=="PATH::_FIND_CLOSEST_NAVMESH_POINT" then return 0,0,0 end
     if name=="INTERIOR::GET_INTERIOR_AT_COORDS" then return 0 end
     return baseCall(name,sig,...)
@@ -3010,6 +3013,7 @@ if (...)=="scouts" then
         if send then return function(actors) cast=actors send(actors) end end
     end
     cfg.encounters=true cfg.wars=true w.tension=100 w.encounterAt=0
+    civilians(player.x,player.y,player.z)
     for i=1,130 do
         advance(1)
         if findMarker("Nearby encounter") then break end
@@ -3048,6 +3052,7 @@ local function raise(name)
     kind=name
     cfg.encounters=true w.tension=100 w.encounterAt=0
     player.x,player.y=site.x+500,site.y
+    civilians(player.x,player.y,player.z)
     local before=w.seq
     for _=1,130 do
         advance(1)
@@ -3082,6 +3087,17 @@ local function finish()
     advance(5)
     assert(not w.event and not findMarker("Nearby encounter"))
     for id in pairs(entities) do assert(id==p or id==retain,"actor leak") end
+end
+-- Even with foot traffic and flat collision, missing navigation must not
+-- open an event, issue a marker, spend the cooldown or create a person.
+do
+    local before=ids
+    missingPath=true
+    cfg.encounters=true w.tension=100 w.encounterAt=0
+    civilians(player.x,player.y,player.z)
+    advance(100)
+    assert(not w.event and ids==before and not findMarker("Nearby encounter") and w.encounterAt==0)
+    missingPath=false
 end
 local source=raise("Informant")
 assert(localOwner==nil,"an empty block keeps the ordinary random draw")
@@ -3148,6 +3164,7 @@ do
     local before=ids
     cfg.encounters=true w.tension=100 w.encounterAt=0
     player.x,player.y=site.x+500,site.y
+    civilians(player.x+38,player.y,player.z)
     screenX=.55
     for _=1,420 do
         advance(1)
@@ -3195,9 +3212,11 @@ do
         if i~=home then temporary[i]=true w.bases[i].owner="Crew" end
     end
     assert(S.rank(w,home)=="Boss")
-    cfg.encounters=true w.tension=100 w.encounterAt=0
     player.x,player.y=site.x+500,site.y
+    advance(2) -- refresh player coordinates after the previous moving encounter
+    cfg.encounters=true w.tension=100 w.encounterAt=0
     local h=string.rep("N",16)
+    civilians(player.x,player.y,player.z)
     local row={source="game_hook",x=player.x+52,y=player.y,z=player.z,model=World.groups[owner].models[1]}
     entities[h]=row
     assert(not hook(row))
@@ -3304,7 +3323,7 @@ do
     assert(w.event.approached and not findMarker("Funeral / "..a.label) and findMarker("Funeral / "..b.label))
     finish()
 end
-print("PASS ground fallback, camera-safe staging, mystery labels, identity handoff, informant, ambush, funeral, deal, defection and paid recruitment")
+print("PASS no raw-ground fallback, camera-safe staging, mystery labels, identity handoff, informant, ambush, funeral, deal, defection and paid recruitment")
 -- A longer random cooldown must survive the loader's sanity cap without
 -- being scaled again when the same slot activates multiple times.
 local deadline=w.t+1050

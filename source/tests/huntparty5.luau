@@ -340,7 +340,9 @@ for chapter=1,#venues do
     local current=load(area.guards)
     local point=rows[current.lead]
     assert(distance(point,area)<=venue.limit,area.label)
-    assert(hunts.brief(area,chapter):find(hunts.sector(area,point.x,point.y):gsub("the pin",area.label),1,true))
+    -- This director has no transport. Check the pedestrian bearing against
+    -- the verified spawn. curated63 checks both branches of every clue.
+    assert(hunts.brief(area,chapter,true):find(hunts.sector(area,point.x,point.y):gsub("the pin",area.label),1,true))
     for n,a in ipairs(current.actors) do
         assert(a.p.source=="huntGround" and not a.p.interior and distance(a.p,area)<=venue.limit+12)
         if n>1 then guardModels[a.model]=true end

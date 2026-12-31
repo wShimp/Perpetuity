@@ -1,4 +1,4 @@
-# Perpetuity 0.6.3 Experimental
+# Perpetuity 0.6.4 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
@@ -164,6 +164,8 @@ Check a family’s balance and most recent transaction after a deployment. Inter
 
 ## Approach a white question mark
 
+Ordinary groups look for a business or recent pedestrian activity nearby. They need a safe place to stand and a connected path, so quiet stretches of road can stay quiet. Drive-bys still need room to drive. Memorials and raid convoys have their own destinations.
+
 Ordinary street encounters now use four times the previous interval between opportunities. Actual timing depends on your route and nearby activity. Look farther down the street as well as close by. When only one eligible gang is present nearby, ordinary encounters favor that gang. A boss can travel in a convoy leaving their site. After fast travel or stepping out of a vehicle, you get at least **30 seconds** before a new random street group can appear. Traveling and fighting at a site leave tension intact.
 
 Travel away from busy sites and contract parties. Slow below about 18 mph and get a clear view within **24 m** to reveal the scene. You can pull over and come back if you pass it at speed. For a **Help** action, get out of your vehicle, close the menu, keep a clear view and tap **H** or **D-pad Left**.
@@ -198,6 +200,10 @@ Someone who defeats you or escapes two separate fights can become a rival. A fir
 Routine member and raider deaths stay in **People**. Higher ranks and your assigned crew still get a brief alert with a short click.
 
 ## Work a contract
+
+With **Options → Gameplay → Target routines** on, new targets can be halfway through an errand when you arrive. At the diner, watch for a rider with a passenger. At Swampy Sal’s, check the water for an airboat. Two locations have helicopter flights. Existing offers keep their original behavior.
+
+If traffic, terrain or the runner prevents a departure, the same target can continue on foot. Check the letter again for the updated clue. Once you identify someone on foot, follow them unseen through two stops to look for a chance to draw them away.
 
 Read John Dog’s letter on the wall. Use Up and Down to shuffle between jobs. The bold text below his signature gives mission details. Choose **Accept** or **Decline** to mark the line with a red X. John stamps **Complete** the first time you see the finished job. Search the lot and nearby paths first.
 

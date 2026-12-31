@@ -1,4 +1,4 @@
--- One on-foot search party per visit. Generated coordinates and handles stay
+-- One search party per visit. Generated coordinates and handles stay
 -- local. Only confirmed guard losses follow the contract between visits.
 local security={
     "0x4C526F3BBA2D8444", -- s_m_x_privatesecuritybodyguard_00  -- vise-validate: model-hash
@@ -27,11 +27,12 @@ local function appearances(j)
     end
     return choices
 end
-return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
-    local H={walkable=walkable,npc=NPC}
+local plans=if Extended then Extended.huntPlans else require("./huntplans")
+return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough,drives)
+    local H={walkable=walkable,npc=NPC,drives=drives}
     local dir=NPC.Director.new({auto_cleanup_on_unload=false})
     local visitor,request
-    local out,height,screenX,screenY=buffer.create(16),buffer.create(4),buffer.create(4),buffer.create(4)
+    local out,height,screenX,screenY=buffer.create(16),buffer.create(16),buffer.create(4),buffer.create(4)
     local function owned(h,model)
         if not h or h==rt.me or (rt.guard and h==rt.guard.h) or not exists(h) then return false end
         local m=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
@@ -74,6 +75,7 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
         local around=nearby(p.x,p.y,p.z,3)
         return around and #around==0,"occupied"
     end
+    H.routeClear=clear
     local function distance(a,b)
         return (a.x-b.x)^2+(a.y-b.y)^2
     end
@@ -112,6 +114,13 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
                 else r=limit*(.53+.38*fraction) end
             end
             local x,y=origin.x+r*math.cos(angle),origin.y+r*math.sin(angle)
+            -- Prefer the actual stop and its immediate surroundings. All
+            -- attempts still pass the same floor, occupancy and camera tests.
+            if not lead and g.plan and n<12 then
+                local stop=g.plan.stops[1+math.floor(n/4)]
+                local offset=if n%4==0 then 0 else 1.5+(n%4)*1.3
+                x,y=q.x+stop[1]+offset*math.cos(angle),q.y+stop[2]+offset*math.sin(angle)
+            end
             -- VISE world_poi_catalog.hpp puts the dealership's EV charger
             -- 45 m away. Probe around it, never place anyone on its marker.
             if not lead and reach>limit and n%3==0 and q.label=="Status Auto Imports" then
@@ -140,10 +149,13 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
             if occupied then why="party" continue end
             -- Prefer a point outside the camera. A distant road approach
             -- may keep the entire search area in frame for several seconds.
-            if d<65^2 and call("GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD","v3,buf,buf->b",p.x,p.y,p.z+1,screenX,screenY)
+            if (d<65^2 or (g.plan and g.plan.mode~="foot" and n<12)) and call("GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD","v3,buf,buf->b",p.x,p.y,p.z+1,screenX,screenY)
                 and (n<12 or d<36^2) then why="camera" continue end
             local ok,blocked=clear(p)
-            if ok then return p end
+            if ok then
+                if not lead and g.plan then g.firstStop=if n<12 then 1+math.floor(n/4) else 1 end
+                return p
+            end
             why=blocked
         end
         if g.probes>=30 and g.world.t>=(g.collisionAt or 0) then
@@ -262,10 +274,13 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough)
         for _,a in ipairs(g.actors) do
             if dead(a.h)==true then rt.keepBody(dir,a.h) else dir:delete(a.h) end
         end
+        if drives and g.plan and g.plan.mode~="foot" then drives.clear(g) end
     end
     local function start(w,j)
-        visitor={world=w,job=j,hunt=j.hunt,looks=appearances(j),actors={},slot=0,ready=false,probes=0,tries=0,nextTry=w.t,
-            count=math.clamp(j.hunt.guards or (if j.rank=="Boss" then 4 elseif j.rank=="Captain" then 3 else 2),2,4),
+        local h=j.hunt
+        local plan=if h.activity==1 and h.edition==2 then plans[h.index] else nil
+        visitor={world=w,job=j,hunt=h,plan=plan,looks=appearances(j),actors={},slot=0,ready=false,probes=0,tries=0,nextTry=w.t,
+            count=math.clamp(h.guards or (if j.rank=="Boss" then 4 elseif j.rank=="Captain" then 3 else 2),if plan then 0 else 2,4),
             angle=(j.hunt.seed*.314159%1)*6.283185}
     end
     function H.retry(w,j)

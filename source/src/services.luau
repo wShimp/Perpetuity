@@ -231,12 +231,13 @@ local function streetRange(w,nearSite)
     local r=if roll<150 then 30+roll%18 elseif roll<400 then 48+roll%24 else 72+roll%29
     return if nearSite then 30+(r-30)*.4 else r
 end
-function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing)
+function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing,block)
+    if block and #block.anchors==0 then return {} end
     local points={}
     for _,p in ipairs(rt.civilianSites or {}) do
         local d=(rt.x-p.x)^2+(rt.y-p.y)^2+(rt.z-p.z)^2
-        if w.t-p.t<=(if field then 90 else 180) and d>=25^2 and d<=(if nearSite then 60 else 105)^2
-            and math.abs(rt.z-p.z)<6 then table.insert(points,p) end
+        if w.t-p.t<=90 and d>=25^2 and d<=(if nearSite then 60 else 105)^2
+            and math.abs(rt.z-p.z)<6 and (not block or block.supports(p)) then table.insert(points,p) end
     end
     if field and #points<2 then return {} end
     local plan=if field then outing(w) else nil
@@ -260,21 +261,45 @@ function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing)
             if diff and diff<delta then best,delta=#spots,diff end
         end
     end
+    local function candidate(x,y,z)
+        local p=walkable(x,y,z,nil,"roam")
+        if not p and block then
+            -- Some streets expose the pedestrian mesh but no safe-coordinate
+            -- result. Only accept a local projection on the same surface.
+            p=walkable(x,y,z,nil,"mesh")
+            if not p or (x-p.x)^2+(y-p.y)^2>3^2 or math.abs(z-p.z)>1.2 then return end
+        end
+        if not p or math.abs(rt.z-p.z)>=3 or (block and not block.supports(p)) then return end
+        local ground=walkable(p.x,p.y,p.z,nil,"huntGround")
+        if ground and math.abs(rt.z-ground.z)<3 and math.abs(ground.z-p.z)<1.2 then add(ground) end
+    end
     for n=1,math.min(14,#points) do
         local p=points[1+(offset+n)%#points]
-        add(walkable(p.x,p.y,p.z))
+        if field then add(walkable(p.x,p.y,p.z))
+        else candidate(p.x,p.y,p.z) end
     end
-    -- A stationary player can have only nearby samples, or none. Try
-    -- loaded routes in the preferred band, then closer ground if necessary.
+    -- Try the closest matching frontage first. No arbitrary terrain fallback
+    -- if a pedestrian route or the local context is missing.
+    if block and (#spots<3 or delta>8) then
+        local bestAnchor,bestError=nil,math.huge
+        for _,a in ipairs(block.anchors) do
+            local error=math.abs(math.sqrt((a.x-rt.x)^2+(a.y-rt.y)^2)-target)
+            if error<bestError then bestAnchor,bestError=a,error end
+        end
+        for n=1,8 do
+            local a=if n<=4 then bestAnchor else block.anchors[1+(n+offset)%#block.anchors]
+            local angle=offset+n*1.570796
+            local r=if n<=4 then 11 else a.r*.74
+            candidate(a.x+math.cos(angle)*r,a.y+math.sin(angle)*r,a.z)
+            if #spots>=4 and delta<=8 then break end
+        end
+    end
     if target and (#spots<3 or delta>8) then
         for n=1,8 do
             local angle=offset+n*.785398
             local r=if n<=5 then target elseif n==6 then 55 elseif n==7 then 43 else 33
             local x,y=rt.x+math.cos(angle)*r,rt.y+math.sin(angle)*r
-            local p=walkable(x,y,rt.z,nil,"roam")
-            if p and math.abs(rt.z-p.z)<3 then x,y=p.x,p.y end
-            local ground=walkable(x,y,rt.z,nil,"huntGround")
-            if ground and math.abs(rt.z-ground.z)<3 then add(ground) end
+            if not block or block.supports({x=x,y=y,z=rt.z}) then candidate(x,y,rt.z) end
             if #spots>=4 and delta<=8 then break end
         end
     end

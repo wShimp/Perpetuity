@@ -247,9 +247,12 @@ function E.start(c,v)
             c.NPC.set_scenario(a.h,pose,{duration_ms=if k=="Funeral" then 360000 else 180000})
         end
     elseif k=="Ambush" then
-        for _,a in ipairs(v.actors) do
-            c.call("TASK::TASK_STAND_STILL","h,i32->",a.h,98000)
+        for i,a in ipairs(v.actors) do
             if c.NPC.LOADOUTS and c.NPC.give_loadout then c.NPC.give_loadout(a.h,c.NPC.LOADOUTS.POLICE_OFFICER) end
+            local gesture=if i==1 then "stand_cellphone_gangvibe" elseif i%2==0 then "stand_smoke" else "stand_guard_unarmed"
+            if not c.NPC.set_scenario or not c.NPC.set_scenario(a.h,gesture,{duration_ms=98000,keep_blocking=true}) then
+                c.call("TASK::TASK_STAND_STILL","h,i32->",a.h,98000)
+            end
         end
     end
     return true
