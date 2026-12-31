@@ -2,6 +2,7 @@
 return function(C,S)
     local loadModule=require
     local upgrade=Upgrades or loadModule("./upgrades")
+    local pocket=if Extended then Extended.circumstances else loadModule("./circumstances")
     local M={limit=12,upgrades=upgrade,capacity=upgrade.capacity}
     -- Payroll is for named hires only. A posted recruit still earns a wage.
     -- Local scripted guards and the automatic relief manager are not hires.
@@ -257,7 +258,8 @@ return function(C,S)
         if not civil and not pool then return nil,"No longer in touch." end
         local p=if pool then pool[slot] else S.identity(w,owner,id)
         if p.fallen or p.due then return nil,"Unavailable." end
-        return p,nil,pool,slot,if bond=="Ally" then 2 else 1
+        local eager=S.enabled and S.enabled(w,"income") and pocket.eager(w,id)
+        return p,nil,pool,slot,if bond=="Ally" or eager then 2 else 1
     end
     -- Menu previews never alter the person, the source roster or the campaign RNG.
     function M.offer(w,r)
@@ -531,7 +533,7 @@ return function(C,S)
         end
         local fees=w.signingFees or 0
         w.signingFees=if fees>net then fees-net else nil
-        return math.max(0,net-fees)
+        return math.max(0,net-fees),gross-net
     end
     function M.defense(w,i)
         local b=w.bases[i]
@@ -573,14 +575,18 @@ return function(C,S)
         local dates={}
         for period in pairs(changes) do table.insert(dates,period) end
         table.sort(dates)
-        local rate,net=0,0
+        local rate,net,withheld=0,0,0
         local wages=M.budget(w).wages
         for k=1,#dates-1 do
             local date,after=dates[k],dates[k+1]
             rate+=changes[date]
             local cycles=after-date
-            if rate>0 then net+=M.takeHome(w,rate*cycles,after-1,cycles,wages) end
+            if rate>0 then
+                local take,paid=M.takeHome(w,rate*cycles,after-1,cycles,wages)
+                net+=take withheld+=paid
+            end
         end
+        if withheld>0 then pocket.payroll(w,M.list,withheld) end
         return net
     end
     return M

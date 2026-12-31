@@ -16,12 +16,14 @@ local function unzoom(t)
 end
 local function reset(t)
     unzoom(t)
+    t.chronicle=nil
     t.runs=nil
     t.funds={at=1}
     t.gang=nil t.officer=nil t.order=nil t.raidOrder=nil
     t.confirm=nil t.review=nil t.msg=nil t.gps=nil
 end
 local function inspect(t,key)
+    t.chronicle=nil
     t.detail=key t.review=nil t.confirm=nil t.msg=nil
     t.order=nil t.raidOrder=nil
 end
@@ -246,7 +248,7 @@ local function account(t,w,S,C,rt,key,save)
         -- A second click on the same word keeps the amount. Only the
         -- separate Confirm target may complete a move or change payouts.
         if f.at==n and (f.payoutReview or (f.funds and f.funds.confirm)) then return end
-        if f.at~=n then f.funds=nil f.payoutReview=nil end
+        if f.at~=n then f.funds=nil f.payoutReview=nil f.statement=nil end
         f.at=n
     end
     m.input(f,w,S,C,rt,if key=="less" then -1 elseif key=="more" then 1 else 0,not (key=="less" or key=="more"),save)
@@ -280,6 +282,25 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
     if key:sub(1,4)=="row_" then key=key:sub(5) end
     local wheel=p.zoom or 0
     local M=S.crew
+    if t.chronicle then
+        if back or enter and (key=="history" or key=="out") then
+            t.chronicle=nil ui.changed=true return true
+        end
+        if wheel~=0 or enter and (key=="earlier" or key=="later" or key=="fleet") then
+            local d=rt.view and rt.view.teamWall and rt.view.teamWall.record
+            if d then
+                local n=if wheel<0 then 1 elseif wheel>0 then -1 elseif key=="earlier" then 4 else -4
+                Extended.lineage.move(t.chronicle,d,n,enter and key=="fleet")
+                ui.changed=true
+            end
+            return true
+        end
+    end
+    if t.detail=="funds" and t.funds.statement and wheel~=0 and not back then
+        t.parts.funds.input(t.funds,w,S,C,rt,if wheel>0 then -1 else 1,false,save)
+        ui.changed=true
+        return true
+    end
     if back or (enter and key=="out") then
         if t.runs and t.runs.dump then t.runs.dump=nil
         elseif t.name then t.name=nil t.capture=nil aim(ui,"cw:name")
@@ -332,7 +353,10 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
     if key~="buy" and type(t.confirm)=="table" then t.confirm=nil end
     local site=if type(t.detail)=="number" then t.detail else t.peek
     t.msg=nil t.rest=nil ui.changed=true
-    if key=="runs" then
+    if key=="history" and Extended and Extended.lineage and Extended.lineage.available(w) then
+        closeTip(t)
+        t.chronicle={at=0}
+    elseif key=="runs" then
         reset(t) t.detail="runs" t.runs={}
         aim(ui,"cw:run1")
     elseif t.detail=="runs" and key:match("^run%d$") then
@@ -523,7 +547,9 @@ function W.view(v,ui,w,S,C,j,rt)
     local f=data(w,S,C,t,t.gang or C.player)
     local a={t=t,gang=f,w=w,S=S,C=C,own=own,home=w.hq,warning=ui.routeWarning,rt=rt}
     v.teamWall=a
-    t.rosterVisible=not t.name and not t.gang and (not t.detail or type(t.detail)=="number")
+    a.canRecord=Extended and Extended.lineage and Extended.lineage.available(w)
+    if a.canRecord and t.chronicle then a.record=Extended.lineage.view(w,S,C,j,t.gang or C.player,t.chronicle) end
+    t.rosterVisible=not a.record and not t.name and not t.gang and (not t.detail or type(t.detail)=="number")
     if t.gang then
         t.officer=f.selected and f.selected.site
         if t.order then
@@ -556,7 +582,7 @@ function W.view(v,ui,w,S,C,j,rt)
         a.block=S.crew.homeBlock(w,own)
         if t.detail==own and t.pick[1] and not t.review and not t.msg then t.review,t.msg=proposal(t,w,S,C,j,own) end
     end
-    v.back=if t.detail or t.gang or t.name then "Roster" else "Wall"
+    v.back=if a.record and t.gang then "Family" elseif t.detail or t.gang or t.name or a.record then "Roster" else "Wall"
     return true
 end
 local ivory={1,.966,.883}
@@ -749,9 +775,19 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
         label(s,x-w*.5,y,w,c,f,.5)
     end
     local function join(x,y,ex,ey,c,n)
+        if x==ex and y==ey then return end
         if math.max(y,ey)<u or math.min(y,ey)>d or math.max(x,ex)<l or math.min(x,ex)>r then return end
         if obscured(math.min(x,ex),math.min(y,ey),math.abs(x-ex),math.abs(y-ey)) then return end
         line(math.clamp(x,l,r),math.clamp(y,u,d),math.clamp(ex,l,r),math.clamp(ey,u,d),c,n)
+    end
+    -- One shared branch covers every connector in a horizontal row. Split
+    -- around a tooltip only when it would obscure part of the branch.
+    local function branch(x,y,space,count,c,n)
+        if count<2 then return end
+        local half=space*(count-1)*.5
+        if obscured(x-half,y,half*2,0) then
+            for k=0,count-1 do join(x,y,x+(k-(count-1)*.5)*space,y,c,n) end
+        else join(x-half,y,x+half,y,c,n) end
     end
     local function figure(x,y,s,c)
         if x<l+s or x>r-s or y<u+s or y+2*s>d or obscured(x-s,y-s,2*s,3*s) then return end
@@ -862,11 +898,12 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
                     local ry=startY+(k-1)*step
                     local gap=math.max(4,step-36)
                     local size=usable/row.count
-                    join(mid,ry,mid,ry+gap*.5,c,2)
+                    local continuous=row.count%2==1 and not obscured(mid,ry,0,gap)
+                    if not continuous then join(mid,ry,mid,ry+gap*.5,c,2) end
+                    branch(mid,ry+gap*.5,size,row.count,c,2)
                     for n=1,row.count do
                         local pos=mid+size*(n-.5-row.count*.5)
-                        join(mid,ry+gap*.5,pos,ry+gap*.5,c,2)
-                        join(pos,ry+gap*.5,pos,ry+gap,c,2)
+                        join(pos,if continuous and pos==mid then ry else ry+gap*.5,pos,ry+gap,c,2)
                         write(name(S,row.people[row.first+n-1]),pos,ry+gap,20,size-5,ivory,2)
                         write(row.title,pos,ry+gap+20,15,size-5,c,2)
                     end
@@ -884,11 +921,11 @@ local function chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,r
                 local base=top+head+who+6
                 local stepX=math.min(27,usable*.90/count)
                 join(x,base-5,x,base,c,2)
+                branch(x,base,stepX,count,c,1.7)
                 local k=0
                 for _,row in ipairs(rows) do
                     for n=1,row.count do
                         local pos=x+stepX*(k+.5-count/2)
-                        join(x,base,pos,base,c,1.7)
                         join(pos,base,pos,base+4,c,1.7)
                         figure(pos,base+9,3.6,if row.people[row.first+n-1].tier then gold else ivory)
                         k+=1
@@ -999,7 +1036,9 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
     choice("name",crew.label,592,14,496,tone,tag)
     if crew.crest and Emblems then Emblems.preview(crew.crest,599,42,20,tone,rect,dot,line) end
     local hires=z.count..(if z.count==1 then " hire" else " hires")
-    text(#t.land..(if #t.land==1 then " site" else " sites").."    /    "..hires.."    /    "..z.reserves.." in reserve",322,79,780,grey,regular)
+    local show=a.canRecord and not t.detail and not t.order and not t.review and not t.confirm
+    text(#t.land..(if #t.land==1 then " site" else " sites").."    /    "..hires.."    /    "..z.reserves.." in reserve",322,79,if show then 554 else 780,grey,regular)
+    if show then choice("history",if a.record then "Back" else "History",886,73,200,tone,bold) end
     -- People remain beside their destinations even during a transfer.
     local function list(new,rows,y)
         local key=if new then "recruits" else "reserves"
@@ -1038,8 +1077,24 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
     choice("gear","Upgrades",1125,600,290,pink,tag)
     text(M.upgrades.quote(w,C,1).current.."   /   "..M.upgrades.quote(w,C,2).current,1126,660,286,ivory,bold)
     text(z.count.." of "..M.capacity(w).." hires",1126,697,286,grey,regular)
-    if t.detail or t.gang then choice("out",if t.rosterVisible then "Close" else "Roster",1126,752,282,tone,names) end
-    if t.rosterVisible then
+    if (t.detail or t.gang) and not a.record then choice("out",if t.rosterVisible then "Close" else "Roster",1126,752,282,tone,names) end
+    if a.record then
+        local d=a.record
+        local c=colors[t.gang or C.player] or tone
+        text(d.title..(if d.cars then "  /  Fleet" else "  /  History"),341,117,520,c,names,0)
+        if d.vehicles then choice("fleet",if d.cars then "Sites" else "Vehicles",862,118,223,gold,bold) end
+        text(d.summary,341,161,743,grey,regular,0)
+        for n,r in ipairs(d.rows) do
+            local y=204+72*(n-1)
+            text(r.age,341,y,130,grey,regular,0)
+            text(r.kind,472,y,429,c,bold,0)
+            if r.count then text(r.count.." held",901,y,185,ivory,regular,1) end
+            paragraph(r.text,341,y+28,745,ivory,small,20,2)
+        end
+        if d.at>0 then choice("later","Newer",341,505,165,ivory,bold) end
+        text(d.range,510,505,390,grey,regular)
+        if d.at+#d.rows<d.total then choice("earlier","Older",918,505,168,ivory,bold) end
+    elseif t.rosterVisible then
         if #t.land==0 then note("Take a site to put a crew member in charge.",324)
         else chart(a,p,clock,tone,dot,line,image,label,width,face,hit,choice,rect) end
     elseif t.gang then
@@ -1102,7 +1157,22 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
     elseif detail=="funds" then
         local c=a.cash
         text(if c.denied then "Unavailable" elseif c.confirm then "Review transfer" else "Funds",341,125,758,if c.denied then gold else pink,tag)
-        for k,s in ipairs({"Add to reserves","Withdraw","Earnings"}) do action("fund"..k,s,k,3,205,t.funds.at==k) end
+        local actions=if c.archived then {"Deposit","Withdraw","Earnings","Ledger"} else {"Add to reserves","Withdraw","Earnings"}
+        for k,s in ipairs(actions) do action("fund"..k,s,k,#actions,205,t.funds.at==k) end
+        if c.rows then
+            choice("cash",if c.personal then "Personal earnings" else "Crew reserves",339,259,308,tone,bold,true,35)
+            text(c.range,662,262,422,grey,regular,1)
+            for i,r in ipairs(c.rows) do
+                local y=311+(i-1)*37
+                text(r.age,348,y+1,98,grey,small,0)
+                text(r.reason,454,y,316,ivory,regular,0)
+                text(r.amount,766,y,145,if r.gain then tone else gold,regular,1)
+                text(r.balance,917,y,164,ivory,regular,1)
+            end
+            choice("less","Newer",344,507,158,ivory,bold)
+            choice("more","Older",929,507,158,ivory,bold)
+            text("Change   /   Balance",519,510,390,grey,regular)
+        else
         pair("Reserves",cash(c.reserves),349,257,341)
         pair("Pending",cash(c.pending),720,257,372)
         local route=if c.internal then (if c.add then "From held earnings" else "To held earnings")
@@ -1133,6 +1203,7 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
         pair("Limit",cash(c.cap),349,473,341)
         if not c.setting then pair("Available",cash(c.limit),720,473,372) end
         text("Next cycle  "..cash(z.next).."    /    Signing fees due  "..cash(z.fees),353,513,734,grey,regular)
+        end
     elseif detail=="style" then
         for r,opt in ipairs(M.options) do
             local y=121+(r-1)*108
@@ -1254,7 +1325,7 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
     if control then
         local keys=v.buttons
         control(55,843,347,if keys then keys.back else "Backspace",v.back,pink,0)
-        control(516,843,403,if keys then "R Stick" else "Wheel","Zoom",tone,.5)
+        control(516,843,403,if keys then "R Stick" else "Wheel",if a.cash and a.cash.rows then "Scroll" else "Zoom",tone,.5)
         control(991,843,385,if keys then keys.accept else "Enter","Select",pink,1)
     end
     return true

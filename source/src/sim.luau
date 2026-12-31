@@ -8,6 +8,8 @@ local function campaign(C, cfg)
     local enabled=(if components then components.features else require("./features")).on
     S.enabled=enabled
     local tactics=if Extended then Extended.tactics else require("./tactics")
+    local pocket=if Extended then Extended.circumstances else require("./circumstances")
+    local bonds=if Extended then Extended.bonds else require("./bonds")
     S.tactics=tactics
     -- Keep the original jitter roll and RNG sequence. Only new intervals
     -- are scaled, never a persisted deadline or time already elapsed.
@@ -105,7 +107,10 @@ local function campaign(C, cfg)
     function S.fileReport(w,e)
         if not enabled(w,"news") then return end
         table.insert(w.news,1,e)
-        if #w.news>100 then table.remove(w.news) end
+        if #w.news>100 then
+            local old=table.remove(w.news)
+            if Extended and Extended.records then Extended.records.retire(w,old) end
+        end
     end
     function S.news(w,from,body,site,context,facts)
         if not w.news or not enabled(w,"news") then return end
@@ -156,6 +161,9 @@ local function campaign(C, cfg)
     -- Campaign IDs survive despawns. Ordinary members get an ID on encounter.
     -- Names and temperament are deterministic and don't consume the simulation RNG.
     local activeWorld,assign,initNames,assigned,records
+    function S.releaseNames()
+        activeWorld,assign,assigned,records=nil,nil,nil,nil
+    end
     function S.bindNames(w,journal)
         if not initNames then
             initNames=if personnel then Neighborhoods(C,personnel.given)
@@ -163,6 +171,7 @@ local function campaign(C, cfg)
         end
         activeWorld,records=w,journal
         assign,assigned=initNames(w,journal.names,S.factionLabels)
+        if journal.reserve then journal.assigned=assigned end
         journal:members(S.factionLabels,assign)
     end
     function S.identity(w,owner,id,male,x,y,original)
@@ -1019,6 +1028,7 @@ local function campaign(C, cfg)
             head.rankAt=nil head.oldRank=nil
             local rank=S.rank(w,i)
             if ranks[rank]>ranks[old] then
+                if Extended and Extended.lineage and rank=="Boss" then Extended.lineage.promoted(w,i) end
                 if w.job and w.job.uid==head.uid then w.job.rank=rank end
                 if S.onPromotion then S.onPromotion(i,head,rank) end
                 local facts={person=head,was=old,rank=rank}
@@ -1389,9 +1399,13 @@ local function campaign(C, cfg)
         return b~=nil and (b.owner==CREW or S.informed(w,i) or
             (j~=nil and j.active==true and j.site==i and j.uid==b.head.uid and not b.head.due))
     end
-    function S.findLead(w,id,source)
+    function S.findLead(w,id,source,bond)
+        local killer=bond and bonds.prospect(C,S,w,id,source,bond)
         local first,rival
         for i,b in ipairs(w.bases) do
+            if killer and b.head.uid==killer and b.owner==bond.owner and not (b.head.due or b.head.fallen
+                or b.vacantUntil or b.tasks or C.sites[i].retired or (w.claim and w.claim.site==i)
+                or S.away(w,i) or S.located(w,i)) then return i,true end
             if b.owner~=id or id==CREW or id=="Vacant" or C.sites[i].retired or b.head.due
                 or b.head.uid==source or (w.claim and w.claim.site==i) or S.located(w,i) then continue end
             if b.head.uid==w.seek then return i end
@@ -1474,12 +1488,12 @@ local function campaign(C, cfg)
     end
     -- The HUD and the actual roll share this read-only check. Never roll a
     -- plan, consume random numbers or register a refusal while browsing.
-    function S.questionChance(w,person,id,role,topic,score,r)
+    function S.questionChance(w,person,id,role,topic,score,r,bond)
         if not enabled(w,"questions") or not person or not w.families[id] or id==CREW then return 0,"unknown" end
         local q=subject[topic] or 1
         local answers,due=S.answers(r)
         if answers[q]==-1 then return 0,"told" end
-        local site,loss,spot
+        local site,loss,spot,named
         if q==1 then
             local known
             known,loss,spot=knowsPlan(w,id)
@@ -1488,7 +1502,7 @@ local function campaign(C, cfg)
             site=vacancy(w,id)
             if not site then return 0,"noVacancy" end
         elseif topic=="locate" then
-            site=S.findLead(w,id,person.uid)
+            site,named=S.findLead(w,id,person.uid,bond)
             if not site then return 0,"noLead" end
         else
             site=S.command(w,id)[1]
@@ -1501,10 +1515,10 @@ local function campaign(C, cfg)
         if w.t<due then return 0,"wait",math.ceil(due-w.t) end
         if score<required then return 0,"fear",required end
         local odds=math.clamp(math.floor((score-30)*4/7)-math.floor(reserve/3),2,40)
-        return odds,nil,nil,site,loss,spot
+        return odds,nil,nil,site,loss,spot,named
     end
-    function S.question(w,person,id,role,topic,score,r)
-        local odds,reason,_,bossSite,loss,spot=S.questionChance(w,person,id,role,topic,score,r)
+    function S.question(w,person,id,role,topic,score,r,bond)
+        local odds,reason,_,bossSite,loss,spot,named=S.questionChance(w,person,id,role,topic,score,r,bond)
         if reason=="told" then return nil,"I already told you everything I know about that.",reason end
         if reason=="repeatAsk" then return nil,"You already asked. I'm not talking.",reason end
         if reason=="wait" then return nil,"Give me a second.",reason end
@@ -1564,6 +1578,7 @@ local function campaign(C, cfg)
         if w.seek==boss.uid then w.seek=nil end
         if topic=="locate" then
             tip=boss.name.."? Try "..place..". "..(if C.sites[bossSite].storefront then "Look for "..C.sites[bossSite].storefront.."." else "That's where the "..rank:lower().." runs things.")
+            if named then tip=boss.name.." killed "..bond.name..". Try "..place.."." end
         end
         decide(-1)
         rememberTip(r,rank.." / "..boss.name.." / "..place)
@@ -2090,6 +2105,7 @@ local function campaign(C, cfg)
         if enabled(w,"street") and not fighting and not w.event then
             w.tension=math.min(100,w.tension+dt*(cfg.tensionRise+(if night then 2 else 0)+math.min(w.rep/5,3))/60)
         end
+        if w.life and w.life.tryFavor and w.world>=w.life.tryFavor and not fighting then pocket.tick(w,C,S) end
         local receipts
         local sites,income=enabled(w,"sites"),enabled(w,"income")
         for i,b in ipairs(w.bases) do

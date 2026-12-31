@@ -181,10 +181,12 @@ return function(C,S)
     end
     function N.track(w,i)
         if C.sites[i].retired then return end
+        if Extended and Extended.lineage then Extended.lineage.changed(w,i,S) end
         local old,key,page,pattern=ledger(w,i)
         local current=post(w.bases[i])
         if old and old:match("^%d+|([^~]+)")==current then return end
         local at=if old then w.world else w.recordFrom or 0
+        if Extended and Extended.archive then Extended.archive.track(w,i,N.timeline,at,w.bases[i]) end
         local prior=old and old:match("^%d+|(%w+)|")
         if prior and prior~=w.bases[i].owner then record(w,i,at,prior)
         elseif not w.turf then record(w) end

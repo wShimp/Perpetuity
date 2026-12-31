@@ -105,6 +105,9 @@ return function(S,w,rt,call)
         local times=tonumber(prior:match("~"..key.."|(%d+)|")) or 0
         local stamp=clock() or ""
         local location=place or address(x,y,z)
+        if activity=="In a vehicle" and Extended then
+            Extended.vehicles.observe(w,uid,h,call,location,rt)
+        end
         local entry=table.concat({key,math.min(times+1,999),location,stamp,d,activity},"|")
         local rows={"~"..entry}
         for row in prior:gmatch("~([^~]+)") do

@@ -591,6 +591,10 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             if gone~=false then return end
             local was=a.needsAid
             a.needsAid=people.downed(h,a) and ped("IS_PED_INCAPACITATED","h->b",h)==true
+            if a.needsAid and not was then
+                local pocket=if Extended then Extended.circumstances else require("./circumstances")
+                pocket.guardDown(w,who.uid,h,me,rt.car,call)
+            end
             if a.aidCheck then
                 if w.t>=a.aidCheck then
                     a.aidCheck=nil

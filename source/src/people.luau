@@ -177,10 +177,9 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
     local function record(person,owner,role,site,status,handle)
         if status=="Dead" then
             if owner==C.player then S.crew.dead(w,person.uid) end
-            local source=handle and call("PED::GET_PED_SOURCE_OF_DEATH","h->h",handle)
-            local mine=source~=nil and source~=0 and (source==rt.me or source==rt.car)
+            local mine,killer=Extended.bonds.source(w,rt,transient,handle,person.uid,call,exists,norm)
             if mine and C.groups[owner] and owner~=C.player and owner~="Vacant" and S.loss then S.loss(w,person,owner,site) end
-            memory.death(person,mine,site)
+            memory.death(person,mine,site,killer,w.families[owner]~=nil)
         end
         if not journal:record({uid=person.uid,name=person.name,owner=owner,role=role,rig=person.rig,
                 site=site,status=status,t=math.floor(w.t)}) then return end
@@ -546,6 +545,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         -- Visiting attackers go back to their own family after the fight.
         if mine and killed==false then watch(p,if role=="Raider" then nil else i) end
         if role=="Member" and not killed and p.lastState and not p.known and not (p.staff and p.owner==C.player) then
+            Extended.bonds.post(C,S,w,s,p,memory,pos,dead)
             S.contact(w,i,p.identity)
             p.known=true
         end
@@ -1238,9 +1238,9 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             if not item.topic then continue end
             local row=t.chances[i] or {}
             t.chances[i]=row
-            local odds,why,value=S.questionChance(w,p,t.owner,t.role,item.topic,t.resolve,history)
+            local odds,why,value=S.questionChance(w,p,t.owner,t.role,item.topic,t.resolve,history,t.loss)
             if item.topic=="locate" then
-                local i=S.findLead(w,t.owner,p.uid)
+                local i=S.findLead(w,t.owner,p.uid,t.loss)
                 t.lookup=if why=="told" then "Officer location" elseif i then "Where is "..w.bases[i].head.name.."?" else "Locate an officer"
             end
             row.odds,row.reason=odds,why
@@ -1422,6 +1422,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
             rank=if role=="Officer" then S.rank(w,i) else role}
         reports.observe(h,source,false,hit(h,rt.me),found.down)
         if not journal.index[t.uid] then record(person,owner,t.rank,i,"Wounded") end
+        t.loss=Extended.bonds.recall(w,t.uid)
         P.refresh(t)
         nextTopic(t)
         t.prompt=reactions.line(if t.fear>=55 then "greeting" else "guarded",owner)
@@ -1445,6 +1446,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 elseif read.tag=="Spared" then "You could've collected on me. I remember."
                 else t.prompt
         end
+        t.prompt=Extended.bonds.greeting(t.loss,S.peaceful(t.uid)) or t.prompt
         return t
     end
     function P.reply(t,gamepad)
@@ -1490,7 +1492,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
                 t.asked=true
                 memory.question(a.identity,t.site)
             end
-            local site,body,key=S.question(w,a.identity,a.owner,t.role,item.topic,t.resolve,r)
+            local site,body,key=S.question(w,a.identity,a.owner,t.role,item.topic,t.resolve,r,t.loss)
             Extended.life.intel(w,a.identity,site,body,key)
             t.prompt=if site or key=="memorial" then body elseif key and key~="noVacancy" and key~="noLead" then reactions.line(key,a.owner) else body
             if key=="memorial" then t.revealed="Funeral marked on map"
@@ -1598,7 +1600,7 @@ local function people(C,S,w,journal,rt,call,exists,dead,pos,hit,closest,modelRol
         identified[h]=key
         a.nextSight=w.t+60
         if rt.localNews then
-            local place=if site>0 and C.sites[site] then C.sites[site].label else nil
+            local place=if site>0 and C.sites[site] and S.mapKnown and S.mapKnown(w,site) then C.sites[site].label else nil
             rt.localNews.spotted(h,key,x,y,z,place)
         end
         rt.dirtyAt=math.min(rt.dirtyAt,w.t+1)

@@ -7,9 +7,12 @@ try {
     if ($LASTEXITCODE) { throw 'Luau packaging failed' }
     & .\native\build.cmd
     if ($LASTEXITCODE) { throw 'Native build or tests failed' }
+    & .\native\storage-build.cmd
+    if ($LASTEXITCODE) { throw 'Campaign storage build or tests failed' }
     $out='build\Files\Perpetuity'
-    New-Item -ItemType Directory -Force "$out\scripts" | Out-Null
+    New-Item -ItemType Directory -Force "$out\scripts","$out\plugins" | Out-Null
     if(Test-Path -LiteralPath "$out\plugins\InPerpetuity.asi"){throw "Stage in a clean folder. An older native companion is still in the build output."}
+    Copy-Item -LiteralPath release\plugins\PerpetuityStorage.asi -Destination "$out\plugins\PerpetuityStorage.asi" -Force
     Copy-Item source\release\Perpetuity\scripts\* "$out\scripts" -Recurse -Force
     Copy-Item source\art\InPerpetuityFonts "$out\scripts" -Recurse -Force
     # Refresh only our files. The VISE entries stay pinned to official bytes.
@@ -34,9 +37,19 @@ try {
             }
         }finally{$zip.Dispose()}
     }
-    foreach ($match in [regex]::Matches($manifest,'@"(Files\\Perpetuity\\[^"]+)", "([a-f0-9]{64})"')) {
+    $modFiles=[regex]::Matches($manifest,'@"(Files\\Perpetuity\\[^"]+)", "([a-f0-9]{64})"')
+    $expected=@($modFiles | ForEach-Object { $_.Groups[1].Value })
+    if($ViseZip){
+        $expected+=@($files | ForEach-Object { 'Files\VISE\'+$_.Groups[1].Value })
+        $out='build\Files'
+    }
+    $staged=@(Get-ChildItem -LiteralPath $out -File -Recurse -Force | ForEach-Object { $_.FullName.Substring("$PSScriptRoot\build\".Length) })
+    if($expected -cnotcontains 'Files\Perpetuity\plugins\PerpetuityStorage.asi' -or (Compare-Object $expected $staged -CaseSensitive)){
+        throw "Unexpected package files. Use a clean staging folder and check installer\Payload.cs."
+    }
+    foreach ($match in $modFiles) {
         $hash=(Get-FileHash -LiteralPath (Join-Path build $match.Groups[1].Value)).Hash.ToLowerInvariant()
-        $manifest=$manifest.Replace($match.Groups[2].Value,$hash)
+        $manifest=$manifest.Replace($match.Value,$match.Value.Replace($match.Groups[2].Value,$hash))
     }
     Set-Content build\Payload.cs $manifest -Encoding UTF8
     $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"

@@ -1,5 +1,6 @@
 -- Perpetuity | VISE 1.2.2 runtime. Keep every native on the game tick.
-local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
+local nativeHost=type(vise)=="table"
+local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,testBridge)
     local CREW=C.player
     local services=content.services
     local Home=modules.gameplay.home
@@ -8,6 +9,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     S.storyApi=vise.story
     Display.useGroups(C.groups)
     local function log(text) vise.log("[Perpetuity] "..tostring(text)) end
+    local vault
+    if nativeHost or testBridge then
+        vault=Extended.vault.open(vise,log)
+        vise=setmetatable({storage=vault},{__index=vise})
+    end
     local radio=Radio.open(vise,cfg,log)
     local tags=Extended.campaigns(vise)
     local guide=Extended.guide.open(vise,"__PERPETUITY_VERSION__")
@@ -147,14 +153,27 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local function save(later)
         if rt.blocked or not w then return false end
         rt.extra=nil
-        local ok,done=pcall(function() return storage.set(cfg.saveKey,storage.snapshot(w,Mail.storage)) end)
+        local ok,done=pcall(function()
+            if not vault then return storage.set(cfg.saveKey,storage.snapshot(w,Mail.storage)) end
+            return vault.atomic(function()
+                if not storage.set(cfg.saveKey,storage.snapshot(w,Mail.snapshot)) then return false end
+                if w.news[1]~=rt.newsWritten then
+                    if not storage.set("worldNews",w.news) then return false end
+                end
+                return journal:save() and Extended.records.save(w) and Extended.archive.save(w)
+            end)
+        end)
         if not ok then storage.failed("serialization exception") end
         rt.noSave=not (ok and done==true)
         rt.saveRetry=if rt.noSave then vise.perf.now_ms()+5000 else nil
         rt.dirtyAt=w.t+ (if rt.noSave then 5 else 15)
         if not rt.noSave then
             rt.savedSeq=w.seq
-            if later then rt.extra=1 rt.serial=w.serial else extra() end
+            if vault then
+                Extended.records.saved(w,journal)
+                Extended.archive.saved(w)
+                rt.newsWritten=w.news[1]
+            elseif later then rt.extra=1 rt.serial=w.serial else extra() end
         end
         return not rt.noSave
     end
@@ -172,6 +191,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         return S.valid(value)
     end
     local function loadCampaign(seed)
+        if vault and (journal.locked or journal.reportsUnavailable) then
+            rt.blocked="Unreadable People archive. Saves paused. Check vise.log."
+            return false
+        end
         local ok,value=pcall(storage.get,cfg.saveKey)
         local prepared,valid=pcall(function()
             if not ok or storage.readError or (value==nil and recovering==slot) then return false end
@@ -179,11 +202,21 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             return storage.enter(value,S.valid)
         end)
         if not prepared or not valid then
-            rt.blocked="Cannot read this campaign. Check your InPerpetuity.json backup."
+            rt.blocked="Cannot read this campaign. Check your Perpetuity backup."
             log(rt.blocked.." Story "..slot.." / campaign "..storage.owner..". No writes allowed.")
             return false
         end
-        w=value or S.new(seed+tonumber(slot:sub(5))*1009)
+        local candidate=value or S.new(seed+tonumber(slot:sub(5))*1009)
+        if vault then
+            local loaded,reason=pcall(Extended.records.bind,candidate,storage)
+            if not loaded then
+                rt.blocked="Cannot read archived news. Check your Perpetuity backup."
+                log(rt.blocked.." "..tostring(reason))
+                return false
+            end
+        end
+        w=candidate
+        Extended.archive.bind(w,storage)
         if type(w.features)~="table" then w.features=nil end
         if value then S.retireSites(w) end
         rt.takes=nil rt.arrivals=nil
@@ -192,14 +225,16 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         journal:cleanSightings(w)
         S.bindNames(w,journal)
         S.updateNames(w)
+        Extended.lineage.bind(w,S,C)
         Mail.init(w)
         local read,news=pcall(storage.get,"worldNews")
         if not read or (news~=nil and type(news)~="table") then
-            rt.blocked="Cannot read campaign news. Check your InPerpetuity.json backup."
+            rt.blocked="Cannot read campaign news. Check your Perpetuity backup."
             log(rt.blocked)
             return false
         end
         w.news=if value and read and type(news)=="table" then news elseif enabled(w,"news") then table.clone(w.feed) else {}
+        storage.budget.ready=not journal.locked and not journal.reportsUnavailable
         Notices.reset(w,rt)
         if vise.story and vise.story.flow_refresh then pcall(vise.story.flow_refresh) end
         if w.job then
@@ -429,6 +464,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     -- forced story interruptions, missing HUD callbacks and capture errors.
     local function releaseWall()
         pointer.close()
+        if journal then journal.search=nil end
         ui.classic=nil ui.switchLayout=nil
         ui.canvas=nil ui.binding=nil ui.setting=nil ui.direct=nil ui.naming=nil
         ui.changed=true
@@ -2745,6 +2781,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if back then
             padInput.gate()
             if ui.features then personnel.pointer.out(ui.canvas)
+            elseif ui.memoryAt then ui.memoryAt=nil
             elseif ui.setting then personnel.wallOptions.cancel(ui) ui.canvas.slider=nil
             elseif ui.restartConfirm then ui.restartConfirm=nil
             elseif ui.newsLink and not ui.inspect then
@@ -2841,7 +2878,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                     cam.popup=nil
                     return
                 end
-                if step~=0 or layer.otherPin(q,p,dt) or not hold and (p.x-q.px)^2+(p.y-q.py)^2>22^2 then
+                if hold and ui.timeline and step~=0 then
+                    ui.past=math.clamp((ui.past or 0)+(if step>0 then -1 else 1),0,ui.older or 0)
+                    return
+                elseif step~=0 or layer.otherPin(q,p,dt) or not hold and (p.x-q.px)^2+(p.y-q.py)^2>22^2 then
                     site=nil cam.popup=nil cam.selected=nil ui.siteAction=nil ui.timeline=nil ui.routeWarning=nil
                 elseif hold then
                     if not enter or not over then return end
@@ -2850,7 +2890,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 elseif site then return end
             end
             if ui.timeline then
-                if enter and over==2 then ui.timeline=nil ui.siteAction=2
+                if enter and (over==3 or over==4) then
+                    ui.past=math.clamp((ui.past or 0)+(if over==3 then 6 else -6),0,ui.older or 0)
+                elseif dy~=0 and not over then ui.past=math.clamp((ui.past or 0)+dy,0,ui.older or 0)
+                elseif enter and over==2 then ui.timeline=nil ui.siteAction=2
                 elseif enter and (not click or over==1) then rt.gpsSite=site end
                 return
             end
@@ -2869,7 +2912,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 if enter and ui.siteAction then
                     if ui.siteAction==1 then rt.gpsSite=site
                     elseif ui.siteAction==2 then
-                        ui.timeline=true
+                        ui.timeline=true ui.past=0
                         if p and not p.free then p.focus="site:1" end
                     elseif ui.siteAction==3 then
                         if b.owner~="Vacant" and not b.head.due and not S.located(w,site) then
@@ -2973,6 +3016,22 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             local target=tonumber(hot:match("^person:(%d+)$"))
             local field,dir=hot:match("^filter:(%d+):([+-])$")
             local first=p.peopleFirst
+            if enter and not ui.findCol and (hot=="memories" or hot=="vehicles" or (not p.free and not ui.onFilter))
+                and rt.view and (rt.view.contactCount or 0)>0 then
+                local cars=hot=="vehicles" or not rt.view.hasNotes
+                ui.memoryAt=if ui.memoryAt and (not p.free or cars==rt.view.motorLog) then nil else 0
+                ui.motorLog=cars
+                ui.changed=true
+                return
+            elseif ui.memoryAt and dx~=0 and rt.view and rt.view.hasCars and rt.view.hasNotes then
+                ui.motorLog=not rt.view.motorLog ui.memoryAt=0 ui.changed=true
+                return
+            elseif ui.memoryAt and (dy~=0 or enter and (hot=="older" or hot=="newer")) then
+                local move=if dy~=0 then dy elseif hot=="older" then 4 else -4
+                ui.memoryAt=math.clamp(ui.memoryAt+move,0,math.max(0,(rt.view and rt.view.contactCount or 0)-4))
+                ui.changed=true
+                return
+            elseif enter and hot=="filters" then ui.memoryAt=nil end
             if enter and hot=="people:scroll" then
                 local list=rt.view and rt.view.list
                 if list and list.thumb and math.abs(p.y-list.y-list.thumb-list.size*.5)>list.size*.5 then
@@ -3419,7 +3478,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 if not p.report and people.poses[p.uid] then p.report={pose=people.poses[p.uid]} end
                 p.waiting=people.injury(p.uid)
                 p.sighting=rt.localNews and rt.localNews.notes(p.uid)
-                p.where=if C.sites[p.site] then C.sites[p.site].label elseif p.sighting and p.status=="Seen" then p.sighting.where else "Street"
+                p.where=if C.sites[p.site] then (if S.mapKnown(w,p.site) then C.sites[p.site].label else "Location unknown")
+                    elseif p.sighting and p.status=="Seen" then p.sighting.where else "Street"
                 p.group=if C.groups[p.owner] then C.groups[p.owner].label else p.owner
                 p.age=if w.t-p.t<60 then "Just now" else math.floor((w.t-p.t)/60).." min ago"
             end
@@ -3431,11 +3491,37 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 p.report=components.injuries(p.report,subject)
                 local track=p.report and p.report.track
                 if p.uid~=ui.pathUid or track~=ui.pathTrack then
+                    if p.uid~=ui.pathUid then ui.memoryAt=nil ui.motorLog=nil end
                     ui.pathUid,ui.pathTrack=p.uid,track
                     ui.angle=Figure.openAngle(p.report,subject)
                 end
                 local recruit=p.owner==CREW and S.crew.find(w,p.uid)
                 v.memory=people.memory.view(p.uid,recruit)
+                if Extended.archive then
+                    v.vehicle=Extended.archive.fleet(w,p.uid)
+                    if p.status~="Dead" and not (p.report and p.report.outcome=="Dead") and p.owner~="Animal" then
+                        v.circumstances=Extended.circumstances.summary(w,p.uid)
+                    end
+                    local offset
+                    v.memories,v.contactCount,offset=Extended.archive.contacts(w,p.uid,ui.memoryAt or 0,4)
+                    v.hasNotes=(v.contactCount or 0)>0
+                    v.motorLog=false
+                    if v.vehicle then
+                        local vehicles,total,start=Extended.vehicles.history(w,p.uid,ui.memoryAt or 0,4)
+                        v.hasCars=total>0
+                        if v.hasCars and (not v.hasNotes or ui.memoryAt and ui.motorLog) then
+                            v.memories,v.contactCount,offset=vehicles,total,start
+                            v.motorLog=true
+                        end
+                    end
+                    if ui.memoryAt and (v.contactCount or 0)>0 then
+                        v.memoryAt=offset or 0
+                        v.eventAges={}
+                        for i,item in ipairs(v.memories) do
+                            v.eventAges[i]=if item.at<0 then "Earlier" else S.city.age(w.world-item.at)
+                        end
+                    end
+                end
                 local lead=Extended.life.note(w,p.uid)
                 if lead then v.memory=v.memory or {} v.memory.lead=lead end
                 if v.memory and recruit then v.memory.trust=recruit.trust end
@@ -3448,6 +3534,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 end
                 if studio and (ui.classic or ui.canvas and ui.canvas.active and ui.canvas.focus==5) and not loading and p.owner~="Animal" and not ui.tabs and storage then
                     local ok,d=pcall(appearance,storage.owner,loadNumber,p.uid)
+                    if vault then d=Extended.records.portrait(w,loadNumber,p.uid,ok and d) ok=d~=nil end
                     if ok and type(d)=="table" then v.likeness=d v.studio=studio end
                 end
                 local old=C.groups[(recruit and recruit.originCrew) or (v.memory and v.memory.priorCrew)]
@@ -3524,7 +3611,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             end
             v.back="Map" v.nav="Action" v.warning=ui.routeWarning
             if ui.timeline then
-                v.timeline=S.city.timeline(w,site)
+                if Extended.archive then
+                    v.timeline,v.totalPosts,ui.past=Extended.archive.site(w,site,C,S.city.timeline,ui.past)
+                    ui.older=math.max(0,v.totalPosts-6)
+                else v.timeline=S.city.timeline(w,site) end
                 for _,entry in ipairs(v.timeline) do
                     local hidden=entry.uid~=0 and entry.uid==b.head.uid and not S.located(w,site)
                     entry.name=if hidden then "Officer unidentified" else S.displayName(entry)
@@ -3532,6 +3622,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 end
                 v.primary="GPS site"
                 v.mapCommands={"GPS site","Back"}
+                if ui.older and ui.older>0 then
+                    v.mapCommands[3]="Older   "..(ui.past+1).."–"..(ui.past+#v.timeline).." / "..v.totalPosts
+                    v.mapCommands[4]="Newer"
+                end
                 if layer.popup(v,cam,geo,ui.canvas,personnel.pointer) then
                     local _,over=layer.over(v.popup,ui.pointer)
                     v.siteAction=if ui.pointer.free then over else 1
@@ -3576,6 +3670,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
                 if held then ui.feed=table.find(rt.stories,held) or ui.feed end
             end
             local list=rt.stories
+            if vault then Extended.records.more(w,S,list,ui.feed) end
             ui.feed=math.clamp(ui.feed,1,math.max(1,#list))
             local first=math.clamp(ui.feed-2,1,math.max(1,#list-5))
             v.first=first v.total=#list ui.total=#list
@@ -3828,6 +3923,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     end
 
     local function clearSession()
+        -- Drop the previous index before the next Story slot starts paging.
+        S.releaseNames()
+        if journal and journal.ordered then pcall(journal.storage.order,"Clear") end
         local listener=rt.bankListener
         rt=table.clone(initial)
         services.population(rt,call,exists,closest,log)
@@ -3902,7 +4000,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             storage.split=function() return tags.create(gen,slot) end
         end
         rt.compatibility=function() return guide.check(rt,storage,slot,loadNumber) end
-        if not storage then rt.blocked="Cannot read campaign links. Check your InPerpetuity.json backup." end
+        if not storage then rt.blocked="Cannot read campaign links. Check your Perpetuity backup." end
         return true
     end
     -- Keep the slot binding and event subscriptions. Recreate the directors
@@ -3989,8 +4087,24 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
     local function update(dt)
         errors.camera=nil
         errors.clock=rt.tick or 0
+        if vault then
+            local ready,message=vault.step()
+            if not ready then
+                rt.waiting=message
+                if vault.fault and not rt.blocked then
+                    rt.blocked=message
+                    if ui.open then stop() end
+                end
+                return
+            end
+        end
         if not vise.native.available() then services.waitFor(rt,log,"VISE natives unavailable") return end
         if not bindSlot(dt) then services.waitFor(rt,log,"story slot pending") return end
+        if storage and storage.budget.scan and not rt.blocked then storage.budget.scan() end
+        if journal and journal.ordered and not rt.blocked and not (journal.search and journal.search.stream) then
+            journal.ordered=nil
+            journal.storage.order("Clear")
+        end
         if journal and journal.loading and not rt.blocked then journal:loadNext() return end
         if rt.extra and not rt.blocked then
             local part=rt.extra
@@ -3999,6 +4113,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             if rt.serial==w.serial then extra(part) end
         end
         if w and not rt.blocked and rt.ready then radio.sync(rt) end
+        if w and rt.ready and not rt.blocked and not rt.saveNotice and storage.budget.rolling then
+            rt.saveNotice=true
+            notify("Keeping recent history","Older entries are rotating to keep saving. See Options > Compatibility.",8)
+        elseif w and rt.ready and not rt.blocked and not rt.saveNotice and storage.budget.used>=983040 then
+            rt.saveNotice=true
+            notify("Save space is tight","Older history will rotate as needed. Back up scripts/.data before linking saves.",8)
+        end
         -- Check before any repeated-timer return, even if the map has frozen the world clock.
         local hidden=call("MISC::_GET_PAUSE_STATE_FLAGS","->b")==true
             or call("GRAPHICS::_IS_ANIMPOSTFX_STACKHASH_PLAYING","u32->b",0xF4089660)==true
@@ -4008,6 +4129,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
             services.waitFor(rt,log,"pause or map screen")
             if not rt.hidden then
                 padInput.listen(false) padInput.reset()
+                if vault and rt.ready and w and not rt.blocked then save() end
                 if rt.ready and w then map.refreshTimers(w,rt.pin) end
             end
             rt.hidden=true rt.labelMode=nil
@@ -4399,7 +4521,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance)
         if studio then studio.close() end
         if layout.api and layout.api.display.release then layout.api.display.release(vise.ui) end
         pointer.close()
-        if w and not rt.blocked and journal and (rt.noSave or rt.extra or journal.dirty or journal.reportsDirty or w.news[1]~=rt.newsWritten) then save() end
+        if personnel.pointer.release then personnel.pointer.release(vise.ui) end
+        -- Native events can be deferred outside the game tick. Never
+        -- start a transaction from the unloading script.
+        if not vault and w and not rt.blocked and journal and (rt.noSave or rt.extra or journal.dirty or journal.reportsDirty or w.news[1]~=rt.newsWritten) then save() end
         if reason~="shutdown" and not rt.stopped then
             stop()
             if rt.propCleanup then Home.shutdown(context()) end

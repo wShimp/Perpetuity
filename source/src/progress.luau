@@ -1,6 +1,7 @@
 -- A confirmed Story slot is always the bank identity. Sharing redirects just the
 -- mod campaign and its history. No native save or external account is touched.
 local P={}
+local Budget=if Extended then Extended.saveBudget else require("./savebudget")
 local INDEX="PerpetuitySharing1"
 local ledger={"pending","banked","receipt","transfer","johnCredits","payAt","lastCalendar"}
 local function valid(s)
@@ -35,6 +36,7 @@ function P.open(vise,slot,key,log,validateSource)
     assert(valid(slot),"No confirmed story slot")
     local db=vise.storage
     local ok,index=pcall(db.get,INDEX)
+    local savedIndex=index
     if ok and index==nil then index={version=1,links={},archives={}} end
     if not ok or not validIndex(index) then
         log("Cannot read campaign links for "..slot..". No writes allowed.")
@@ -42,7 +44,14 @@ function P.open(vise,slot,key,log,validateSource)
     end
     local owner=target(index,slot)
     local prefix=owner.."."
-    local p={owner=owner,slot=slot}
+    local p={owner=owner,slot=slot,native=db.native,atomic=db.atomic,order=db.order}
+    local budget=if db.native then {
+        used=0,read=function()end,refresh=function()end,
+        set=function(name,value) return db.set(prefix..name,value) end,
+        summary=function() return "SQLite / automatic backups" end
+    } else Budget.open(db,prefix,key,log)
+    p.budget=budget
+    budget.read(INDEX,savedIndex)
     local deferred={}
     local primary,others=nil,nil
     local last="none this session"
@@ -50,6 +59,16 @@ function P.open(vise,slot,key,log,validateSource)
         return "story "..slot.." / campaign "..owner
     end
     if slot~=owner then log("Linked "..describe()) end
+    if db.native then
+        function p.keys()
+            local a={}
+            for _,k in ipairs(db.keys()) do
+                if k:sub(1,#prefix)==prefix then table.insert(a,k:sub(#prefix+1)) end
+            end
+            return a
+        end
+        function p.remove(k) return db.remove(prefix..k) end
+    end
     function p.get(k)
         local worked,value=pcall(db.get,prefix..k)
         if not worked then
@@ -57,6 +76,7 @@ function P.open(vise,slot,key,log,validateSource)
             p.readError=true
             error("Storage read failed")
         end
+        budget.read(prefix..k,value)
         return value
     end
     -- Only the active slot's ledger enters the simulation. Keep the original
@@ -95,7 +115,7 @@ function P.open(vise,slot,key,log,validateSource)
     function p.failed(reason,k)
         if p.failure~=reason then
             log("Save "..reason.." / "..describe().." / "..(k or key).." / last campaign write "..last..
-                ". Check the runner's scripts/.data write access, disk space and VISE storage limit.")
+                (if db.native then ". Check PerpetuityStorage.asi, disk space and the database folder." else ". Check the runner's scripts/.data write access, disk space and VISE storage limit."))
         end
         p.failure=reason
         return false
@@ -104,7 +124,7 @@ function P.open(vise,slot,key,log,validateSource)
         if p.readError then return p.failed("blocked after read error",k) end
         local now=vise.perf.now_ms
         local t=now()
-        local worked,saved=pcall(db.set,prefix..k,v)
+        local worked,saved=pcall(budget.set,k,v)
         local ms=now()-t
         if ms>=5 then log(string.format("Save %s %.1f ms",k,ms)) end
         if not worked or saved~=true then
@@ -168,7 +188,7 @@ function P.open(vise,slot,key,log,validateSource)
         local choices={{},{all=true,to=owner}}
         local otherUser=false
         for _,to in pairs(index.links) do if to==slot then otherUser=true end end
-        local listed,keys=pcall(db.keys)
+        local listed,keys=pcall(db.campaigns or db.keys)
         if not otherUser and listed and type(keys)=="table" then
             table.sort(keys)
             for _,k in ipairs(keys) do
@@ -218,15 +238,19 @@ function P.open(vise,slot,key,log,validateSource)
         local nextIndex={version=1,links=table.clone(index.links),archives=table.clone(index.archives)}
         if m.all then nextIndex.all=m.to else nextIndex.links[slot]=m.to end
         local created={}
-        local wrote=pcall(function()
+        local function link()
             local source=m.to or slot
             local v=db.get(source.."."..key)
             if v or m.to or index.archives[source] then assert(validateSource(v)) end
             if m.to and not nextIndex.archives[m.to] then
-                archive(m.to,created)
+                if db.native then assert(db.archive(m.to..".")) else archive(m.to,created) end
                 nextIndex.archives[m.to]=true
             end
             assert(validIndex(nextIndex) and db.set(INDEX,nextIndex)==true)
+            return true
+        end
+        local wrote=pcall(function()
+            if db.native then assert(db.backup() and db.atomic(link)) else link() end
         end)
         if not wrote then
             -- Never remove a pre-existing key, even following a partial write.
@@ -236,6 +260,7 @@ function P.open(vise,slot,key,log,validateSource)
             return false
         end
         index=nextIndex
+        budget.refresh()
         p.message="Saved. Still playing "..owner..". Load a Story save to switch. Independent campaigns and per-save BuckMe records are kept."
         return true
     end

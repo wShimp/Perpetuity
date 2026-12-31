@@ -113,7 +113,10 @@ local function refresh(t,w,S,C,journal,selectId)
             end
         end
     end
-    if t.tab==5 then rows={{id=1},{id=2},{id=3}} end
+    if t.tab==5 then
+        rows={{id=1},{id=2},{id=3}}
+        if Extended and Extended.archive and Extended.archive.enabled(w) then rows[4]={id=4} end
+    end
     if t.tab==6 then
         for n,opt in ipairs(M.options) do
             local pick=if opt.items[w[opt.key]] then w[opt.key] else 1

@@ -1,6 +1,8 @@
 -- Contract transit is scoped to a single verified hunt party. No handles,
 -- vehicle positions or pending requests enter the campaign. A failed
 -- departure hands the SAME actors back to the pedestrian schedule.
+local loadModule=require
+local history=Vehicles or loadModule("./vehicles")
 local zero=string.rep("\0",16)
 -- Game 1.0.2.1 vehicle catalog. Check class and seat count at runtime too.
 local fleet={
@@ -258,7 +260,7 @@ return function(c)
     end
     function D.clear(g)
         if not g then return end
-        if g.ride then retire(g.ride) end
+        if g.ride then history.lost(c,g.ride,g.world) retire(g.ride) end
         g.ride,g.seated,g.riding=nil,nil,nil
     end
     local function aboard(d)
@@ -305,6 +307,7 @@ return function(c)
         local now=g.world and g.world.t or 0
         if not d.interrupted then
             d.interrupted=true
+            history.lost(c,d,g.world)
             cancel(d)
             d.watchStop=now+.5
             if not d.car then retire(d) end
@@ -319,6 +322,7 @@ return function(c)
         return active
     end
     local function stop(g,d,why)
+        history.lost(c,d,g.world)
         if c.log then c.log("Contract transport / "..d.mode.." / "..tostring(why)) end
         if not d.interrupted then cancel(d) end
         if d.car and not cleanSeats(d) then d.relinquish=true end
@@ -422,6 +426,7 @@ return function(c)
         d.nextPoint,d.direction,d.last,d.progress=2,1,d.start,d.age
         d.started,d.phase,d.check=d.age,"travel",d.age+.25
         g.seated,g.rideLeg=true,0
+        history.contract(g,d)
         drive(g,d)
         return nil
     end
@@ -441,7 +446,10 @@ return function(c)
         local p={x=x,y=y,z=z}
         local goal=d.path[d.nextPoint]
         local distance=gap(goal,p)
-        if gap(d.last,p)>3^2 or math.abs(z-d.last.z)>3 then d.progress,d.last=d.age,p end
+        if gap(d.last,p)>3^2 or math.abs(z-d.last.z)>3 then
+            d.progress,d.last=d.age,p
+            if d.motor and not d.motor.unit.moved and gap(d.start,p)>10^2 then history.travel(g.world,d) end
+        end
         if distance<(if d.air then 14 else 9)^2 and (not d.air or math.abs(goal.z-z)<18) then
             g.rideLeg+=1
             advance(d)

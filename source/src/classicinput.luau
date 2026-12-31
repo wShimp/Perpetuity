@@ -5,6 +5,7 @@ function M.open(ui)
     ui.classic=true ui.open=true ui.canvas=nil ui.explore=nil
     ui.tab=1 ui.tabs=true ui.ops=1 ui.option=1 ui.person=1 ui.feed=1
     ui.mail=1 ui.choice=0 ui.angle=.38 ui.fam=nil
+    ui.chronicle=nil ui.memoryAt=nil ui.motorLog=nil
     ui.slide=1 ui.filterSlide=1 ui.wallTime=ui.wallTime or 0 ui.changed=true
 end
 
@@ -17,6 +18,7 @@ local function focusTab(ui,id,w,S,C,journal)
     if journal then journal.search=nil end
     ui.ops=1 ui.timeline=nil ui.returnStory=nil ui.sorted=nil ui.routeWarning=nil ui.pane=nil ui.scroll=nil
     ui.newsLink=nil ui.newsAction=nil ui.newsScroll=nil
+    ui.chronicle=nil ui.memoryAt=nil ui.motorLog=nil
     ui.tab=id ui.cancel=nil ui.branch=nil ui.fam=nil ui.owner=C.player ui.treeFocus=nil ui.familySite=nil
     ui.secondary=false ui.tabs=true ui.choice=0 ui.mail=1 ui.changed=true
     if id==3 then ui.team=Team.open(w,S,C,journal) end
@@ -96,9 +98,9 @@ local function crewInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,save,crewLabel
     ui.routeWarning=nil
     local opening=t.cursor and (enter or (dy>0 and dx==0))
     if opening then padInput.gate() end
-    if t.tab==5 and not t.cursor and (dx==0 or t.funds) then
+    if t.tab==5 and not t.cursor and (dx==0 or t.funds or t.statement) then
         t.wallTime=ui.wallTime
-        components.funds.input(t,w,S,C,rt,dy,enter,save)
+        components.funds.input(t,w,S,C,rt,dy,enter or (t.statement and dx~=0),save)
     elseif dx~=0 and not t.posting and not t.manage and (t.cursor or t.tab~=6) then
         t.upgradeConfirm=nil t.confirm=nil t.msg=nil t.payoutReview=nil t.pick=nil
         t.cursor=((t.cursor or t.tab)-1+dx)%8+1
@@ -214,6 +216,13 @@ local function mapInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,deps)
         ui.branch=nil ui.fam=nil ui.treeFocus=nil ui.atlas="owners" ui.familySite=nil ui.routeWarning=nil
     end
     if ui.fam then
+        if ui.chronicle then
+            local d=rt.view and rt.view.tree and rt.view.tree.record
+            if enter then ui.chronicle=nil padInput.gate()
+            elseif d then Extended.lineage.move(ui.chronicle,d,dy,dx~=0) end
+            ui.changed=true
+            return
+        end
         local id=S.teams[ui.fam]
         local land=visibleSites(w,S,id)
         if dx<0 and not ui.treeFocus and id~=CREW and table.find(land,ui.familySite) then
@@ -274,7 +283,7 @@ local function mapInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,deps)
         if enter then
             ui.routeWarning=nil
             if ui.siteAction==1 then rt.gpsSite=operations[ui.ops]
-            elseif ui.siteAction==2 then ui.timeline=true
+            elseif ui.siteAction==2 then ui.timeline=true ui.past=0
             elseif ui.siteAction==3 then track(site,w.bases[site].owner)
             elseif ui.siteAction==4 then
                 if owned then ui.team=Team.forSite(w,S,C,journal,site)
@@ -284,6 +293,7 @@ local function mapInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,deps)
         elseif dx<0 then ui.siteAction=nil
         elseif dy~=0 then ui.siteAction=math.clamp(ui.siteAction+dy,1,if w.bases[site].owner=="Vacant" then 3 else 4) end
     elseif dy<0 and ui.ops==1 and not ui.timeline then ui.atlas="sites" ui.owner=w.bases[site].owner ui.routeWarning=nil
+    elseif ui.timeline and dy~=0 and (ui.older or 0)>0 then ui.past=math.clamp((ui.past or 0)+dy,0,ui.older)
     elseif dy~=0 then ui.ops=math.clamp(ui.ops+dy,1,#operations) ui.routeWarning=nil
     elseif ui.timeline then
         if enter then rt.gpsSite=operations[ui.ops] end
@@ -334,14 +344,22 @@ local function contracts(ui,w,S,padInput,dx,dy,enter,action,search)
 end
 
 local function peopleInput(ui,S,C,journal,rt,padInput,filters,dx,dy,enter)
-    if ui.inspect then
+    if ui.memoryAt then
+        if enter then ui.memoryAt=nil
+        elseif dx~=0 and rt.view and rt.view.hasCars and rt.view.hasNotes then
+            ui.motorLog=not rt.view.motorLog ui.memoryAt=0 ui.changed=true
+        else ui.memoryAt=math.clamp(ui.memoryAt+dy+4*dx,0,math.max(0,(rt.view and rt.view.contactCount or 0)-4)) end
+    elseif ui.inspect then
         local frames=ui.inspect.report and ui.inspect.report.frames
         if enter then
             if frames and #frames>1 then ui.selectHit=not ui.selectHit ui.zoom=1
             else ui.inspect=nil end
         elseif ui.selectHit then
             if dy~=0 then
-                ui.frame=(ui.frame-1+dy)%#frames+1
+                if ui.inspect.report.hitCount and ui.inspect.report.hitCount>#frames then
+                    Extended.records.hit(ui,journal,dy,Figure,components.injuries)
+                    frames=ui.inspect.report.frames
+                else ui.frame=(ui.frame-1+dy)%#frames+1 end
                 ui.angle=Figure.openAngle(frames[ui.frame],Figure.subject(ui.inspect))
             end
         else
@@ -452,6 +470,8 @@ end
 
 local function back(ui,w,rt,operations)
     if ui.tabs then ui.open=false
+    elseif ui.chronicle then ui.chronicle=nil
+    elseif ui.memoryAt then ui.memoryAt=nil
     elseif ui.features then ui.features=nil ui.featureError=nil
     elseif ui.setting or ui.restartConfirm then personnel.wallOptions.cancel(ui)
     elseif ui.inspect then
@@ -550,7 +570,15 @@ function M.controls(ui,w,S,C,rt,journal,padInput,dt,pressed,deps)
         return
     end
     if dx==0 and dy==0 and not enter then
-        if ui.tab==3 and not ui.tabs and pressed("SPACE","X") then
+        if ui.tab==4 and ui.fam and not ui.tabs and Extended and Extended.lineage and Extended.lineage.available(w) and pressed("SPACE","X") then
+            ui.chronicle=if ui.chronicle then nil else {at=0}
+            ui.changed=true padInput.gate()
+        elseif ui.tab==5 and not ui.tabs and not ui.inspect and not ui.findCol and not ui.filterCursor and
+            rt.view and (rt.view.contactCount or 0)>0 and pressed("SPACE","X") then
+            ui.motorLog=nil
+            ui.memoryAt=if ui.memoryAt then nil else 0
+            ui.changed=true padInput.gate()
+        elseif ui.tab==3 and not ui.tabs and pressed("SPACE","X") then
             local t=ui.team
             if t.tab==3 and not t.cursor and not t.manage then
                 ui.routeWarning=nil

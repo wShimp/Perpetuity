@@ -29,7 +29,7 @@ return function(vise)
             -- brought an older counter back alongside a newer ledger.
             local names={}
             if store.keys then
-                for _,k in ipairs(store.keys()) do
+                for _,k in ipairs((store.campaigns or store.keys)()) do
                     local id=k:match("^(SAVE%d%d%d%d)%.")
                     if id then names[id]=true end
                 end

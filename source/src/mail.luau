@@ -167,6 +167,22 @@ function Mail.storage(w)
             end
         end
         if posts[1] then mem.watches=groups(posts) end
+        -- Very dense campaigns can still be over VISE's per-value cap.
+        -- Move the remaining officer stats into their existing UID rows.
+        -- The standard reader already joins those rows before validation.
+        if nodes(out)>1024 then
+            for i,b in ipairs(out.bases) do
+                local rows=unpackRows(mem["b"..i])
+                for n,k in ipairs({"head","next"}) do
+                    local p=b[k]
+                    if p then
+                        rows[n].trait,rows[n].wins,rows[n].grudge=p.trait,p.wins,p.grudge
+                        b[k]={uid=p.uid,name=p.name}
+                    end
+                end
+                mem["b"..i]=pack(rows)
+            end
+        end
     end
     return out
 end

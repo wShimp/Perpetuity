@@ -1,6 +1,34 @@
 # Perpetuity native plugin
 
-This document describes the legacy companion. Starting with 0.6.2 the package uses VISE directly on new installs. Setup preserves an existing combined companion for physical slot identification, raw input and in-game update checks. If an installed reader returns an ambiguous result, the script waits for a matching reply. Without one, the script assigns a VISE tag to an untagged save. See the [player guide](../GUIDE.md) before copying a campaign.
+## PerpetuityStorage.asi in 0.7.0
+
+The storage plugin uses Windows WinSQLite and VISE's public event ABI. The script still identifies Story saves through VISE or the legacy reader. One database contains the current runner's independent campaigns, shared campaign links, per-slot payment records, history, and settings. The plugin never writes GTA files or edits the old VISE JSON.
+
+Run `native\storage-build.cmd` with the Windows SDK and x64 Visual Studio Build Tools. The build creates `release\plugins\PerpetuityStorage.asi` and loads that exact binary in a mock VISE host using a disposable app data directory. The tests include interrupted imports, an oversized multi-part record, orphaned campaign data, protected archives, recovery, and competing writers. No additional service or SQLite installer is required.
+
+### Location and recovery
+
+Close the game and runner before managing files. In `%LOCALAPPDATA%\Perpetuity\Runners`, each supported VISE directory has a separate 16-character folder ID. Changing the runner directory changes the ID. Perpetuity never merges two runners automatically. Keep the original folder and the runner's `scripts\.data` folder together when backing up.
+
+- **Perpetuity.db** holds the live campaign data. Preserve the entire folder including any `-wal` and `-shm` files. An initialized folder with a missing, empty or unreadable database blocks loading.
+- **Backup1.db through Backup3.db** are standalone, verified SQLite snapshots. Use the modified time to find the most recent good snapshot. The plugin schedules a background copy at the first changed commit and then on a changed commit at least 15 minutes later. A requested snapshot before changing sharing settings must finish before the settings change. Never restore a pending copy.
+- **Recovery** starts by preserving the entire original folder under a different name. Create an empty directory with the original ID and copy one verified snapshot into it as `Perpetuity.db`. Leave old WAL and SHM files with their original database. If the runner moved, use the destination ID for the recovered copy. Back up the corresponding Story saves too. Restoring an earlier campaign can roll back transaction records, so use a matching Story backup.
+
+### People ordering
+
+The optional `order1` handshake enables a temporary sort for large filtered People lists. The game thread sends bounded batches of display keys and numeric IDs in journal order. A worker sorts a private copy using a stable order, preserving recency for ties. The script polls for up to 96 IDs at a time. The worker has no access to the game, the VM or the database. Closing the list, switching slots or starting a new order discards the previous results. No additional save tables or files are required. Older plugins and smaller lists use the script sorter.
+
+### Persistence protocol
+
+The script sends `inperpetuity.db.request` events on the script tick. The plugin responds through `inperpetuity.db.reply`. VISE can defer events outside the tick. A successful commit must be acknowledged before treating a campaign or payment as durable. The plugin never commits a transaction on unload. Transactions span related writes and reads can verify staged values before committing.
+
+The first `hello` reports `new`, `legacy` or `ready`. Initial import requires a complete transaction containing the script's schema marker. Data travels in UTF-8 chunks of at most 3,800 bytes. Each request has an increasing numeric ID within a session. A multi-part write uses one ID with sequential indices and receives one final reply. Partial writes, duplicates and malformed messages fail closed. IDs protect against ordering errors. Other in-process scripts and plugins are trusted because the event ABI provides no authenticated identity.
+
+The API accepts bound keys and values only. It accepts neither SQL nor paths. A lock prevents two instances from writing to one runner database. The active connection uses WAL with full synchronization. Automatic snapshots use a separate SQLite connection, verify the copied database, then rotate the oldest generation. Sharing copies an entire campaign prefix into its protected `beforeSharing` archive within the same transaction as the routing change.
+
+## Legacy InPerpetuity.asi
+
+Setup preserves an existing combined companion for physical slot identification, raw input and in-game update checks. If an installed reader returns an ambiguous result, the script waits for a matching reply. Without one, the script assigns a VISE tag to an untagged save. See the [player guide](../GUIDE.md) before copying a campaign.
 
 ## Story slot helper
 

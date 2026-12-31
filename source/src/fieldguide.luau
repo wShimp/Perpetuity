@@ -89,7 +89,14 @@ function G.open(vise,version)
         local api=vise.gameui
         local ok,n=pcall(api and api.save_get,"InPerpetuitySlot")
         check("Story "..tostring(slot),ok and n==gen and gen>0,"reload save")
-        check("Storage",storage and not storage.deferred and not storage.failure and not rt.noSave,"check disk and VISE limits")
+        check("Storage",storage and not storage.deferred and not storage.failure and not rt.noSave,"check disk and vise.log")
+        if storage and storage.budget then
+            local b=storage.budget
+            table.insert(rows,b.summary())
+            if b.rolling or b.used>=983040 then
+                table.insert(rows,"Check vise.ini [luau] max_storage_bytes = 1048576")
+            end
+        end
         check("Controller",vise.input and vise.input.pad_axis,"keyboard only")
         local bank=true
         for _,k in ipairs({"_BANK_ROOM","_GET_BANK_BALANCE","_BANK_CREDIT"}) do

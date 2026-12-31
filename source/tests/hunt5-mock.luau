@@ -2884,7 +2884,33 @@ local fake={
         pad_is_down=function(k)return k==held end,pad_just_pressed=function(k)return k==key end},
     log=function(s) logs=s end}
 local nav,npc,input,gameKit=getLibs(fake)
-Start(fake,World,cfg,S,Interface,nav,npc,input,gameKit)
+local sqlite
+if (...)=="sqlite" or (...)=="world70" then
+    local seed={["SARC0015.campaign"]=store}
+    if (...)=="world70" then
+        seed["SARC0015.inPerpetuityJournalV1"]={"~1|GM|24|0|M7|Márquez|Member"}
+        local function add(k,r)
+            seed["SARC0015.archive."..k]={id=0,rows={r}}
+        end
+        add("person.1",{at=0,text="Remembered a friend"})
+        add("fleet.1",{at=0,label="Baller #12",kind="Driving",model="AC66DA55BED1EB5F"})
+        add("vehicle.1",{at=0,id="12",kind="sighting",text="Baller #12 / Drive through town"})
+        add("pocket.1",{at=0,cash=6,text="Recovery expenses"})
+        local trips={}
+        for i=1,10 do trips[i]={at=0,id="12",kind="convoy",text="Baller #12 / Trip "..i} end
+        seed["SARC0015.archive.vehicle.family.Crew"]={id=0,rows=trips}
+    end
+    sqlite=require("./vault70")(seed)
+    fake.storage=sqlite.stub.storage
+    fake.events.on=function(name,f)
+        if name=="inperpetuity.db.reply" then sqlite.stub.events.on(name,f) else listeners[name]=f end
+    end
+    fake.events.emit=function(name,q)
+        if name=="inperpetuity.db.request" then return sqlite.emit(name,q) end
+        return emit(name,q)
+    end
+end
+Start(fake,World,cfg,S,Interface,nav,npc,input,gameKit,nil,sqlite~=nil)
 local function advance(n,k)
     key=k
     for _=1,n do
@@ -2900,6 +2926,86 @@ local function advance(n,k)
         key=nil
         assert(not table.find(drawn,"Perpetuity paused"),tostring(logs))
     end
+end
+if (...)=="world70" then
+    local view,wall=nil,Interface.draw
+    Interface.draw=function(u,v,a) view=v wall(u,v,a) end
+    local function tap(k)
+        advance(1,k) advance(2)
+        assert(view and view.open and not string.find(logs or "","fault"),tostring(logs))
+    end
+    local function move(x,y,wheel)
+        local p=view.canvas.pointer
+        listeners["inperpetuity.wall.pointer"]({w=sw,h=sh,x=0,y=0,dx=(x-p.x)*sw/1600,dy=(y-p.y)*sh/900,wheel=wheel or 0,relative=true})
+        advance(2)
+    end
+    local function click()
+        held="LMB" advance(1,"LMB") held=nil advance(2)
+    end
+    local function use(tag)
+        local c=view.canvas
+        for _,h in ipairs(c.states[c.focus].pointer.hits) do
+            if h.id==tag then
+                move(h.x+80,h.y)
+                assert(c.pointer.hover==tag,tag.." / "..tostring(c.pointer.hover))
+                click()
+                return
+            end
+        end
+        error("Missing "..tag.." / "..table.concat(drawn," | "))
+    end
+    advance(180)
+    tap("F3")
+    move(1170,201) click()
+    assert(view.tab==5 and view.hasCars and view.hasNotes and view.circumstances=="Short on cash",table.concat(drawn," | "))
+    use("vehicles")
+    assert(view.motorLog and view.memoryAt==0 and view.memories[1].id=="12")
+    use("memories")
+    assert(not view.motorLog and view.memoryAt==0)
+    tap("RIGHT")
+    assert(view.motorLog and view.memoryAt==0)
+    tap("BACKSPACE") tap("BACKSPACE")
+    move(430,450) click()
+    use("cw:history")
+    assert(view.teamWall.record and view.teamWall.record.total==1)
+    use("cw:fleet")
+    assert(view.teamWall.record.cars and view.teamWall.record.total==10)
+    move(790,345,-1)
+    assert(view.teamWall.record.at==1,"Crew wheel did not scroll the fleet")
+    use("cw:earlier")
+    assert(view.teamWall.record.at==5)
+    tap("BACKSPACE")
+    assert(view.teamWall and not view.teamWall.record)
+    tap("BACKSPACE")
+    tap(9)
+    tap("E") tap("E") tap("E") tap("ENTER")
+    assert(table.find(drawn,"Short on cash"),table.concat(drawn," | "))
+    tap("SPACE")
+    assert(table.find(drawn,"Remembered a friend"),table.concat(drawn," | "))
+    tap("RIGHT")
+    assert(table.find(drawn,"Baller #12 / Drive through town"),table.concat(drawn," | "))
+    tap("BACKSPACE")
+    assert(table.find(drawn,"Short on cash"))
+    print("PASS native-shaped campaign through F3, People finances, history, vehicle clicks and Crew history")
+    return
+end
+if sqlite then
+    advance(180)
+    local db=require("../src/vault")
+    local function saved(slot) return db.decode(assert(sqlite.rows[slot..".campaign"],tostring(logs))) end
+    assert(saved(loadedSlot).t>0 and store.t==0,tostring(logs))
+    advance(1,"F3")
+    advance(8)
+    assert(#drawn>0 and not table.find(drawn,"Perpetuity paused"))
+    advance(1,"F3")
+    advance(15)
+    loadNumber+=1 loadedSlot="SARC0016" advance(80)
+    local t=saved("SARC0015").t
+    assert(saved(loadedSlot).rng~=saved("SARC0015").rng and t>0)
+    loadNumber+=1 loadedSlot="SARC0015" advance(180)
+    assert(saved(loadedSlot).t>t)
+    print("PASS SQLite runtime loads legacy, advances, opens F3 and switches slots both ways")
+    return
 end
 if (...)=="slotcopy" then
     local writes=0
@@ -3101,9 +3207,9 @@ do
     enter("A") enter("ENTER")
     assert(#checks==1 and view.update.waiting and not view.primary)
     enter("F3")
-    respond({id=checks[1],tag="v0.6.100-alpha",notes="**Already have Setup 0.5.15?** Check for updates.\r\n\r\n**Turf**\n[New feature](https://example.invalid)"})
+    respond({id=checks[1],tag="v0.7.100-alpha",notes="**Already have Setup 0.5.15?** Check for updates.\r\n\r\n**Turf**\n[New feature](https://example.invalid)"})
     updates()
-    sees("Update available") sees("0.6.100 Alpha") sees("Turf New feature")
+    sees("Update available") sees("0.7.100 Alpha") sees("Turf New feature")
     assert(table.concat(drawn," "):find("run the Perpetuity installer again to update.",1,true))
     assert(view.primary=="Check again" and #checks==1)
     enter("ENTER")

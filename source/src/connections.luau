@@ -1,6 +1,9 @@
 -- A small set of personal histories, separate from the injury log. Only scalar
 -- facts and persistent campaign IDs go into the save. No live entity handles.
 local function connections(C,S,w,rivals)
+    local bonds=if Extended then Extended.bonds else require("./bonds")
+    local archive=if Extended then Extended.archive else require("./archive")
+    local pocket=if Extended then Extended.circumstances else require("./circumstances")
     local M,index={},{}
     rivals=rivals or {}
     local titles={
@@ -182,6 +185,7 @@ local function connections(C,S,w,rivals)
     end
     local function note(p,text,weight)
         local r=touch(p)
+        archive.contact(w,p.uid,text,r)
         if not r.first then r.first=text
         elseif text~=r.first and text~=r.turn then
             if weight and weight>=(r.weight or 0) then
@@ -201,8 +205,9 @@ local function connections(C,S,w,rivals)
     function M.escort(p)
         note(p,"Backed you up on contract "..w.jobs.."   /   Trust "..p.trust.."/5",3)
     end
-    function M.aid(p)
-        note(p,"You got them back on their feet",4)
+    function M.aid(p,why,owner,site)
+        local r=note(p,pocket.reason(why),4)
+        if not r.dead and not S.hostile(p.uid) then pocket.help(w,p,why,owner,site) end
     end
     -- One current motive, derived from real encounters. Values used by the
     -- street director and questioning screen come from the same record.
@@ -364,7 +369,8 @@ local function connections(C,S,w,rivals)
         if r and r.dead then loss=r.mourning
         elseif r and r.loss then
             local where=if r.lossSite then place(r.lossSite) else ""
-            loss=p.name.." lost a friend when "..r.loss.." died"..where.."."
+            loss=if r.lossBy then r.lossBy.." killed "..p.name.."'s friend "..r.loss..where.."."
+                else p.name.." lost a friend when "..r.loss.." died"..where.."."
             if r.blames then loss..=if r.peace or p.originCrew then " You made peace afterward." else " They blame you." end
         end
         if p.tier then
@@ -382,12 +388,14 @@ local function connections(C,S,w,rivals)
         return past and ("From your history   /   "..past..".")
     end
     function M.hurt(p,i)
+        pocket.cancel(w,p.uid,false,true)
         local r=note(p,"You wounded them"..place(i),2)
         r.harm=math.min(3,(r.harm or 0)+1)
         if r.peace and p.tier then change(p,r,"broken") end
         S.resent(p,true)
     end
     function S.resent(p,personal,post)
+        pocket.cancel(w,p.uid)
         local r=index[p.uid]
         if not r or not (r.peace or r.ally) then return end
         r.allyAt=nil
@@ -418,20 +426,21 @@ local function connections(C,S,w,rivals)
         for _,p in ipairs(w.displaced or {}) do if p.uid==id then return p end end
         return nil
     end
-    function M.death(p,playerCaused,i)
+    function M.death(p,playerCaused,i,killer,gang)
+        pocket.cancel(w,p.uid,true)
         if p.tier and not p.fallen then
             local nickname=title(p)
             p.fallen=true
             S.retireRival(p)
             note(p,"Rivalry ended   /   "..nickname,6).nickname=nickname
         end
-        local r=index[p.uid]
+        local r=bonds.restore(w,p,index,touch,gang~=false)
         if not r or r.dead then return end
         local q=index[r.friend]
         if q and not q.dead and q.friend==r.uid then
             q.loss=p.name
             q.lossSite=if C.sites[i] then i else nil
-            q.blames=playerCaused==true or nil
+            q.blames=playerCaused==true and not bonds.protected(C,S,w,q) or nil
             q.lossAt=if q.blames then w.t else nil
             q.settled=nil
             if q.blames then
@@ -442,8 +451,9 @@ local function connections(C,S,w,rivals)
                     change(friend,q,"loss")
                 end
             end
-            note(q,if q.blames then "Blames you for the death of "..p.name else "Lost a friend, "..p.name,4)
-            r.mourning="Their friend "..q.name..(if q.blames then " blames you." else " is in mourning.")
+            local text
+            text,r.mourning=bonds.loss(w,r,q,playerCaused,killer)
+            note(q,text,4)
         end
         unlink(r)
         M.clearDeparture(r)
@@ -471,6 +481,9 @@ local function connections(C,S,w,rivals)
         local was=if p.tier then "   /   "..p.nickname else ""
         S.retireRival(p)
         local r=note(p,"Joined your crew"..was,6)
+        if p.trust==2 and not r.ally and pocket.eager(w,p.uid) then
+            note(p,"Short on cash. Your offer of steady work earned extra trust")
+        end
         if p.nickname then r.nickname=p.nickname end
         if C.groups[p.originCrew] then r.priorCrew=p.originCrew end
         M.clearDeparture(r)
@@ -507,10 +520,13 @@ local function connections(C,S,w,rivals)
             if not q or q.due or q==p or q==b.head or q.uid==p.uid or S.stillHere(q.uid) then return false end
             if w.job and w.job.uid==q.uid then return false end
             local other=index[q.uid]
-            return not other or (not other.dead and (not other.friend or other.friend==p.uid))
+            if other and other.dead then return false end
+            local partner=(other and other.friend) or bonds.partner(w,q.uid)
+            return not partner or partner==p.uid
         end
-        if r and r.friend then
-            local q=S.roster(w,i,r.friend)
+        local friendId=(r and r.friend) or bonds.partner(w,p.uid)
+        if friendId then
+            local q=S.roster(w,i,friendId)
             return if eligible(q) then q.uid else nil
         end
         local friend
@@ -524,9 +540,11 @@ local function connections(C,S,w,rivals)
         if not q or p.uid==q.uid then return end
         local r=touch(p)
         local t=touch(q)
-        if r.dead or t.dead or r.friend or t.friend then return end
+        if r.dead or t.dead or r.friend or t.friend or not bonds.pair(w,r,t) then return end
         r.friend=q.uid t.friend=p.uid
+        note(p,"Seen with "..q.name)
         note(q,"Seen with "..p.name)
+        return true
     end
     function M.backed(p,q)
         note(p,q.name.." came to their side")
@@ -594,6 +612,7 @@ local function connections(C,S,w,rivals)
                 end
             end
         end
+        return pocket.warning(w,C,S,attacker,defender,i)
     end
     return M
 end

@@ -1,4 +1,4 @@
-# Perpetuity 0.6.4 Experimental
+# Perpetuity 0.7.0 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
@@ -49,9 +49,31 @@ Open **Options → System → Campaign saving** and select a choice. Check the c
 - **Link** lets this slot continue another campaign on the same runner. For example, open your manual save first and note the campaign ID. Load your autosave and link it to that ID. Repeat for each additional slot you want to use.
 - **All saves** uses one campaign for every Story slot on this runner, including unrelated playthroughs. This can carry spoilers into a new game. It does not synchronize with another runner, computer or Rockstar account.
 
-Sharing includes territory, jobs, crew reserves, records and campaign options. Each Story slot keeps its own BuckMe balance, pending payments and receipts within that campaign. The first link needs space for a backup of the source campaign. A link leaves the other campaign in place. Returning to **Per save** restores separate progress on this slot. Existing links on other slots can resume when you leave **All saves**. Back up the runner's entire `scripts/.data` folder before switching versions.
+Sharing includes territory, jobs, crew reserves, records and campaign options. Each Story slot keeps its own BuckMe balance, pending payments and receipts within that campaign. The first link needs space for a backup of the source campaign. A link leaves the other campaign in place. Returning to **Per save** restores separate progress on this slot. Existing links on other slots can resume when you leave **All saves**.
 
-If saving fails, Perpetuity pauses payments and retries before switching campaigns. Check the runner’s `vise.log` for the affected slot and last successful write. Check free disk space, write access to `scripts/.data` and the storage setting in INSTALL.txt.
+### Campaign storage in 0.7.0
+
+On first launch, let Perpetuity finish copying and verifying your VISE data. Check your territory, jobs, crew and funds. The original `scripts/.data` stays in place. Downgrading will only see your earlier progress. Once imported, your campaigns use SQLite. VISE still runs the mod and provides Story IDs on supported installs.
+
+**Options → Compatibility** identifies the storage system. Setup shows the correct folder under `%LOCALAPPDATA%\Perpetuity\Runners`. Each runner path has a different folder. Close the game and runner and copy the entire folder before moving your runner or restoring data. Keep your Story saves and original `scripts/.data` too. See INSTALL.txt for how to recover from one of the three rotating backups. Restoring one rolls back every campaign on that runner.
+
+New People records can pass the old 10,000 limit. Inspect People for contact and injury history, open a site for its leadership changes, check Crew for balance changes, or scroll back through earlier news. Cash history records the change between successful saves. Earlier events already discarded by older versions cannot be reconstructed.
+
+If saving fails, check `vise.log`, disk space, folder access and whether PerpetuityStorage.asi loaded. Keep the original files. A legacy import may still need the VISE storage setting in INSTALL.txt. Avoid switching campaigns until saving recovers.
+
+### Who remembers what
+
+The following records use the local 0.7.0 campaign database. On an existing campaign, family history starts with the territory each family actually holds when tracking begins. Shorter histories from earlier versions remain available where they were saved.
+
+- **Friends and grudges.** Returning guards can become friends while working the same post. When one dies, the survivor can remember who did it. Check their People history or talk to them. An officer lead from a successful interview can point to the killer if that exact person still holds a hostile post. A cause of death the mod couldn't verify stays unknown.
+- **Getting by.** A civilian low on cash may run from a collector. A person you helped while they were struggling can be more interested in a steady job. Paid crew wages can help them get back on their feet. People shows a short financial description. These are simulated personal savings, separate from your Story bank balance.
+- **Returning a favor.** After two in-game days, someone you helped may identify an officer at a familiar site, warn you of an actual raid or buy supplies for your crew. They need an opportunity to help. Only one favor can come back per game day. Repeated treatment won't stack rewards, and hurting someone yourself can cost you their help.
+- **Recognizable rides.** Look for a vehicle number and trip count when a convoy car returns. Wrecking it or taking the wheel can put a different car on the next run. Assigned contract vehicles also get a number. Ordinary traffic records what someone was seen driving. Seeing the same model twice doesn't establish that it's the same car.
+- **A family's rise and fall.** Check peak territory, gains, losses and changes of command. A gang can lose its last operation and later make a comeback. Undiscovered locations stay unnamed. A site waiting for your crew to move in counts when they actually take over.
+
+**Experimental** — Open Crew and select **History** above the roster for your own crew, or select a rival family first. Switch to **Vehicles** when there are trips on record. Use the wheel or right stick over the list, or select **Older** and **Newer**. In People, select a name and choose **History** or **Vehicles**.
+
+**Classic** — Choose a family on the Map and press **Space** or Xbox **X** for its history. The same shortcut opens the selected person's history in People. Use up and down to scroll, left and right to switch to vehicle records when available, and Back to return.
 
 BuckMe deposits settle automatically. A full account or a refused deposit leaves the unpaid amount for the next payday. If a transfer is interrupted after submission, Perpetuity counts it as sent once. Later earnings remain eligible for deposit. The last-credit receipt shows only confirmed deposits.
 

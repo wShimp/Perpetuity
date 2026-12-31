@@ -223,6 +223,8 @@ local function rescue(c,v,p,t)
         end
     end
     if not execution and p.warned then
+        local contact=v.actors[2].identity
+        if contact and c.people and c.people.memory.aid then c.people.memory.aid(contact,"shakedown",v.e.owner,v.e.site) end
         finish(c,v,"Extortion stopped","You broke up "..p.name.."'s shakedown before the victim paid.")
         return
     end
@@ -234,7 +236,7 @@ local function rescue(c,v,p,t)
             finish(c,v,"Threat over","The confrontation with "..p.name.." ended with the civilian alive.")
         else
             local contact=v.actors[2].identity
-            if contact then c.people.memory.aid(contact) end
+            if contact then c.people.memory.aid(contact,"rescue",v.e.owner,v.e.site) end
             finish(c,v,"Rescue","You saved the captive from "..p.name..".")
         end
         return
@@ -251,8 +253,20 @@ local function rescue(c,v,p,t)
         end
         if t-p.start>=15 then
             local paid=span<=4
-            if paid and c.S and c.S.bank then c.S.bank.complete(c.w,v.e) end
-            leave(c,b,h)
+            local refused
+            if paid and c.S and c.S.bank then
+                local pocket=if Extended then Extended.circumstances else require("./circumstances")
+                if v.e.billed and not v.e.settled then refused=pocket.shakedown(c.w,v.actors[2].identity) end
+                if refused then
+                    leave(c,b,h)
+                    releaseWatch(c,v)
+                    leave(c,h)
+                    finish(c,v,"Shakedown failed","Short on cash, the local risked running. "..p.name.." collected nothing.")
+                    return
+                end
+                c.S.bank.complete(c.w,v.e)
+            end
+            leave(c,b,if refused==false then nil else h)
             leave(c,h)
             releaseWatch(c,v)
             finish(c,v,"Extortion",if paid then p.name.." collected protection money from a local."
@@ -280,7 +294,7 @@ local function helped(c,v,p)
     local aid=p.kind=="Wounded"
     local memory=c.people.memory
     memory.peace(person)
-    if aid then memory.aid(person) end
+    if memory.aid then memory.aid(person,if aid then "aid" else "escape",v.e.owner,v.e.site) end
     person.metAt=c.w.t
     if not aid and c.S.displace and c.w.bases[v.e.site].head.uid~=person.uid then
         local ex=c.S.displace(c.w,v.e.site,person,v.e.owner)

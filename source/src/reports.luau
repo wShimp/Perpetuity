@@ -204,7 +204,11 @@ return function(w,journal,rt,call,pos,hit)
                         end
                         if killed or down then severity=severity or 3 end
                     end
+                    local previous=r.track
                     Figure.append(r,tag,bone,pose,w.t,item,equipped,severity,projectile)
+                    if journal.pending and r.track then
+                        Extended.records.injury(journal,uid,r.track:match("^[^|]+"),previous)
+                    end
                 end
             end
             if hurt and not animal then r.personal=true end

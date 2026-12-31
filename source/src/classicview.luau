@@ -351,6 +351,24 @@ return function(v,rect,line,dot,label,paragraph,headingFit,face,width,badge,colo
         label("No transactions yet",36,704,380,body,small)
     end
 
+    if t.record then
+        local d=t.record
+        headingFit(if d.cars then "Fleet history" else "Organization history",486,130,690,accent,34)
+        label(d.range,1178,142,216,muted,normal,1)
+        label(d.summary,487,196,906,body,normal)
+        for i,r in ipairs(d.rows) do
+            local y=254+(i-1)*127
+            line(486,y,1394,y,rule)
+            label(r.age,487,y+18,161,muted,small)
+            label(r.kind,659,y+16,509,accent,bold)
+            if r.count then label(r.count.." held",1178,y+16,216,body,normal,1) end
+            paragraph(r.text,487,y+55,905,white,normal,26,2)
+        end
+        return
+    end
+    if t.canRecord then
+        label((if v.buttons then "X" else "Space").."   /   Family history",37,754,379,mint,small)
+    end
     local op=t.operation
     local mapFocus=t.focus==false
     local x,w=478,452
@@ -566,12 +584,15 @@ return function(v,rect,dot,line,label,face,heading,colors,landBands,coastline,sh
         line(718,248,right,248,rule)
         if v.timeline then
             label("Site history",718,267,430,white,strong)
+            if (v.totalPosts or 0)>6 then
+                label((v.firstPost+1).."–"..(v.firstPost+#v.timeline).." of "..v.totalPosts,1150,272,239,muted,small,1)
+            end
             if v.lastHit then label(v.lastHit,718,304,674,muted,small) end
             local stride=if v.lastHit then 71 else 76
             for k,r in ipairs(v.timeline) do
                 local y=(if v.lastHit then 342 else 315)+(k-1)*stride
                 local c=colors[r.owner] or muted
-                local current=k==1
+                local current=k==1 and (v.firstPost or 0)==0
                 if k<#v.timeline then line(735,y+18,735,y+18+stride,rule,2) end
                 if current then dot(735,y+18,11,c) dot(735,y+18,8,night) end
                 dot(735,y+18,5,c)
@@ -868,7 +889,7 @@ local function drawFunds(a,rect,dot,line,label,paragraph,face,heading,colors,nig
     label("Transfer",60,219,350,muted,small)
     label("Available",424,219,202,muted,small,1)
     local function action(y,add,title,detail,amount)
-        local active=not c.setting and c.add==add
+        local active=not c.setting and not c.rows and c.add==add
         local focus=active and focused and not c.picking
         local color=if focus then white elseif add then mint else pink
         if active then rect(40,y,610,88,if focus then blue else rule,15) end
@@ -900,16 +921,34 @@ local function drawFunds(a,rect,dot,line,label,paragraph,face,heading,colors,nig
         label("Earnings",61,468,555,white,face(24,true))
         label(if c.internal then "Held in Perpetuity" else "Pay out through BuckMe",61,503,551,if focus then white else lilac,small)
         line(60,569,626,569,rule)
-        label("Last reserve transaction",60,597,557,muted,small)
-        if c.reason and c.change then
+        if c.archived then
+            if c.rows then rect(40,583,610,88,if focused then blue else rule,15) end
+            label("Ledger",61,596,555,white,face(24,true))
+            label("Reserve changes and personal earnings",61,631,551,lilac,small)
+        else label("Last reserve transaction",60,597,557,muted,small) end
+        if not c.archived and c.reason and c.change then
             label(c.reason,60,635,370,white,bold)
             label((if c.change>0 then "+" else "")..money(c.change),438,635,188,if c.change>0 then mint else lilac,bold,1)
-        else
+        elseif not c.archived then
             label("No transactions yet",60,635,551,lilac,small)
         end
     end
 
     label(a.name,722,132,665,mint,bold)
+    if c.rows then
+        label(if c.personal then "Personal earnings" else "Reserve ledger",721,167,662,white,face(37,true))
+        label(c.range,722,227,664,muted,small)
+        label("Change",1048,227,155,muted,small,1)
+        label("Balance",1214,227,171,muted,small,1)
+        for n,r in ipairs(c.rows) do
+            local y=271+(n-1)*92
+            label(r.reason,722,y,324,white,bold)
+            label(r.age,722,y+31,324,muted,small)
+            label(r.amount,1048,y,155,if r.gain then mint else amber,bold,1)
+            label(r.balance,1214,y,171,white,bold,1)
+        end
+        return
+    end
     label(if c.confirm then "Review transfer" else "Crew funds",721,167,662,white,face(37,true))
     local projected=c.reserves+c.delta
     label("Reserves",723,239,320,muted,small)
@@ -1550,6 +1589,9 @@ function Display.draw(ui,v,angle)
         if hits then
             for _,h in ipairs(hits) do
                 if h[1]>#s then break end
+                -- Affiliation lines already use the family's exact tint.
+                -- Keep them in a single draw, splitting only at other colors.
+                if h[3]==c or h[1]<start then continue end
                 draw(start,h[1]-1,c)
                 draw(h[1],math.min(#s,h[2]),h[3])
                 start=h[2]+1
@@ -1726,7 +1768,10 @@ function Display.draw(ui,v,angle)
                 keycap(668,"Left","Sites",315)
             end
         elseif v.tree then
-            if v.tree.focus then
+            if v.tree.record then
+                keycap(316,"Up / Down","History",340)
+                if v.tree.record.vehicles then keycap(682,"Left / Right",if v.tree.record.cars then "Sites" else "Vehicles",392) end
+            elseif v.tree.focus then
                 keycap(316,"Up / Down",v.nav,352)
                 keycap(705,"Left","Sites",302)
             elseif v.tree.operation then
@@ -1739,7 +1784,10 @@ function Display.draw(ui,v,angle)
             keycap(316,if pad then "D-pad" else "Arrows","Move",330)
         elseif v.team then
             local a=v.team
-            if a.cash and a.cash.picking then
+            if a.cash and a.cash.selected then
+                keycap(313,"Up / Down","Scroll",295)
+                keycap(626,"Left / Right","Account",389)
+            elseif a.cash and a.cash.picking then
                 if not a.cash.confirm then keycap(313,"Up / Down","Amount",316) end
             elseif a.cursor then
                 keycap(313,"Down","Open",295)
@@ -1761,6 +1809,12 @@ function Display.draw(ui,v,angle)
                 keycap(316,"Left / Right","Rotate",364)
                 keycap(713,"Up / Down","Zoom",334)
             end
+        elseif v.memoryAt then
+            keycap(316,"Up / Down","History",370)
+            if v.hasCars and v.hasNotes then keycap(682,"Left / Right",if v.motorLog then "Contacts" else "Vehicles",392) end
+        elseif (v.contactCount or 0)>0 and not v.filterCursor and not (find and find.col) then
+            keycap(316,"Up / Down","Person",300)
+            keycap(637,if pad then "X" else "Space","History",355)
         elseif v.news and v.linkedStory and v.earlier then
             keycap(316,"Up / Down","Story",292)
             keycap(620,"Left / Right",if v.newsAction then "Earlier report" else "View person",416)
@@ -1774,6 +1828,7 @@ function Display.draw(ui,v,angle)
         elseif v.secondary then keycap(316,"<  >","Choose",390) end
         if v.tabs then
             keycap(1055,confirm,if v.atlas then "Choose owner" else "Open "..tabs[v.tab],345,true)
+        elseif v.memoryAt then keycap(1095,confirm,"Details",305,true)
         elseif v.primary and v.secondary then
             keycap(856,if v.secondarySelected then "<" else confirm,v.primary,245,not v.secondarySelected)
             keycap(1123,if v.secondarySelected then confirm else ">",v.secondary,277,v.secondarySelected)
@@ -1895,10 +1950,12 @@ function Display.draw(ui,v,angle)
         local frames=r.frames
         local multi=frames and #frames>1
         local hit=if frames then frames[v.frame] or r else r
+        local total=r.hitCount or (frames and #frames) or 0
+        local topHit=total-(r.offset or 0)
         local offset=if multi then 278 else 0
         if multi then
             label("Hit history",45,143,175,white,face(26,true))
-            label((#frames+1-v.frame).." / "..#frames,219,146,73,body,small,1)
+            label((topHit+1-v.frame).." / "..total,219,146,73,body,small,1)
             local slot=260/#frames
             for i=1,#frames do rect(40+(i-1)*slot,186,slot-4,4,if i==v.frame then pink else rule) end
             for i,item in ipairs(frames) do
@@ -1906,9 +1963,9 @@ function Display.draw(ui,v,angle)
                 local on=i==v.frame
                 local active=on and v.selectHit
                 if on then rect(40,top,260,88,if active then focusBlue else tile,12) else line(99,top+91,299,top+91,rule) end
-                label(tostring(#frames+1-i),55,top+27,32,if active then white elseif on then pink else muted,strong,.5)
+                label(tostring(topHit+1-i),55,top+27,32,if active then white elseif on then pink else muted,strong,.5)
                 label(item.part or "Unknown",99,top+15,194,if on then white else body,face(21,true))
-                label(if i==1 then "Latest" elseif frames[1].t==item.t then "Same second" else (frames[1].t-item.t).."s earlier",99,top+48,191,if active then white else muted,face(20))
+                label(if i==1 then (if topHit==total then "Latest" else "Earlier hit") elseif frames[1].t==item.t then "Same second" else (frames[1].t-item.t).."s earlier",99,top+48,191,if active then white else muted,face(20))
             end
         end
         local mode,direction,located,estimated=Figure.draw(line,dot,rect,41+offset,139,782-offset,575,hit,Figure.subject(p),state=="Dead",angle or .38,v.zoom)
@@ -1921,7 +1978,7 @@ function Display.draw(ui,v,angle)
         line(873,267,1388,267,rule)
         lastSeen(p,873,277,515)
         line(873,357,1388,357,rule)
-        local which=if multi then "Hit "..(#frames+1-v.frame).." of "..#frames else "Hit"
+        local which=if multi then "Hit "..(topHit+1-v.frame).." of "..total else "Hit"
         label(if hit.region then which.."    /    "..(hit.part or hit.region) elseif r.outcome then "Impact location unknown" else "No injury recorded",873,373,515,if hit.region then white else muted,if hit.region then strong else small)
         local caption=hitCaption(hit)
         if caption then label(caption,873,411,515,body,face(21)) end
@@ -2139,7 +2196,7 @@ function Display.draw(ui,v,angle)
         do
             local tone=colors[p.owner] or body
             local m=v.memory
-            if v.formerGang then m=m or {} end
+            if v.formerGang or v.vehicle or v.circumstances or (v.contactCount or 0)>0 then m=m or {} end
             contact(p,743,233)
             headingFit(p.name,795,195,592,white,43)
             label(affiliation(p),796,246,387,tone,small)
@@ -2147,7 +2204,12 @@ function Display.draw(ui,v,angle)
             -- Keep the person's name and last encounter anchored when
             -- moving between short records and long-running rivalries.
             local notes,rows={},0
-            if m then
+            if v.memoryAt then
+                for i,item in ipairs(v.memories) do
+                    table.insert(notes,{v.eventAges[i],item.text,2})
+                    rows+=2
+                end
+            elseif m then
                 local function note(title,text)
                     if not text then return end
                     local lines=if width(text,face(20))>513 then 2 else 1
@@ -2155,6 +2217,11 @@ function Display.draw(ui,v,angle)
                     table.insert(notes,{title,text,lines})
                 end
                 note("Lead",m.lead)
+                note("Finances",v.circumstances)
+                if v.vehicle then note("Vehicle",v.vehicle.kind.." · "..v.vehicle.label) end
+                if v.memories and v.memories[1] and (v.contactCount>3 or not m.first) then
+                    note(v.contactCount.." events",v.memories[1].text)
+                end
                 note("First meeting",m.first)
                 note("Former gang",v.formerGang)
                 note("Turning point",m.change or m.turn)
@@ -2171,7 +2238,7 @@ function Display.draw(ui,v,angle)
                 if notes[k][3]==2 then rows-=1 notes[k][3]=1 end
             end
             local r=p.report or {}
-            local beside=rows>0 and #notes<=3 and not (p.life or p.sighting or r.outcome or r.region or r.answer or r.joined or r.personal)
+            local beside=not v.memoryAt and rows>0 and #notes<=3 and not (p.life or p.sighting or r.outcome or r.region or r.answer or r.joined or r.personal)
             local step=math.min(32,math.floor(200/math.max(1,rows)))
             local bottom=if rows==0 or beside then 710 else 702-rows*step
             local y=bottom+13
@@ -2217,6 +2284,7 @@ function Display.draw(ui,v,angle)
                 paragraph(p.life or p.sighting.text,x,y+32,412,body,face(21),24,math.floor((bottom-y-32)/24))
             end
             label(mode or "Pose unavailable",710,729,273,muted,small)
+            if v.memoryAt then label((if v.motorLog then "Vehicles  " else "History  ")..(v.memoryAt+1).."–"..(v.memoryAt+#notes).." of "..v.contactCount,982,729,405,mint,small,1) end
         end
         return
     end

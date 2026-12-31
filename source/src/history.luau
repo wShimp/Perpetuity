@@ -10,12 +10,13 @@ local codes = {}
 for k,v in pairs(states) do codes[v]=k end
 
 local function block(data)
-    return {data=data, All=0, Gang=0, Civilian=0, Animal=0, Dead=0}
+    return {data=data, All=0, Gang=0, Civilian=0, Animal=0, Dead=0, MetLocal=0}
 end
 local function count(b,group,status,n)
     local filter=category[group]
     b.All+=n
     b[filter]+=n
+    if group=="C" and status=="M" then b.MetLocal+=n end
     if status=="D" then b.Dead+=n end
 end
 local function integer(n)
@@ -47,13 +48,38 @@ local function decode(s,personalName)
         owner=owner,name=name,role=if role=="Soldier" or role=="Second" then "Member" else role},g,code
 end
 
+-- Keep the in-memory V1 rows for lookups. The common civilian prefix
+-- repeats thousands of times. Fold it once per changed block on disk.
+-- '~' cannot occur in a field, and the leading marker makes older
+-- readers lock the journal instead of interpreting a partial block.
+local function fold(data)
+    local s,n=data:gsub("~(%d+)|C(%a)|(%d+)|0|Civilian|","~%1!%2!%3|")
+    return if n>0 then "!"..s else data
+end
 local function load(self,items,limit)
     if items==nil then return true end
-    if type(items)~="table" or #items>160 or (#items==0 and next(items)~=nil) then return false end
+    if type(items)~="table" or (not self.plan and #items>160) or (#items==0 and next(items)~=nil) then return false end
     for i=#self.blocks+1,math.min(#items,#self.blocks+limit) do
         local data=items[i]
-        if type(data)~="string" or #data>BLOCK*BYTES or data:sub(1,1)~="~" then return false end
+        if self.plan then
+            if type(data)~="number" or data<1 or data%1~=0 or data>self.plan.serial then return false end
+            data=self.storage.get("people."..data)
+        end
+        if type(data)~="string" or #data>BLOCK*BYTES then return false end
+        if data:sub(1,1)=="!" then
+            data=data:sub(2):gsub("~(%d+)!([SMWDPRX])!(%d+)|","~%1|C%2|%3|0|Civilian|")
+            if #data>BLOCK*BYTES or self.plan or fold(data)~=items[i] then return false end
+        end
+        if data:sub(1,1)~="~" then return false end
         local b=block(data)
+        if self.plan then
+            b.id=items[i]
+            b.written=data
+        elseif self.storage.budget and not self.storage.native then
+            b.source=data
+            b.disk=if items[i]==data then fold(data) else items[i]
+            if b.disk~=items[i] then self.dirty=true end
+        end
         local start=1
         -- Plain delimiter searches avoid spending the host's VM interrupt
         -- allowance on a multi-capture pattern for every stored record.
@@ -63,7 +89,7 @@ local function load(self,items,limit)
             if not sep or stop-start>BYTES or sep>=stop-3 then return false end
             local k=tonumber(data:sub(start+1,sep-1))
             local g,code=data:sub(sep+1,sep+1),data:sub(sep+2,sep+2)
-            if not k or k<=0 or self.index[k] or not category[g] or not states[code] then return false end
+            if not integer(k) or k<=0 or self.index[k] or not category[g] or not states[code] then return false end
             -- Skip time, site and owner to reserve the saved spelling.
             local first=sep+4
             for _=1,3 do
@@ -73,25 +99,29 @@ local function load(self,items,limit)
             end
             local last=data:find("|",first,true)
             if not last or last>=stop or last==first then return false end
-            self.names[data:sub(first,last-1):lower()]=true
-            self.index[k]=b
+            local name=data:sub(first,last-1):lower()
+            if self.reserve then self.reserve(name,k,b)
+            else self.names[name]=true self.index[k]=b end
             count(b,g,code,1)
             start=stop
         end
         if b.All==0 or b.All>BLOCK then return false end
         self.blocks[i]=b
         self.total+=b.All
+        if self.plan then self.reader.clean(self,b) end
     end
-    return self.total<=MAX
+    return self.storage.native or self.total<=MAX
 end
 
 -- The runtime calls this once per callback until all IDs are available.
 -- A failed read at any point discards the partial index and locks writes.
 function Journal:loadNext(limit)
     local items=self.loading
-    if not load(self,items,limit or 8) then
+    local ok,valid=pcall(load,self,items,limit or (if self.reserve then 3 else 8))
+    if not ok or not valid then
         self.log("Journal unreadable. Original records preserved.")
         self.blocks,self.index,self.names,self.total,self.locked={},{},{},0,true
+        self.dirty=nil
     elseif items and #self.blocks<#items then return end
     self.loading=nil
 end
@@ -105,9 +135,31 @@ function Journal.new(storage,log,incremental)
     self.reportsUnavailable=not read or (history~=nil and type(history)~="table")
     self.entries=if read and type(history)=="table" then history else {}
     self.byId={}
-    for _,row in ipairs(self.entries) do self.byId[row.uid]=row end
+    for _,row in ipairs(self.entries) do
+        if type(row)~="table" or not integer(row.uid) or self.byId[row.uid] then
+            self.reportsUnavailable=true
+            break
+        end
+        self.byId[row.uid]=row
+    end
     local ok,items=pcall(storage.get,KEY)
-    if ok and items==nil and type(storage.keys)=="function" then
+    if storage.native then
+        self.reader=if Extended then Extended.records else require("./records")
+        self.reader.paging(self)
+        self.pending={}
+        self.misses={}
+        if type(items)=="table" and items.version==2 then
+            self.plan=items
+            items=items.ids
+            ok=type(items)=="table" and type(self.plan.serial)=="number"
+        elseif items then self.dirty=true end
+        if self.reportsUnavailable then ok=false end
+        if #self.entries>0 and not self.reportsUnavailable then
+            self.reportsDirty=true
+            for _,r in ipairs(self.entries) do self.pending[r.uid]=r end
+        end
+    end
+    if ok and items==nil and not storage.native and type(storage.keys)=="function" then
         local listed,keys=pcall(storage.keys)
         if listed and type(keys)=="table" then
             for _,key in ipairs(keys) do
@@ -120,7 +172,7 @@ function Journal.new(storage,log,incremental)
         end
     end
     self.loading=if ok then items else false
-    self:loadNext(if incremental then 8 else 160)
+    self:loadNext(if incremental then nil else math.huge)
     return self
 end
 
@@ -131,6 +183,7 @@ local function compact(self,b)
     local i=table.find(blocks,b)
     if b.All==0 then
         table.remove(blocks,i)
+        if self.retire then self.retire(b) end
         return
     end
     if i>1 and blocks[i-1].All+b.All<=BLOCK then i-=1 end
@@ -138,8 +191,9 @@ local function compact(self,b)
     if not other or a.All+other.All>BLOCK then return end
     a.data..=other.data
     for uid in other.data:gmatch("~(%d+)|") do self.index[tonumber(uid)]=a end
-    for _,k in ipairs({"All","Gang","Civilian","Animal","Dead"}) do a[k]+=other[k] end
+    for _,k in ipairs({"All","Gang","Civilian","Animal","Dead","MetLocal"}) do a[k]+=other[k] end
     table.remove(blocks,i+1)
+    if self.retire then self.retire(other) end
 end
 
 -- Earlier builds stored a discoverable family label in the personal-name field.
@@ -157,6 +211,7 @@ function Journal:members(labels,assign)
             if civilian then
                 if owner~="Civilian" or (role~="Member" and role~="Local") then return end
                 b.Civilian-=1 b.Gang+=1
+                if state=="M" then b.MetLocal-=1 end
                 owner=family role="Member"
             end
             local head="~"..id.."|G"..state.."|"..stamp..owner.."|"
@@ -224,7 +279,7 @@ function Journal:record(row)
         b.data=b.data:sub(1,start-1)..b.data:sub(stop)
         count(b,group,status,-1)
         compact(self,b)
-    elseif self.total>=MAX then
+    elseif self.total>=MAX and not self.storage.native then
         local tail=blocks[#blocks]
         local pos=tail.data:match("()~[^~]+$",-BYTES)
         local old,group,status=decode(tail.data:sub(pos))
@@ -242,8 +297,13 @@ function Journal:record(row)
         table.insert(blocks,1,front)
     end
     front.data=packed..front.data
-    self.index[row.uid]=front
-    self.names[name:lower()]=true
+    if self.reserve then
+        self.reserve(name:lower(),row.uid,front)
+        -- Generated names are provisional until recorded. The durable
+        -- index now answers both reservation checks and identity lookups.
+        rawset(self.names,name:lower(),nil)
+        if self.assigned and self.assigned[row.uid]==name then self.assigned[row.uid]=nil end
+    else self.names[name:lower()]=true self.index[row.uid]=front end
     count(front,g,code,1)
     self.search=nil
     self.dirty=true
@@ -335,10 +395,14 @@ function Journal:find(C,teams,ui,first,limit)
                 if needed[b] then table.insert(q.blocks,b) end
             end
         end
+        if self.storage.order and sort~=1 and not active and self.total>4096 then
+            q.stream=self.reader.order(self.storage.order)
+            self.ordered=true
+        end
         self.search=q
     end
     local keys=q.keys
-    if not q.done then
+    if not q.done and not q.unpackAt and not q.poll then
         local blocks=q.blocks or self.blocks
         local last=math.min(q.cursor+5,#blocks)
         for i=q.cursor,last do
@@ -358,23 +422,61 @@ function Journal:find(C,teams,ui,first,limit)
                 elseif sort==3 then key=if C.groups[owner] then C.groups[owner].label:lower() else "z"..owner
                 elseif sort==4 then key=ordinals[role] or "Z" end
                 -- Record order is newest first. Break ties without relying on sort stability.
-                local prefix=if sort==1 then "" else key..string.format("\001%05d",#keys)
-                table.insert(keys,prefix..b.data:sub(start,stop-1))
+                if q.stream then q.stream.add(key,uid)
+                elseif self.reserve then
+                    table.insert(keys,if sort==1 then tonumber(uid) else key..string.pack(">BI4d",1,#keys,tonumber(uid)))
+                else
+                    local prefix=if sort==1 then "" else key..string.format("\001%05d",#keys)
+                    table.insert(keys,prefix..b.data:sub(start,stop-1))
+                end
             end
         end
         q.cursor=last+1
         if last<#blocks then return {},0,true end
-        if sort~=1 then table.sort(keys) end
+        if q.stream then
+            q.stream.finish()
+            q.poll=true
+        else
+            if sort~=1 then table.sort(keys) end
+            if self.reserve and sort~=1 then q.unpackAt=1 else q.done=true end
+        end
+    end
+    -- Retain only IDs after sorting. Limit conversion work per menu tick.
+    if q.unpackAt then
+        local last=math.min(#keys,q.unpackAt+2047)
+        for i=q.unpackAt,last do keys[i]=string.unpack(">d",keys[i],-8) end
+        q.unpackAt=last+1
+        if last<#keys then return {},0,true end
+        q.done=true q.unpackAt=nil
+    end
+    local total,origin=#keys,1
+    if q.stream then
+        keys,total,origin=q.stream.page(first,limit)
+        if not keys then return {},0,true end
         q.done=true
     end
     local rows={}
-    for n=first,math.min(#keys,first+limit-1) do
-        local key=keys[n]
-        local start=key:find("~",1,true)
-        local row=decode(key:sub(start),self.personalName)
+    -- Alphabetical neighbours often live in completely different blocks.
+    -- Reuse overlapping rows when scrolling, never expose cached tables
+    -- to the display layer which adds session-specific fields.
+    local visible=if self.reserve and limit<=24 then {} else nil
+    for n=first,math.min(total,first+limit-1) do
+        local key=keys[n-origin+1]
+        local row
+        if self.reserve then
+            row=(q.visible and q.visible[key]) or self:lookup(key)
+            if row and visible then
+                visible[key]=row
+                row=table.clone(row)
+            end
+        else
+            local start=key:find("~",1,true)
+            row=decode(key:sub(start),self.personalName)
+        end
         if row then table.insert(rows,row) end
     end
-    return rows,#keys,false
+    q.visible=visible
+    return rows,total,false
 end
 
 function Journal:lookup(uid)
@@ -392,7 +494,7 @@ end
 function Journal:introductions(limit)
     local rows={}
     for _,b in ipairs(self.blocks) do
-        if b.Civilian==0 then continue end
+        if b.MetLocal==0 then continue end
         for line in b.data:gmatch("~%d+|CM|[^~]+") do
             local r=decode(line,self.personalName)
             if r and r.role=="Local" then
@@ -431,23 +533,44 @@ end
 
 function Journal:detail(uid,write)
     local r=self.byId[uid]
+    if self.pending and not r and not self.locked and not self.misses[uid] then
+        r=self.pending[uid] or self.storage.get("injury."..uid)
+        if r then
+            assert(r.uid==uid)
+            self.byId[uid]=r
+            table.insert(self.entries,r)
+        else
+            if (self.missCount or 0)>=256 then table.clear(self.misses) self.missCount=0 end
+            self.misses[uid]=true self.missCount=(self.missCount or 0)+1
+        end
+    end
+    if self.pending and r and not write and #self.entries>128 then
+        self.byId[table.remove(self.entries,1).uid]=nil
+    end
     if not write or self.locked then return r or (if write then {} else nil) end
     if r then table.remove(self.entries,table.find(self.entries,r))
     else r={uid=uid} self.byId[uid]=r end
     table.insert(self.entries,1,r)
+    if self.pending then self.pending[uid]=r self.misses[uid]=nil end
     if #self.entries>96 then self.byId[table.remove(self.entries).uid]=nil end
     self.reportsDirty=true
     return r
 end
 function Journal:save(part)
-    if self.locked then return false end
+    if self.locked or self.loading then return false end
+    if self.storage.native then return self.reader.writePeople(self) end
     if self.reportsDirty and part~=3 then
         local ok,done=pcall(self.storage.set,"encounterReports",self.entries)
         if ok and done then self.reportsDirty=false else self.log("Report save deferred.") end
     end
     if part==2 or not self.dirty then return true end
     local values={}
-    for i,b in ipairs(self.blocks) do values[i]=b.data end
+    for i,b in ipairs(self.blocks) do
+        if self.storage.budget and b.source~=b.data then
+            b.source,b.disk=b.data,fold(b.data)
+        end
+        values[i]=b.disk or b.data
+    end
     local ok,stored=pcall(self.storage.set,self.key,values)
     if not ok or not stored then
         if not self.warned then self.log("Journal save deferred. Records remain in memory.") end

@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.6.4.0")]
-[assembly: AssemblyFileVersion("0.6.4.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyFileVersion("0.7.0.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -351,6 +352,8 @@ internal static class Config {
         Set(lines,"vise","frame_gen_compat","off",true);
         if(old==null){Set(lines,"vise","tick_hz","60");Set(lines,"vise","enable_luau_watch","true");}
         Set(lines,"luau","max_storage_bytes","1048576");
+        // Shared across the runner. Respect explicit budgets on existing setups.
+        Set(lines,"luau","max_memory_bytes","33554432",true);
         var normal=s.Replace("\r\n","\n");
         if(normal.EndsWith("\n"))normal=normal.Substring(0,normal.Length-1);
         if(String.Join("\n",lines)==normal)return raw;
@@ -375,6 +378,23 @@ internal sealed class Setup {
     internal string Backup;
     internal const string Catalog="VISE-compatible.txt";
     internal const string Baseline="1.2.2";
+    internal const string StoragePlugin=@"plugins\PerpetuityStorage.asi";
+    internal const string StoragePayload=@"Files\Perpetuity\"+StoragePlugin;
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int LCMapStringEx(string locale,uint flags,string text,int length,
+        [Out] char[] output,int size,IntPtr version,IntPtr reserved,IntPtr handle);
+    // Match native/storage.hpp exactly. This is a location hint only.
+    // Setup never creates, opens, migrates or overwrites campaign data.
+    internal static string CampaignFolder(string root){
+        const string parent=@"%LOCALAPPDATA%\Perpetuity\Runners";
+        var path=Path.GetFullPath(root).TrimEnd('\\');
+        var upper=new char[path.Length];
+        if(LCMapStringEx("",0x200,path,path.Length,upper,upper.Length,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero)!=upper.Length)
+            return parent;
+        ulong id=14695981039346656037UL;
+        foreach(char ch in upper)id=unchecked((id^ch)*1099511628211UL);
+        return Path.Combine(parent,id.ToString("x16"));
+    }
     static readonly string[] Binaries={@"xinput1_4.dll",@"vise_core.dll",@"plugins\vise-luau.asi"};
     readonly Dictionary<string,string> observed=new Dictionary<string,string>();
     string preserved;
@@ -463,7 +483,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.6.4");
+    internal static readonly Version Bundled=new Version("0.7.0");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
@@ -505,6 +525,8 @@ internal sealed class Setup {
             throw new IOException("Use Perpetuity only for an existing VISE-Hook installation.");
         if(!Environment.Is64BitOperatingSystem||Root.Length<=3||Runners.Names(Root).Length==0)
             throw new IOException("Select a supported 64-bit runner, such as larp.exe or vodka.exe.");
+        if(!File.Exists(Path.Combine(Environment.SystemDirectory,"winsqlite3.dll")))
+            throw new IOException("Windows SQLite is missing. Use a supported Windows 10 or 11 installation. No files changed.");
         if(Root.StartsWith(@"\\")||(update==null&&Runners.IC.Equals(Root,Path.GetFullPath(source).TrimEnd('\\'))))
             throw new IOException("Extract this package to a separate local folder and select a local runner.");
         VersionNumber=update==null?Bundled:ScriptVersion(update[@"Files\Perpetuity\scripts\InPerpetuity.luau"]);
@@ -532,11 +554,14 @@ internal sealed class Setup {
             if(modOnly&&runtime)continue;
             byte[] data=update==null?Read(Target(source,name)):update[name];
             string wanted=Hash(data);
+            if(update!=null&&name==StoragePayload&&wanted!=Payload.Files[i,1])
+                throw new IOException("This save plugin needs a matching Setup. Check for updates, approve the Setup restart, then install the mod.");
             if(update!=null&&runtime&&wanted!=Payload.Files[i,1])
                 throw new IOException("This package changes the VISE baseline. Download the latest Perpetuity installer.");
             if(wanted==null||(update==null&&wanted!=Payload.Files[i,1]))throw new IOException("Missing or changed file. Extract the entire ZIP again.\r\n"+name);
             byte[] before=Read(Target(Root,rel));
             string current=Hash(before);
+            if(name==StoragePayload)observed[rel]=current;
             if(runtime){
                 if(observed.ContainsKey(rel)&&observed[rel]!=current)throw new IOException("VISE changed during verification. Retry setup.");
                 observed[rel]=current;
@@ -555,10 +580,13 @@ internal sealed class Setup {
         }
         if(rollback)preserved=null;
         if(targetRuntime!=null)preserved=targetRuntime.Version;
-        if(modOnly)return;
-        byte[] ini=Read(Target(Root,"vise.ini"));
-        byte[] edited=Config.Apply(ini);
-        Ini=Hash(ini)!=Hash(edited);Add("vise.ini",ini,edited);
+        if(!modOnly){
+            byte[] ini=Read(Target(Root,"vise.ini"));
+            byte[] edited=Config.Apply(ini);
+            Ini=Hash(ini)!=Hash(edited);Add("vise.ini",ini,edited);
+        }
+        // The new entry point must follow the storage plugin and libraries
+        // even in Perpetuity-only mode and on VISE-Hook installations.
         Changes=Changes.OrderBy(x=>x.Rel=="xinput1_4.dll"?3:x.Rel==@"scripts\InPerpetuity.luau"?2:x.Rel=="vise.ini"?1:0).ToList();
     }
     internal string Summary(){
@@ -587,7 +615,7 @@ internal sealed class Setup {
         if(modOnly)RequireVise();
         foreach(var file in observed)
             if(Hash(Read(Target(Root,file.Key)))!=file.Value)
-                throw new IOException("VISE files changed. Reopen Setup before installing.");
+                throw new IOException("The storage plugin or VISE files changed. Reopen Setup before installing.");
         if(Changes.Any(x=>x.Before!=null)){
             Backup=Path.Combine(backupRoot,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6));
             foreach(var item in Changes.Where(x=>x.Before!=null)){
@@ -662,7 +690,7 @@ internal sealed class Window : Form {
     readonly Button choices;
     readonly List<Choice> options=new List<Choice>();
     int selected=-1;
-    readonly Label path,summary,action;
+    readonly Label path,campaign,summary,action;
     readonly Button install,browse;
     readonly ToolTip tips=new ToolTip();
     readonly List<string> paths;
@@ -716,7 +744,8 @@ internal sealed class Window : Form {
             menu.Show(choices,new Point(0,choices.Height));
         };
         browse=Btn("Browse\u2026",578,227,123,37,Muted);browse.Click+=Browse;
-        path=Copy("",33,272,666,49,14,Quiet);
+        path=Copy("",33,272,666,24,14,Quiet);
+        campaign=Copy("",33,296,666,24,14,Quiet);
         Controls.Add(new Panel{Left=34,Top=323,Width=668,Height=1,BackColor=Muted});
         status=Copy(local?"Offline package   /   "+Setup.Bundled:"GitHub   /   Windows releases",33,346,344,34,16,Quiet,true);
         check=Btn("Check for updates",518,341,183,40,Muted);check.Click+=Check;
@@ -834,7 +863,7 @@ internal sealed class Window : Form {
         if(finished||busy)return;
         install.Enabled=false;install.Text="Install Perpetuity";mode=Mode.None;
         check.Visible=local||latest!=null||selected<0;
-        path.Text="";tips.SetToolTip(summary,null);summary.ForeColor=Mint;action.Text="Your saves and campaign stay in place.";
+        path.Text=campaign.Text="";tips.SetToolTip(summary,null);summary.ForeColor=Mint;action.Text="Your saves and campaign stay in place.";
         choices.Text=selected<0?(options.Count==0?"Browse for a runner\u2026":"Select a runner\u2026"):options[selected].ToString();
         if(selected<0){
             summary.Text=options.Count==0?"No runner found. Browse to larp.exe, vodka.exe or another supported runner.":"Choose one of the "+options.Count+" detected folders or browse to your runner.";
@@ -842,6 +871,9 @@ internal sealed class Window : Form {
         }
         path.Text=paths[selected];tips.SetToolTip(path,path.Text);
         try{
+            string expected=Setup.CampaignFolder(path.Text);
+            campaign.Text="Campaign folder   /   "+expected;
+            tips.SetToolTip(campaign,Environment.ExpandEnvironmentVariables(expected));
             bool hook=Runners.IsHook(path.Text);
             runtimeChoice.Enabled=!hook;
             if(hook&&runtimeChoice.SelectedIndex!=ModOnly){
@@ -975,7 +1007,7 @@ internal sealed class Window : Form {
             string warning="Shared files match an official VISE release. Back up your saves before playtesting. Restore bundled VISE selects 1.2.2.";
             if(plan.Changes.Count>0&&plan.VersionNumber==Setup.Bundled&&MessageBox.Show(this,
                 "Perpetuity "+Setup.Bundled+" is experimental. You may encounter bugs we haven't found yet.\r\n\r\n"+
-                "Before installing, back up your Story Mode saves and the runner's scripts\\.data folder together.\r\n\r\nContinue with the experimental build?",
+                "Setup includes PerpetuityStorage.asi for local SQLite campaigns. Back up your Story Mode saves, the runner's scripts\\.data folder and any existing campaign folder below. Keep the same runner path when updating.\r\n\r\n"+Setup.CampaignFolder(folder)+"\r\n\r\nContinue with the experimental build?",
                 "Perpetuity Experimental",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             if(modOnly&&plan.Changes.Count>0&&MessageBox.Show(this,
                 "Setup found the required VISE files but has not verified their origin or compatibility. Continue only if you trust this loader and VISE already works in this runner.\r\n\r\n"+

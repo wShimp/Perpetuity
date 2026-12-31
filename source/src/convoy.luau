@@ -1,6 +1,8 @@
 -- A two-car advance party, streamed only near the estimated raid route.
 -- All handles, seats, road probes and pending requests live on the visit.
 -- The campaign retains commitment, confirmed losses and a travelling boss UID.
+local loadModule=require
+local history=if Extended then Extended.vehicles else loadModule("./vehicles")
 local V={}
 local zero=string.rep("\0",16)
 local keys={"convoyFront","convoyRear"}
@@ -65,7 +67,7 @@ local function route(c,v,d)
     d.u,d.b,d.finish=u,b,finish
     d.cars={}
     for j,p in ipairs({lead,rear}) do
-        d.cars[j]={start=p,age=0,heading=math.atan2(-u,b),model=models[j],crew={}}
+        d.cars[j]={start=p,age=0,heading=math.atan2(-u,b),model=history.model(c.w,v.attack.attacker,j,models),crew={}}
     end
 end
 
@@ -230,12 +232,13 @@ local function setup(c,v,d)
         r.speed=if index==1 then 12 else 11.5
         r.progress=t r.last=r.start
         drive(c,r,d.finish,r.speed)
+        history.convoy(c,v,d,index,r)
     end
     d.active=true
     v.attack.scouted=true
     c.rt.dirtyAt=math.min(c.rt.dirtyAt or math.huge,t+1)
     local words=c.rt.words
-    c.notify(words[7],c.C.groups[v.attack.attacker].label..words[9]..d.target.label..".",5)
+    c.notify(words[7],c.C.groups[v.attack.attacker].label..words[9]..(d.destination or d.target.label).."."..(d.recognition or ""),5)
 end
 
 -- Keep the waypoint ahead of the front car. Curves are checked a short
@@ -281,6 +284,7 @@ local function casualties(c,v,d)
         if boss and type(dead)=="boolean" then
             d.encounter.approached=not dead and c.call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",c.rt.me,p.h,true,false)==true
             c.people.street(d.encounter,p,true)
+            if d.encounter.approached then history.passenger(c,p) end
             if dead then
                 c.S.successor(c.w,v.attack.origin,p.identity.uid)
                 c.rt.dirtyAt=c.w.t
@@ -296,7 +300,7 @@ local function casualties(c,v,d)
             p.done=true
             v.attack.defeated+=1
             c.rt.dirtyAt=math.min(c.rt.dirtyAt or math.huge,c.w.t+1)
-            c.notify("Interception",c.rt.words[8]..d.target.label..".",4)
+            c.notify("Interception",c.rt.words[8]..(d.destination or d.target.label)..".",4)
         end
     end
 end
@@ -343,13 +347,14 @@ local function active(c,v,d,map)
     for _,car in ipairs(d.cars) do
         if car.lost then continue end
         if not ours(c,car) then
+            history.lost(c,car,c.w)
             car.lost=true car.releaseOnly=true car.pos=nil
             continue
         end
         local x,y,z=c.pos(car.car)
         if not z then return "done" end
         car.pos={x=x,y=y,z=z}
-        if c.hit(car.car,r.me) or (r.car and c.hit(car.car,r.car)) then d.engaged=true end
+        if c.hit(car.car,r.me) or (r.car and c.hit(car.car,r.car)) then d.engaged=true history.hit(c.w,car) end
         if gap(car.pos,car.last)>2^2 then car.progress=t car.last=car.pos end
         if t-car.progress>5 or car.crew[1].done or seat(c,car,-1)~=car.crew[1].h then car.out=true end
         if not car.out then front=front or car end
@@ -403,6 +408,7 @@ function V.clear(v)
         if not same(c,p.h,p.model) then v.dir:untrack(p.h) end
     end
     for _,r in ipairs(d.cars or {}) do
+        if not r.lost then history.lost(c,r,c.w) end
         if r.car and (d.active or not ours(c,r)) then r.releaseOnly=true end
     end
     c.rt.cleanupCast(v.dir)

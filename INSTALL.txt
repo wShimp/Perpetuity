@@ -1,14 +1,16 @@
-PERPETUITY   /   0.6.4 EXPERIMENTAL
+PERPETUITY   /   0.7.0 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
-Expect bugs. Controls, site behavior and native storage interactions still
-need testing in game. Try a separate Story slot with Per save enabled.
+Expect bugs. The new SQLite campaign system needs testing in game.
+Try a separate Story slot with Per save enabled. This version needs
+Windows 10 or 11 x64 with the system WinSQLite library.
 The ZIP keeps Alpha in its filename for compatibility with older updaters.
 
 QUICK INSTALL AND UPDATES
 
-1. Close the game and runner. Back up your Story Mode saves and the
-   runner's scripts\.data folder together. Check other mods sharing VISE.
+1. Close the game and runner. Back up your Story Mode saves, the runner's
+   scripts\.data folder and any existing %LOCALAPPDATA%\Perpetuity\Runners
+   folder together. Check other mods sharing VISE.
 
 2. Already have Setup 0.5.14 or later? Use that copy and go to step 3.
    Setup downloads the new installer and mod for you.
@@ -25,7 +27,8 @@ QUICK INSTALL AND UPDATES
 
 3. Open the installer and click Check for updates. You can do this even
    when the old installer cannot find your runner. Approve the Setup
-   update and restart if prompted. Select the runner your launcher
+   update and restart. Earlier Setup versions cannot install the new
+   storage plugin directly. Select the runner your launcher
    actually starts, review the release notes and choose
    Install or Update to the offered version. Setup retrieves the Windows
    ZIP from the public GitHub release and checks its SHA-256 against both
@@ -50,14 +53,15 @@ QUICK INSTALL AND UPDATES
    features on or off for this campaign. Options > System > Campaign
    saving lets you link saves. Read Player guide.md before changing this.
 
-New installs use VISE to remember a campaign. Save GTA once after starting
+New installs use VISE to remember a Story ID. Save GTA once after starting
 to keep the new identity. Autosave and Save As can inherit that identity.
 For an independent copy, load the copy, choose Options > System > Campaign
 saving > Separate copy, save GTA into that copy and reload it.
 
 Existing installations with InPerpetuity.asi keep physical slot detection.
 Leave that companion in place when updating. It also supports the optional
-in-game update preview. Use Setup for updates on all installations.
+in-game update preview. The separate PerpetuityStorage.asi handles local
+campaigns. Use Setup for updates on all installations.
 
 To update, close GTA and the runner. Reopen the same installer and
 click Check for updates.
@@ -79,6 +83,51 @@ VISE can check GitHub for updates when the overlay is on. To disable
 this check, set update_reminder = false under [vise] in vise.ini.
 Keep antivirus protection on. If a file is blocked, pause installation.
 You can use the manual steps below if you prefer.
+
+CAMPAIGNS AND BACKUPS
+
+Setup installs the program files. On first run, Perpetuity imports
+existing campaign data and leaves the original scripts\.data in place.
+Check your crew, jobs, territory and funds before continuing. The older
+copy does not include progress made after switching to SQLite.
+
+The save plugin uses a separate directory for each runner path under
+  %LOCALAPPDATA%\Perpetuity\Runners
+Select the runner in Setup to see the expected campaign folder just
+below the runner path. Each directory holds Perpetuity.db and up to
+three rotating backups. Check file dates for the newest copy. Keep the
+game and runner closed when copying or restoring a whole directory.
+Keep using the same runner path. Moving the runner or switching to a
+different version directory can select a different database. If the
+campaign looks wrong, close the game and check the path and vise.log
+before starting a new game or restoring a backup.
+
+Setup's own Backups directory holds replaced program files. Back up
+your campaigns separately. A program rollback alone cannot move your
+new progress into the old VISE store.
+
+RESTORE A CAMPAIGN BACKUP
+
+First check the runner selected in Setup. For an import error, keep
+the original scripts\.data in place and check the [luau] setting
+in Manual Install step 4. For a missing plugin, repair the installation
+and reopen Story Mode. Neither case requires rolling back progress.
+
+Use the following steps only if you have decided to restore a known
+good backup. This restores all Perpetuity campaigns on that runner
+to the chosen time. Newer changes will be absent. Match the backup
+to your GTA saves, especially if a payment was in progress.
+
+1. Close the game and runner. Find the exact campaign folder shown
+   in Setup. Look for Backup1.db, Backup2.db or Backup3.db. Check dates.
+   If none exists, keep the folder intact and ask for help.
+2. Preserve the whole folder under a different name. Make a new empty
+   folder with the exact original name in the same location.
+3. Copy the chosen Backup file into the new empty folder. Name that
+   copy Perpetuity.db. Check file extensions. Leave all other files,
+   including any -wal and -shm files, in the preserved folder.
+4. Start the same runner and Story save. Check the campaign ID,
+   funds and territory. Keep the preserved folder for recovery.
 
 WHICH FOLDER?
 
@@ -127,8 +176,8 @@ that all 12 required files exist and are nonempty. It cannot establish
 that your loader is genuine or working. If a file is missing, repair VISE
 first. Leave any unfamiliar loader in place until you identify it.
 
-This mode installs or updates just Perpetuity and removes recognized
-obsolete Perpetuity helpers. It skips the separate VISE download and
+This mode includes PerpetuityStorage.asi and removes recognized obsolete
+Perpetuity helpers. It skips the separate VISE download and
 never edits vise.ini. Check the settings in Manual Install step 4.
 Choose this option again each time you reopen Setup.
 
@@ -149,11 +198,11 @@ the installed files with the latest release or an original matching VISE
 Windows runner ZIP verified against GitHub. Mixed or unknown loaders must
 be resolved with the loader provider or in a clean runner before rollback.
 
-The full offline package has 66 payload files. Twelve belong to VISE.
-The 54 Perpetuity files include eleven scripts, 26 wall
-images, seven sounds, six fonts and four font licenses. Install all
-eleven scripts together even if you use English. No separate Perpetuity
-plugin is required. Keep the VISE runtime and its own Luau plugin.
+The full offline package has 67 payload files. Twelve belong to VISE.
+The 55 Perpetuity files include the SQLite plugin, eleven scripts,
+26 wall images, seven sounds, six fonts and four font licenses.
+Install all eleven scripts together even if you use English.
+Keep the VISE runtime and its own Luau plugin.
 
 Setup retires recognized older InPerpetuityBank.asi and InPerpetuitySlots.asi
 helpers. It updates the required vise.ini keys while keeping unrelated
@@ -178,7 +227,9 @@ MANUAL INSTALL
    Do not overwrite another loader, mix VISE versions or replace whole
    folders. Preserve existing libraries and scripts\.data.
 3. Move old InPerpetuityBank.asi and InPerpetuitySlots.asi files out of
-   plugins. Keep an existing combined InPerpetuity.asi. Merge the
+   plugins. Keep an existing combined InPerpetuity.asi. Copy
+   Files\Perpetuity\plugins\PerpetuityStorage.asi into the runner's
+   plugins folder. Windows supplies WinSQLite. Merge the
    contents of Files\Perpetuity\scripts into the runner's scripts folder.
    Check that you now have scripts\InPerpetuity.luau and the ten
    inperpetuity_*.luau libraries listed under Remove Perpetuity.
@@ -196,6 +247,15 @@ MANUAL INSTALL
 
    [luau]
    max_storage_bytes = 1048576
+   max_memory_bytes = 33554432
+
+   Full Setup adds the 32 MiB script allowance when no memory limit is
+   configured. It preserves explicit limits. Perpetuity only leaves
+   vise.ini unchanged. To opt in manually, set max_memory_bytes once
+   under [luau] in the active runner and restart it. VISE 1.2.2 applies
+   this ceiling to each script, including other mods on that runner.
+   max_storage_bytes helps VISE read older campaigns during migration.
+   The SQLite database uses disk space independently of both settings.
 
 5. Start Story Mode and use the controls in step 4 of Quick Install.
 
@@ -205,7 +265,8 @@ Make sure the selected runner is the one you started. Look in its vise.log
 for the Perpetuity loading message. If the log is missing, confirm VISE
 is loading in that runner. If Perpetuity is waiting for a slot, load a
 Story Mode save, leave info logging enabled and check VISE 1.2.2 and
-storage access. If upgrading, keep your original combined plugin.
+storage access. Check plugins\PerpetuityStorage.asi is present and
+loaded. If upgrading, keep your original combined plugin.
 If the log reports no HUD callback, check plugins\vise-menu.asi when
 using external frame generation. A missing HUD releases controls.
 
@@ -220,6 +281,7 @@ REMOVE PERPETUITY
 Close the game. Remove only these entries from the runner folder.
 
   plugins\InPerpetuity.asi (if present)
+  plugins\PerpetuityStorage.asi
   scripts\InPerpetuity.luau
   scripts\lib\inperpetuity_content.luau
   scripts\lib\inperpetuity_crew.luau
@@ -242,7 +304,8 @@ Remove each folder only if empty. The 26 wall images are
   shrimp.png, swipe.png, tag0.png, tag1.png,
   tag2.png, tag3.png, tag4.png, tag5.png, tape.png, terrain.png and yard.png.
 
-Keep scripts\.data to retain your campaign. Leave shared VISE files in
+Keep scripts\.data and %LOCALAPPDATA%\Perpetuity\Runners to retain
+your old and new campaign data. Leave shared VISE files in
 place if other mods use them. If you began with a completely clean runner,
 you can also remove the files listed under Files\VISE and the new vise.ini
 provided no other mods or changes now depend on them. Never delete the

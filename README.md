@@ -2,24 +2,40 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.6.4 Experimental
+# Perpetuity 0.7.0 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.6.4-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.6.4-alpha/Perpetuity-0.6.4-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.4-alpha) | [Player guide](GUIDE.md) | [Join the Discord for release announcements](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.0-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.0-alpha/Perpetuity-0.7.0-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.0-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
 
-> **Experimental build. Expect bugs.** Back up your Story Mode saves and Perpetuity campaign together. Use a separate Story slot with **Per save** enabled. Controls, site encounters and wardrobe or locker interactions still need in-game testing across runners. The tag and ZIP retain “alpha” for compatibility with existing installers.
+> **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In your existing Setup, choose **Check for updates**. Let Setup restart before installing the mod update on the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
+
+## What’s new in 0.7.0
+
+Stop a shakedown today and the person you helped might tip you off about a raid days later. Let a convoy escape and you might recognize the lead car next time.
+
+| Follow | What changes over time |
+| --- | --- |
+| **Friends** | Returning guards can form friendships. A survivor who knows the killer can give you a lead during questioning if the killer still holds a hostile post. |
+| **Personal finances** | A local who’s short on cash may run from a collector. Steady work can be more appealing after a rough patch, and paid wages help crew members recover. |
+| **Favors** | After two game days, someone you helped can warn you about a raid, identify an officer at a known site or bring your crew supplies. |
+| **Vehicles** | Convoy cars keep a number and trip history. Wreck or take one and watch for its replacement. Contract rides also get numbers. Ordinary traffic gets driver and model sightings. |
+| **Families** | Track gains, peak holdings, succession, collapse and a return to power. An existing campaign starts with its current territory. |
+
+Look in **People** for individual records. For family and fleet history, choose **Crew → History** on the wall or select a family on **Map** and press **Space** or Xbox **X** in Classic. [How the records work](GUIDE.md#who-remembers-what)
+
+**Longer campaigns.** A local SQLite database replaces the old campaign storage limit and keeps up to three rotating backups per runner. VISE still runs gameplay. You can keep Story slots separate or share a campaign. Older builds see only the data from before the switch.
+
+**Less work per frame.** People reads small batches and sends large sorts to a background worker. The wall cursor can draw in one call, down from 34 for the pointer and 46 for the grab hand. Offline tests covered 100,000 People records at 16 and 32 MiB. The smaller budget triggered memory warnings. Live performance still needs testing.
 
 ## What changes in Story Mode
 
-**New in 0.6.4** — The 50 contract locations now have their own routines. Watch for test drives, motorcycle rides, boat trips, an airboat in the swamp and helicopter flights. John Dog gives you a clue about what to look for. Ordinary street groups also check for a business or recent foot traffic and a safe place to meet.
-
 In **Options → Gameplay**, choose **Contracts only** for John Dog’s jobs or switch individual features on and off. Each campaign remembers its own settings. Turning the preset off restores your previous choices.
 
-- **Up to 10,000 persistent NPCs per campaign.** Survivors remember wounds, interrogations and broken truces. Rivals can earn nicknames, come back stronger or join your crew.
+- **Persistent NPC histories.** Survivors remember wounds, interrogations and broken truces. Rivals can earn nicknames, come back stronger or join your crew. The new database removes the old 10,000-person cutoff and keeps detailed history separately from the active campaign.
 - **38 bases you can capture and staff with your gang.** Eight rival gangs fight for territory even when you’re elsewhere. Follow the money, hunt down officers and watch who takes over when a leader falls.
 - **Your own crew.** Start with room for 12 hires and expand to 40 through **Crew → Upgrades**. Assign managers and fund raids. Pick a color, emblem and look in **Crew → Style**. Bring a bodyguard on foot, in a car or on a two-seat bike.
 - **Interceptions.** An approaching raid can put two cars and four attackers on a nearby road. If the road or vehicles are unsuitable, look for scouts on foot. Stopping attackers can reduce the force that reaches your site.
@@ -56,11 +72,11 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.6.4 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.0 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.6.4-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.0-alpha)
 
 ## Report a bug
 

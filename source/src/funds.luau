@@ -29,6 +29,7 @@ local function quote(w,S,C,rt,add)
     return outgoing
 end
 function M.back(t)
+    if t.statement then t.statement=nil return true end
     if t.payoutReview then t.payoutReview=nil return true end
     local q=t.funds
     if not q then return false end
@@ -41,13 +42,24 @@ local function receipt(t,w,msg,ok,blocked)
 end
 function M.input(t,w,S,C,rt,dy,enter,save)
     if not enter and dy==0 then return end
+    local archived=Extended and Extended.archive and Extended.archive.enabled(w)
+    if t.statement and archived then
+        local a=t.statement
+        if enter then a.personal=not a.personal a.first=0
+        else a.first=math.clamp(a.first+dy,0,a.last or 0) end
+        return
+    end
     t.cashReceipt=nil
     local q=t.funds
     if not q then
         if dy<0 and t.at==1 then t.cursor=5 return end
         if dy~=0 then t.payoutReview=nil end
-        t.at=math.clamp(t.at+dy,1,3)
+        t.at=math.clamp(t.at+dy,1,if archived then 4 else 3)
         if not enter then return end
+        if t.at==4 then
+            t.statement={personal=false,first=0}
+            return
+        end
         if t.at==3 then
             local _,_,why=limits(w,S,C,rt)
             if why then t.payoutReview=nil receipt(t,w,why,false,true) return end
@@ -138,6 +150,24 @@ function M.view(v,t,w,S,C,rt)
         blocked=why~=nil,denied=msg and not msg.ok
     }
     a.cash=cash
+    cash.archived=Extended and Extended.archive and Extended.archive.enabled(w)
+    if cash.archived and pick.at==4 and not q then
+        local h=pick.statement or {personal=false,first=0}
+        local entries,n,first=Extended.archive.funds(w,h.personal,h.first,5)
+        h.last=math.max(0,n-5) h.first=first
+        cash.rows={}
+        for i,row in ipairs(entries) do
+            cash.rows[i]={reason=row.label,gain=row.delta>=0,amount=(if row.delta>0 then "+" else "")..money(row.delta),
+                balance=money(row.balance),age=S.city.age(w.world-row.at)}
+        end
+        cash.personal,cash.selected=h.personal,pick.statement~=nil
+        cash.range=if n==0 then "No transactions yet" else (first+1).."–"..(first+#entries).." of "..n
+        if not t.cursor and not v.tabs then
+            v.primary=if not cash.selected then "Read ledger" elseif cash.personal then "Reserves" else "Earnings"
+            if cash.selected then v.back="Funds" end
+        end
+        return
+    end
     if t.cursor or v.tabs then return end
     if setting then
         v.primary=if why then nil elseif cash.review then "Confirm" elseif cash.internal then "Resume BuckMe" else "Hold earnings"

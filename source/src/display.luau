@@ -305,7 +305,9 @@ local function drawPage(ui,v,angle,region)
         return shown
     end
     local function image(name,x,y,w,h,a,tint,x1,y1,x2,y2)
-        if not x1 then return rawImage(name,x,y,w,h,a,tint) end
+        if a==0 or left+x*scale>=sw or top+y*scale>=sh or left+(x+w)*scale<=0 or top+(y+h)*scale<=0 then return true end
+        if not x1 or (x>=x1 and y>=y1 and x+w<=x2 and y+h<=y2) then return rawImage(name,x,y,w,h,a,tint) end
+        if x>=x2 or y>=y2 or x+w<=x1 or y+h<=y1 then return true end
         if not ui.push_clip_rect or not ui.pop_clip_rect then return false end
         ui.push_clip_rect(left+x1*scale,top+y1*scale,(x2-x1)*scale,(y2-y1)*scale)
         local ok=rawImage(name,x,y,w,h,a,tint,x1,y1,x2,y2)
@@ -314,6 +316,7 @@ local function drawPage(ui,v,angle,region)
     end
     local alpha=if v.open or v.talk then 1 else v.opacity or 1
     local function rect(x,y,w,h,c,r,a)
+        if a==0 or alpha==0 then return end
         if v.open and w>=105 and w>2*h then r=0 end
         local u,z=left+x*scale,top+y*scale
         local px,py=math.max(u,0),math.max(z,0)
@@ -323,7 +326,12 @@ local function drawPage(ui,v,angle,region)
     end
     local function dot(x,y,r,c) rect(x-r,y-r,r*2,r*2,c,r) end
     local function line(x,y,u,z,c,thick,opacity)
+        if opacity==0 or alpha==0 then return end
         x,y,u,z=left+x*scale,top+y*scale,left+u*scale,top+z*scale
+        if clip then
+            local pad=math.max(1,(thick or 1)*scale)
+            if (x < -pad and u < -pad) or (y < -pad and z < -pad) or (x>sw+pad and u>sw+pad) or (y>sh+pad and z>sh+pad) then return end
+        end
         if not clip and (math.min(x,u)<0 or math.max(x,u)>sw or math.min(y,z)<0 or math.max(y,z)>sh) then return end
         ui.draw_line(x,y,u,z,c[1],c[2],c[3],alpha*(opacity or 1),math.max(1,(thick or 1)*scale))
     end
@@ -471,7 +479,7 @@ local function drawPage(ui,v,angle,region)
             words=clip and fixed>230 and size<target*.97 and s:find(" ",1,true)
         end
         local function draw(a,b,tone)
-            if b<a then return end
+            if b<a or alpha==0 or (a==b and s:byte(a)==32) then return end
             local px=x+(if a==1 then 0 else width(s:sub(1,a-1),f,true))
             local r,g,bv=tone[1],tone[2],tone[3]
             if printing then r,g,bv=0,0,0 end

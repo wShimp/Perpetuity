@@ -28,6 +28,12 @@ internal static class UpdateTests {
                 for(int i=0;i<Payload.Files.GetLength(0);i++){
                     string name=Payload.Files[i,0].Replace('\\','/');
                     if(omit&&i==0)continue;
+                    if(Payload.Files[i,0]==Setup.StoragePayload){
+                        string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Setup.StoragePayload);
+                        using(var source=File.OpenRead(file))
+                        using(var dest=zip.CreateEntry(name).Open())source.CopyTo(dest);
+                        continue;
+                    }
                     using(var writer=new StreamWriter(zip.CreateEntry(name).Open()))
                         writer.Write(name.EndsWith("/InPerpetuity.luau")?"-- Perpetuity "+version+" | test":"fixture");
                 }
@@ -77,6 +83,44 @@ internal static class UpdateTests {
             plan.Install(root);
             Assert(File.ReadAllText(loader)=="custom loader"&&File.ReadAllText(Path.Combine(root,"vise.ini"))=="custom","preserve custom loader and config");
             Assert(new Setup(root,root,files,modOnly:true).Changes.Count==0,"mod-only second run");
+            string plugin=Path.Combine(root,Setup.StoragePlugin);
+            string script=Path.Combine(root,@"scripts\InPerpetuity.luau");
+            Assert(Setup.Hash(File.ReadAllBytes(plugin))==Setup.Hash(files[Setup.StoragePayload]),"verified storage plugin");
+            var genuine=files[Setup.StoragePayload];
+            files[Setup.StoragePayload]=Encoding.UTF8.GetBytes("unexpected native payload");
+            Reject(()=>new Setup(root,root,files,modOnly:true),"storage binary must match Setup");
+            files[Setup.StoragePayload]=genuine;
+            // A previously verified plugin can disappear between preview and install.
+            File.WriteAllText(script,"-- Perpetuity 0.6.4 | test");
+            var staged=new Setup(root,root,files,modOnly:true);
+            File.Delete(plugin);
+            Reject(()=>staged.Install(root),"storage vanished before install");
+            Assert(Setup.Installed(root)==new Version(0,6,4),"failed preflight preserved entry point");
+            string legacy=Fixture(root,@"plugins\InPerpetuity.asi","old companion");
+            string oldStore=Fixture(root,@"scripts\.data\InPerpetuity.json","old campaign");
+            string userData=Fixture(root,@"scripts\.data\other-mod.json","untouched");
+            var upgrade=new Setup(root,root,files,modOnly:true);
+            Assert(upgrade.Changes.Count==2&&upgrade.Changes[0].Rel==Setup.StoragePlugin&&
+                upgrade.Changes[1].Rel==@"scripts\InPerpetuity.luau","0.6.4 installs storage before script");
+            // Refuse replacing the last file after the ASI has already landed.
+            // Setup must remove its own new plugin and keep the old script.
+            using(var held=File.Open(script,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                Reject(()=>upgrade.Install(Path.Combine(root,"backups")),"locked entry point");
+            }
+            Assert(!File.Exists(plugin)&&Setup.Installed(root)==new Version(0,6,4)&&
+                File.ReadAllText(oldStore)=="old campaign","interrupted upgrade rolled back plugin");
+            upgrade.Install(Path.Combine(root,"backups"));
+            Assert(File.ReadAllText(legacy)=="old companion"&&File.ReadAllText(oldStore)=="old campaign"&&
+                File.ReadAllText(userData)=="untouched","upgrade preserves legacy companion and all campaigns");
+            Assert(File.ReadAllText(Path.Combine(upgrade.Backup,@"scripts\InPerpetuity.luau"))=="-- Perpetuity 0.6.4 | test"
+                &&File.ReadAllText(Path.Combine(upgrade.Backup,"restore.txt")).Contains("Added   "+Setup.StoragePlugin),
+                "restore list identifies added storage plugin and original script");
+            File.WriteAllText(plugin,"old storage plugin");
+            var repair=new Setup(root,root,files,modOnly:true);
+            Assert(repair.Changes.Count==1&&repair.Changes[0].Rel==Setup.StoragePlugin,"storage-only repair");
+            repair.Install(Path.Combine(root,"backups"));
+            Assert(File.ReadAllText(Path.Combine(repair.Backup,Setup.StoragePlugin))=="old storage plugin"
+                &&new Setup(root,root,files,modOnly:true).Changes.Count==0,"repair saved original plugin");
         }finally{Directory.Delete(root,true);}
     }
     static string Fixture(string dir,string name,string data="mock"){
@@ -156,7 +200,9 @@ internal static class UpdateTests {
             foreach(var entry in files)if(entry.Key.StartsWith(@"Files\VISE\")&&!entry.Key.EndsWith("xinput1_4.dll"))
                 Fixture(hookRoot,entry.Key.Substring(11));
             var plan=new Setup(hookRoot,root,files,modOnly:true);
-            Assert(plan.Runtime==0&&!plan.Ini&&plan.Changes.TrueForAll(x=>x.Rel.StartsWith(@"scripts\")),"hook scripts only");
+            Assert(plan.Runtime==0&&!plan.Ini&&plan.Changes.Exists(x=>x.Rel==Setup.StoragePlugin)
+                &&plan.Changes.TrueForAll(x=>x.Rel.StartsWith(@"scripts\")||x.Rel==Setup.StoragePlugin),
+                "hook installs scripts and Perpetuity storage only");
             Reject(()=>new Setup(outer,root,files),"no outer install");
             string portable=Path.Combine(root,"Moved Suspect");
             string other=Fixture(portable,@"native\Suspect-Native-3.0.0.exe");
@@ -168,6 +214,18 @@ internal static class UpdateTests {
         }finally{Directory.Delete(root,true);}
     }
     static void Main(){
+        byte[] fresh=Config.Apply(null);
+        Assert(Encoding.UTF8.GetString(fresh).Contains("[luau]\r\nmax_storage_bytes = 1048576\r\nmax_memory_bytes = 33554432"),"new 32 MiB script allowance");
+        Assert(Setup.Hash(fresh)==Setup.Hash(Config.Apply(fresh)),"repeat setup keeps identical configuration");
+        var custom=Encoding.UTF8.GetBytes("[luau]\nmax_memory_bytes = 20971520 ; intentional\n[another]\nmax_memory_bytes = 333\n");
+        var edited=Encoding.UTF8.GetString(Config.Apply(custom));
+        Assert(edited.Contains("20971520 ; intentional")&&edited.Contains("333")&&!edited.Contains("33554432"),"explicit shared budgets preserved");
+        var existing=Encoding.UTF8.GetBytes("[luau]\nmax_storage_bytes = 2097152\n[another]\nmax_memory_bytes = 123\n");
+        edited=Encoding.UTF8.GetString(Config.Apply(existing));
+        Assert(edited.Contains("2097152\nmax_memory_bytes = 33554432\n[another]\nmax_memory_bytes = 123"),"only add missing Luau budget");
+        Reject(()=>Config.Apply(Encoding.UTF8.GetBytes("[luau]\nmax_memory_bytes=123\nmax_memory_bytes=123\n")),"reject duplicate VM budgets");
+        Assert(Setup.CampaignFolder(@"C:\Test Runner\Larp\")==@"%LOCALAPPDATA%\Perpetuity\Runners\7e5a238d7ff64463","storage directory identity");
+        Assert(Setup.CampaignFolder("C:\\J\u00f6hn\\suspect\\NATIVE").EndsWith(@"\24d8b2aee097891e"),"Unicode runner identity");
         RunnerTests();
         ModOnlyTests();
         string exe=Update.InstallerName;

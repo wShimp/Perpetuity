@@ -215,7 +215,12 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         if ui.timeline then
             v.back="Sites"
             v.primary="GPS site"
-            v.timeline=S.city.timeline(w,selected)
+            if Extended and Extended.archive then
+                v.timeline,v.totalPosts,ui.past=Extended.archive.site(w,selected,C,S.city.timeline,ui.past)
+                v.firstPost=ui.past
+                ui.older=math.max(0,v.totalPosts-6)
+                if ui.older>0 then v.nav="History" end
+            else v.timeline=S.city.timeline(w,selected) end
             v.lastHit=S.contracts.last(w,selected)
             for _,entry in ipairs(v.timeline) do
                 local hidden=entry.uid~=0 and entry.uid==b.head.uid and not S.located(w,selected)
@@ -257,6 +262,13 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         v.title=C.groups[id].label
         local tree={id=id,crew=id==CREW,lieutenants=S.lieutenants(#land),selected=table.find(land,ui.branch or 0),posts={},pinned=rt.pin==ui.branch}
         v.tree=tree
+        tree.canRecord=Extended and Extended.lineage and Extended.lineage.available(w)
+        if tree.canRecord and ui.chronicle then
+            tree.record=Extended.lineage.view(w,S,C,journal,id,ui.chronicle)
+            tree.siteCount=#land
+            v.kicker="FAMILY   /   HISTORY"
+            v.primary="Return"
+        end
         tree.profile=C.groups[id].profile
         tree.focus=ui.treeFocus
         tree.crewNote=if w.hq then "Home   /   "..C.sites[w.hq].label else "No home base selected"
@@ -266,6 +278,7 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
             local r=S.relation(w,id,CREW)
             tree.stance=(if r<=cfg.warLine then "At war" elseif r<=cfg.clashLine then "Hostile" else "Uneasy").." ("..r..")"
         end
+        if tree.record then return v end
         for _,i in ipairs(land) do
             local b=w.bases[i]
             local known=b.head.due or S.located(w,i)
