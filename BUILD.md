@@ -1,4 +1,4 @@
-# Building Perpetuity 0.7.4 Experimental
+# Building Perpetuity 0.7.5 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -16,7 +16,7 @@ For the two-guard workflow, run `escort71.luau` both directly and with `-a packa
 
 After packaging, run `luau source/tests/diagnostics71.luau` to check script event filtering, heartbeat timing and source positions. The native storage build exercises recorder rotation and interrupted sessions. The main build runs `SupportSystemTests`, `SupportReportTests` and `SupportUiTests` against fixtures. For a manual check, choose a disposable runner in Setup, generate a report offline and inspect `summary.txt`, `sessions.txt` and `activity.txt`. Verify cancellation and duplicate filenames leave existing files untouched. Check that a missing log produces a partial report and that personal paths and arbitrary error text never appear.
 
-## 0.7.4 checks
+## 0.7.5 checks
 
 Run `node source/build.cjs --release --legacy-limit` to check the older 256 KiB per-file limit on all eleven scripts. The standard build permits the 1 MiB default in VISE 1.2.6. Neither switch changes a player's RAM allowance or storage. Regenerate the Classic signature with `node source/classicbrand.cjs` if its paths or colors change. Keep the Luau CLI on PATH.
 
@@ -28,7 +28,7 @@ Include `luau source/tests/paging70.luau` in regression runs. Test large People 
 
 After packaging, run `luau source/tests/vault70.luau` and `luau source/tests/archive70.luau` for migration, transaction failures, long histories and browsing the archive. These tests use disposable in-memory stores. The native build also exercises real SQLite files. Keep `luau source/tests/savebudget.luau` and `luau source/tests/progress60.luau` in regression runs for legacy storage pressure, partial journal blocks, independent ledgers, sharing backups and interrupted payments.
 
-Use the matching 0.7.4 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
+Use the matching 0.7.5 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
@@ -42,9 +42,11 @@ Use a fresh staging folder. The optional `-ViseZip` step verifies the complete u
 
 Follow [the installation guide](INSTALL.txt). Back up saves and campaign data before playtesting. Keep the manifest in `installer/Payload.cs` up to date if you add or rename files. The build refreshes hashes for existing mod files automatically.
 
+With `-ViseZip`, Setup embeds the official `vise-mnk.asi` for automatic CNF v2 installation. Update the separate pin in `Setup.InputHash` when changing the bundled runtime. Keep the plugin out of the 12 common files. Latest official VISE reads it from the verified matching ZIP for CNF v2.
+
 ## GitHub updates
 
-The player-facing label is **0.7.4 Experimental**. Existing installers recognize the tag `v0.7.4-alpha` and archive `Perpetuity-0.7.4-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
+The player-facing label is **0.7.5 Experimental**. Existing installers recognize the tag `v0.7.5-alpha` and archive `Perpetuity-0.7.5-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
 
 The build runs the offline installer tests in `installer/UpdateTests.cs`. These include uninstall, rollback and reinstall in disposable runner and LocalAppData directories. Keep the campaign filename list in installer/Uninstall.cs synchronized with native/storage.hpp and storage-wire.hpp. Check the three recorder filenames against native/diagnostics.hpp. Verify keep-saves retains them, full uninstall removes them and both leave exported ZIPs intact. A new database layout needs new removal tests.
 

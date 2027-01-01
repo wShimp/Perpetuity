@@ -129,6 +129,80 @@ internal static class UpdateTests {
         File.WriteAllText(file,data);
         return file;
     }
+    static string Cnf(string folder){
+        Fixture(folder,"launch.cmd","never execute this file");
+        var bin=Path.Combine(folder,"bin");
+        foreach(var f in new[]{"cnf.exe","SDL3.dll","settings.md","shaders.bin"})Fixture(bin,f);
+        return bin;
+    }
+    static void CnfTests(){
+        var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Perpetuity-"+Guid.NewGuid().ToString("N"))).FullName;
+        try{
+            var downloads=Path.Combine(temp,"Downloads");
+            var bin=Cnf(Path.Combine(downloads,@"cnf-ee424ca0e9\cnf-ee424ca0e9"));
+            var direct=Cnf(Path.Combine(downloads,"CNF v2"));
+            var moved=Cnf(Path.Combine(temp,"portable"));
+            var local=Path.Combine(temp,"Local");
+            var managed=Cnf(Path.Combine(local,@"cnf\cnf-build"));
+            var bad=Fixture(downloads,@"cnf-incomplete\launch.cmd");
+            Fixture(downloads,@"cnf-incomplete\bin\cnf.exe");
+            Fixture(local,@"cnf\game.txt",Path.Combine(temp,"game"));
+            Cnf(Path.Combine(downloads,"cnfake"));
+            Cnf(Path.Combine(downloads,@"cnf-root\cnf-copy\cnf-extra"));
+            var exe=Path.Combine(bin,"cnf.exe");
+            Assert(Runners.ResolveFile(exe)==bin&&Runners.ResolveFile(Path.Combine(Path.GetDirectoryName(bin),"launch.cmd"))==bin,"CNF launch.cmd and executable resolve to same bin");
+            Assert(Runners.ResolveFile(bad)==null,"arbitrary launch.cmd rejected");
+            var found=Runners.Discover(local,null,null,downloads,new[]{exe,Path.Combine(moved,"cnf.exe"),bad});
+            Assert(found.Count==4&&found.Contains(bin)&&found.Contains(direct)&&found.Contains(moved)&&found.Contains(managed),"CNF nested, portable, moved, local, deduplicated and bounded");
+            Assert(Runners.Discover(null,null,null,downloads,new string[0]).Count==2,"CNF discovery after closing game");
+            Assert(new Choice(bin).ToString().Contains("CNF v2")&&new Choice(bin).ToString().Contains("ee424ca0e9"),"distinguish CNF builds");
+            Assert(Runners.NeedsRunnerWarning(bin,Runners.Names(bin)),"CNF test warning retained");
+            Fixture(direct,"truekeys.ini");
+            Assert(Setup.InputConflict(direct)!=null&&Setup.InputConflict(bin)==null,"local input detection");
+            Fixture(Path.GetDirectoryName(moved),"bindings.ini");
+            Assert(Setup.InputConflict(moved)!=null,"check parent input markers");
+            // Builds without -ViseZip do not carry the offline resource.
+            if(!Setup.HasBundledInput)return;
+            string source=AppDomain.CurrentDomain.BaseDirectory;
+            var save=Fixture(bin,@"scripts\.data\campaign");
+            var ini=Fixture(bin,@"plugins\vise-mnk.ini","custom");
+            var plugin=Path.Combine(bin,Setup.InputPlugin);
+            var plan=new Setup(bin,source);
+            Assert(plan.AddsInput&&plan.Changes.FindAll(c=>c.Rel==Setup.InputPlugin).Count==1&&plan.Summary().Contains("F2"),"CNF automatically includes VISE controls");
+            plan.Install(temp);
+            Assert(Setup.Hash(File.ReadAllBytes(plugin))==Setup.InputHash,"fresh CNF plugin verified");
+            File.Delete(plugin);
+            Assert(Setup.MissingVise(bin)==null&&new Setup(bin,source,modOnly:true).Changes.Count==0,"mod-only keeps original VISE installation intact");
+            Assert(!new Setup(direct,source).AddsInput,"existing input protected");
+            var other=Path.Combine(temp,"other");
+            Fixture(other,"larp.exe");
+            Assert(!new Setup(other,source).AddsInput,"no change for other runners");
+            var wrong=new Update.RuntimeBundle{Version=Setup.Baseline,MouseKeyboard=new byte[]{1}};
+            for(int i=0;i<Payload.Files.GetLength(0);i++){
+                string path=Payload.Files[i,0];
+                if(path.StartsWith(@"Files\VISE\"))wrong.Files.Add(path.Substring(11),File.ReadAllBytes(Path.Combine(source,path)));
+            }
+            Reject(()=>new Setup(bin,source,targetRuntime:wrong),"changed official plugin rejected");
+            wrong.Version="1.3.1";
+            Assert(new Setup(bin,source,targetRuntime:wrong).Changes.Find(c=>c.Rel==Setup.InputPlugin).After==wrong.MouseKeyboard,"newer official runtime uses matching plugin");
+            wrong.MouseKeyboard=null;
+            Reject(()=>new Setup(bin,source,targetRuntime:wrong),"no plugin mix across versions");
+            var add=new Setup(bin,source);
+            Assert(add.Changes.Count==1&&add.Changes[0].Rel==Setup.InputPlugin,"repair missing CNF input");
+            var marker=Fixture(bin,"controls.ini");
+            Reject(()=>add.Install(temp),"controls changed before install");
+            File.Delete(marker);
+            add.Install(temp);
+            Assert(Setup.Hash(File.ReadAllBytes(plugin))==Setup.InputHash,"verified VISE plugin");
+            Assert(File.ReadAllText(ini)=="custom"&&File.ReadAllText(save)=="mock","input settings and campaign preserved");
+            var again=new Setup(bin,source);
+            Assert(again.Changes.Count==0,"idempotent input install");
+            File.WriteAllText(plugin,"custom");
+            Assert(new Setup(bin,source).Changes.Count==0&&File.ReadAllText(plugin)=="custom","keeps existing plugin");
+            Fixture(managed,"xinput1_4.dll","custom loader");
+            Reject(()=>new Setup(managed,source),"no replacing a second loader");
+        }finally{Directory.Delete(temp,true);}
+    }
     static void RunnerTests(){
         string root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Perpetuity-"+Guid.NewGuid().ToString("N"))).FullName;
         try{
@@ -357,6 +431,7 @@ internal static class UpdateTests {
         Assert(Setup.CampaignFolder(@"C:\Test Runner\Larp\")==@"%LOCALAPPDATA%\Perpetuity\Runners\7e5a238d7ff64463","storage directory identity");
         Assert(Setup.CampaignFolder("C:\\J\u00f6hn\\suspect\\NATIVE").EndsWith(@"\24d8b2aee097891e"),"Unicode runner identity");
         RunnerTests();
+        CnfTests();
         ModOnlyTests();
         UninstallTests();
         string exe=Update.InstallerName;
@@ -396,6 +471,12 @@ internal static class UpdateTests {
             }
             var known=Update.ViseFiles(fixture.ToArray(),"1.3.1");
             Assert(known.Files.Count==12&&known.Version=="1.3.1","future bundle");
+            Reject(()=>Update.ViseFiles(fixture.ToArray(),"1.3.1",true),"CNF needs matching input");
+            using(var aZip=new ZipArchive(fixture,ZipArchiveMode.Update,true))
+                using(var f=aZip.CreateEntry("VISE-Runner-Bundle-1.3.1-windows-x64/plugins/vise-mnk.asi").Open())f.WriteByte(7);
+            var cnf=Update.ViseFiles(fixture.ToArray(),"1.3.1",true);
+            Assert(cnf.Files.Count==12&&cnf.MouseKeyboard[0]==7&&
+                Update.ViseFiles(fixture.ToArray(),"1.3.1").MouseKeyboard==null,"only read version-matched input for CNF");
             Reject(()=>Update.ViseFiles(fixture.ToArray(),"1.3.2"),"unexpected bundle layout");
         }
         byte[] zip=Archive("0.5.11","Install Perpetuity.exe");

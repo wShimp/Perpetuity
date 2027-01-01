@@ -26,6 +26,11 @@ try {
         try{
             $files=[regex]::Matches($manifest,'@"Files\\VISE\\([^"]+)", "([a-f0-9]{64})"')
             if($files.Count -ne 12){throw 'Unexpected VISE manifest.'}
+            # CNF v2 input comes from this same verified archive.
+            # Keep it outside Files so it never becomes a required VISE file.
+            $inputPlugin=$zip.GetEntry('VISE-Runner-Bundle-1.2.6-windows-x64/plugins/vise-mnk.asi')
+            if(!$inputPlugin){throw 'Missing VISE keyboard and mouse plugin.'}
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($inputPlugin,"$PSScriptRoot\build\vise-mnk.asi",$true)
             foreach($file in $files){
                 $rel=$file.Groups[1].Value
                 $entry=$zip.GetEntry('VISE-Runner-Bundle-1.2.6-windows-x64/'+$rel.Replace('\','/'))
@@ -58,6 +63,7 @@ try {
         '/resource:installer\VISE-compatible.txt,VISE-compatible.txt',
         'installer\Alpha.cs','installer\Uninstall.cs','installer\Update.cs','build\Payload.cs',
         'installer\SupportReport.cs','installer\SupportSystem.cs')
+    if($ViseZip){$setupArgs+='/resource:build\vise-mnk.asi,vise-mnk.asi'}
     Copy-Item installer\VISE-compatible.txt build\VISE-compatible.txt -Force
     & $csc /target:exe /main:Perpetuity.UpdateTests /out:build\UpdateTests.exe @setupArgs installer\UpdateTests.cs
     if ($LASTEXITCODE) { throw 'Updater test build failed' }

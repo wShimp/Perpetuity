@@ -1,4 +1,4 @@
-# Perpetuity 0.7.4 Experimental
+# Perpetuity 0.7.5 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.6
 
@@ -13,6 +13,7 @@ These features adapt [Bessv2’s Perpetuity Extended RC20](https://github.com/Be
 - **Look for scouts.** When warned, stop the named scout to delay that specific raid by six in-game hours. Rivals can add up to three guards against ordered crew attacks after losses. Their preparations wear off. Gameplay has separate switches for Drug runs, Target routines and Tougher targets.
 - **Map and instructions.** Set a route to a waiting job on GTA’s map and move six metres to read the offer when safe. You still decide whether to accept. Route on acceptance respects an existing route. Clear guidance starts off. Enable it for brief next steps, or move messages to the top center. In Experimental these settings are under **Alerts & jobs**.
 - **Options → Compatibility** checks Story identity, storage, controller support and BuckMe. New installs use VISE directly. An existing Perpetuity companion can still supply older slot IDs, raw pointer events and update checks. Without it, use Setup for updates. For mouse movement with VISE’s named virtual controller, enable F2 Mouse Look. Keyboard and physical controller controls remain available.
+- **CNF v2 (experimental)** gets VISE keyboard and mouse support automatically with a full install. Existing control setups stay in place. With the plugin running, disconnect physical controllers, focus the game and press **F2** for mouse look. Check [INSTALL.txt](INSTALL.txt) for compatibility limits.
 
 ## Find your way around
 

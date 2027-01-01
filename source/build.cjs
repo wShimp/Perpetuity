@@ -1,6 +1,6 @@
 // Edit correspondence directly in src/dispatches.luau.
 const fs=require("node:fs"),path=require("node:path");
-const buildVersion="0.7.4";
+const buildVersion="0.7.5";
 // 1.2.5+ accepts 1 MiB per file. Also check the older default for mod-only installs on request.
 const sourceLimit=process.argv.includes("--legacy-limit")?256*1024:1024*1024;
 const base=path.resolve(__dirname,'release/Perpetuity');

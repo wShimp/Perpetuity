@@ -15,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.7.4.0")]
-[assembly: AssemblyFileVersion("0.7.4.0")]
+[assembly: AssemblyVersion("0.7.5.0")]
+[assembly: AssemblyFileVersion("0.7.5.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -56,6 +56,18 @@ internal static class Runners {
     }
     static bool NativeMarker(string dir){
         return Has(dir,"suspect_native.dll")||Has(dir,"darner_native.dll");
+    }
+    // CNF v2's launch.cmd starts bin\cnf.exe. game.txt points at the game
+    // data, and %LOCALAPPDATA%\cnf holds settings and caches, not the engine.
+    internal static bool CnfV2(string dir){
+        try{
+            return IC.Equals(Path.GetFileName(dir),"bin")&&SafeDir(dir)&&
+                Has(dir,"cnf.exe")&&Has(dir,"SDL3.dll")&&Has(dir,"settings.md")&&Has(dir,"shaders.bin");
+        }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+    }
+    static string CnfBin(string folder){
+        var bin=Path.Combine(folder,"bin");
+        return CnfV2(bin)&&Names(bin).Contains("cnf.exe",IC)?bin:null;
     }
     static bool Suspect(string name){return name.StartsWith("suspect-native",StringComparison.OrdinalIgnoreCase)&&IsRunner(name);}
     internal static bool IsHook(string dir){return Has(dir,Hook);}
@@ -122,6 +134,7 @@ internal static class Runners {
         try{
             string dir=Path.GetDirectoryName(file),name=Path.GetFileName(file);
             if(!SafeDir(dir)||!Has(dir,name))return null;
+            if(IC.Equals(name,"launch.cmd"))return CnfBin(dir);
             if(IC.Equals(name,Hook))return dir;
             if(IsRunner(name)){
                 var root=IC.Equals(Path.GetFileName(dir),"bin")?Path.GetDirectoryName(dir):dir;
@@ -281,12 +294,62 @@ internal static class Runners {
             if(!Package.IsMatch(name)&&!Match(name,"^(AmericasLauncher|Ignition|XSEmu|VILauncher|VIKitLauncher|MiniXSLauncher)$"))continue;
             if(!SafeDir(p))continue;
             if(Match(name,"^(Suspect|VIctorySuspect)$")){SuspectHome(p,found);continue;}
+            if(Match(name,@"^cnf(?:$|[-_. (]|v2\b)"))CnfPackages(p,found,1);
             Probe(p,found);
             LauncherPaths(p,name,found);
         }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
     }
+    // Restrict the portable search to CNF extractions, including the extra
+    // enclosing directory Windows creates for a zip with its own root.
+    static void CnfPackages(string root,HashSet<string> found,int depth){
+        if(!SafeDir(root))return;
+        try{
+            foreach(string folder in Directory.EnumerateDirectories(root,"cnf*")
+                    .Where(p=>Match(Path.GetFileName(p),@"^cnf(?:$|[-_. (]|v2\b)")).Take(32)){
+                if(!SafeDir(folder))continue;
+                var bin=CnfBin(folder);
+                if(bin!=null)found.Add(bin);
+                else if(depth>1)CnfPackages(folder,found,depth-1);
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    [DllImport("shell32.dll",ExactSpelling=true)]
+    static extern int SHGetKnownFolderPath(ref Guid id,uint flags,IntPtr token,out IntPtr path);
+    static string Downloads(){
+        var id=new Guid("374DE290-123F-4565-9164-39C4925E467B");
+        IntPtr path=IntPtr.Zero;
+        try{
+            if(SHGetKnownFolderPath(ref id,0x4000,IntPtr.Zero,out path)==0)
+                return LocalPath(Marshal.PtrToStringUni(path));
+        }finally{Marshal.FreeCoTaskMem(path);}
+        var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return String.IsNullOrEmpty(home)?null:Path.Combine(home,"Downloads");
+    }
+    static IEnumerable<string> ActiveCnf(){
+        var paths=new List<string>();
+        try{
+            foreach(var p in Process.GetProcessesByName("cnf"))using(p){
+                try{paths.Add(p.MainModule.FileName);}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            }
+        }catch(InvalidOperationException){}
+        return paths;
+    }
+    internal static List<string> DetectLocal(string nearby){
+        return Discover(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),nearby,Downloads(),ActiveCnf());
+    }
     internal static List<string> Detect(string local,string roaming,string nearby) {
+        return Discover(local,roaming,nearby,null,new string[0]);
+    }
+    internal static List<string> Discover(string local,string roaming,string nearby,string downloads,IEnumerable<string> active) {
         var found=new HashSet<string>(IC);
+        CnfPackages(downloads,found,2);
+        foreach(var exe in active){
+            string path=LocalPath(exe);
+            if(path==null||!IC.Equals(Path.GetFileName(path),"cnf.exe"))continue;
+            string bin=Path.GetDirectoryName(path);
+            if(CnfV2(bin)&&Names(bin).Contains("cnf.exe",IC))found.Add(bin);
+        }
         foreach(var p in new[]{local,roaming})if(!String.IsNullOrEmpty(p)){
             FindIn(p,found);FindIn(Path.Combine(p,"Programs"),found);
         }
@@ -392,6 +455,46 @@ internal sealed class Setup {
     internal string Backup;
     internal const string Catalog="VISE-compatible.txt";
     internal const string Baseline="1.2.6";
+    internal const string InputPlugin=@"plugins\vise-mnk.asi";
+    internal const string InputHash="d88fa876cba1f2313448100560003636d94de8ec6435c196bb143e84799ad22c";
+    internal static bool HasBundledInput {
+        get {return typeof(Setup).Assembly.GetManifestResourceInfo("vise-mnk.asi")!=null;}
+    }
+    internal static string InputConflict(string bin){
+        if(File.Exists(Target(bin,InputPlugin)))return "VISE keyboard and mouse plugin already present. Keeping your copy.";
+        foreach(var ext in new[]{".off",".disabled"})
+            if(File.Exists(Target(bin,InputPlugin+ext)))return "Leaving your disabled VISE input plugin in place.";
+        // Same native input markers that VISE checks before using its virtual pad.
+        foreach(var dir in new[]{bin,Path.GetDirectoryName(bin)})
+            foreach(var marker in new[]{"bindings.ini","controls.ini","controls.example.ini","truekeys.ini","truekeys.asi","keymouse.ini"})
+                if(File.Exists(Path.Combine(dir,marker)))return "Existing controls detected ("+marker+"). Keeping them unchanged.";
+        return null;
+    }
+    internal bool AddsInput;
+    string inputNote;
+    // Standard CNF v2 installs include VISE's own virtual controller. Keep
+    // existing controls and plugin settings. Use the core's transaction.
+    void IncludeInput(Update.RuntimeBundle bundle){
+        inputNote=InputConflict(Root);
+        if(inputNote!=null)return;
+        string version=preserved??Baseline;
+        byte[] data;
+        if(bundle!=null&&bundle.Version==version&&bundle.MouseKeyboard!=null){
+            data=bundle.MouseKeyboard;
+        }else{
+            if(version!=Baseline||!HasBundledInput)
+                throw new IOException("Choose Latest official VISE to get its matching keyboard and mouse plugin.");
+            using(var stream=typeof(Setup).Assembly.GetManifestResourceStream("vise-mnk.asi"))
+            using(var bytes=new MemoryStream()){stream.CopyTo(bytes);data=bytes.ToArray();}
+        }
+        string sha=Hash(data);
+        if(data.Length==0||(version==Baseline&&sha!=InputHash))
+            throw new IOException("The VISE keyboard and mouse plugin could not be verified.");
+        Add(InputPlugin,null,data);
+        AddsInput=true;
+        inputNote="Includes VISE keyboard and mouse support (F2 for mouse look).";
+        Runtime++;
+    }
     internal const string StoragePlugin=@"plugins\PerpetuityStorage.asi";
     internal const string StoragePayload=@"Files\Perpetuity\"+StoragePlugin;
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
@@ -500,7 +603,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.7.4");
+    internal static readonly Version Bundled=new Version("0.7.5");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
@@ -609,6 +712,7 @@ internal sealed class Setup {
         if(rollback)preserved=null;
         if(targetRuntime!=null)preserved=targetRuntime.Version;
         if(!modOnly){
+            if(Runners.CnfV2(Root))IncludeInput(rollback?null:targetRuntime??official);
             byte[] ini=Read(Target(Root,"vise.ini"));
             byte[] edited=Config.Apply(ini);
             Ini=Hash(ini)!=Hash(edited);Add("vise.ini",ini,edited);
@@ -624,6 +728,7 @@ internal sealed class Setup {
         string s=(Runtime>0?"Sets up shared VISE ":"Keeps VISE ")+(preserved??Baseline)+".";
         if(Ini)s+=" Updates vise.ini.";
         if(AnyOld)s+=" Replaces legacy helpers.";
+        if(inputNote!=null)s+=" "+inputNote;
         return s;
     }
     static void Exchange(string path,byte[] data,string expected){
@@ -640,6 +745,8 @@ internal sealed class Setup {
         if(Changes.Count==0)return;
         Runners.Closed(Root);
         if(!modOnly&&Runners.IsHook(Root))throw new IOException("The VISE loader changed. Reopen Setup.");
+        if(AddsInput&&(!Runners.CnfV2(Root)||InputConflict(Root)!=null))
+            throw new IOException("CNF or its input files changed. Reopen Setup.");
         if(modOnly)RequireVise();
         foreach(var file in observed)
             if(Hash(Read(Target(Root,file.Key)))!=file.Value)
@@ -688,6 +795,7 @@ internal sealed class Choice {
     public override string ToString(){
         var names=Runners.Names(Folder);
         if(Runners.IsHook(Folder))return "VISE-Hook   /   "+Path.GetFileName(Path.GetDirectoryName(Folder));
+        if(Runners.CnfV2(Folder))return "CNF v2   /   "+Path.GetFileName(Path.GetDirectoryName(Folder))+"     \u00b7     cnf.exe";
         if(names.Any(n=>n.StartsWith("suspect-",StringComparison.OrdinalIgnoreCase))){
             string engine=names.Contains("suspect-classic.exe",Runners.IC)?"Classic":"Native";
             string version=Regex.Match(Folder,@"(?i)\\versions\\([^\\]+)").Groups[1].Value;
@@ -795,7 +903,7 @@ internal sealed class Window : Form {
         if(options.Count==1)selected=0;
         else{
             var installed=paths.Where(dir=>File.Exists(Path.Combine(dir,@"scripts\InPerpetuity.luau"))).ToArray();
-            if(installed.Length==1)selected=paths.IndexOf(installed[0]);
+            if(installed.Length==1&&!paths.Any(Runners.CnfV2))selected=paths.IndexOf(installed[0]);
         }
         Preview();
     }
@@ -822,7 +930,7 @@ internal sealed class Window : Form {
         Shown+=delegate{Check(this,EventArgs.Empty);};
     }
     void Browse(object sender,EventArgs e){
-        using(var pick=new OpenFileDialog{Title="Select the game runner or installed VISE hook",Filter="Runner or VISE hook|*.exe;vise_kelvaroq_hook.dll",CheckFileExists=true,RestoreDirectory=true}){
+        using(var pick=new OpenFileDialog{Title="Select the runner, CNF v2 launch.cmd or installed VISE hook",Filter="Runner, CNF v2 launcher or VISE hook|*.exe;launch.cmd;vise_kelvaroq_hook.dll",CheckFileExists=true,RestoreDirectory=true}){
             if(pick.ShowDialog(this)!=DialogResult.OK)return;
             string dir=Runners.ResolveFile(pick.FileName);
             if(dir==null){
@@ -1232,7 +1340,8 @@ internal sealed class Window : Form {
         try{
             Runners.Closed(folder);
             if(Runners.NeedsRunnerWarning(folder,Runners.Names(folder)) &&
-                MessageBox.Show(this,
+                MessageBox.Show(this,Runners.CnfV2(folder)?
+                    "CNF v2 support is experimental. This build may not load VISE. Both Perpetuity and VISE keyboard and mouse controls depend on it.\r\n\r\nInstall in "+folder+"?":
                     "Perpetuity has been tested primarily with Vodka and LARP More Better. Other runners may work, but compatibility is unverified. You may experience issues with menus, controls or other features.\r\n\r\nContinue with installation?",
                     "Runner compatibility",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             Dictionary<string,byte[]> files=null;
@@ -1243,10 +1352,11 @@ internal sealed class Window : Form {
             }
             bool rollback=runtimeChoice.SelectedIndex==2;
             bool modOnly=runtimeChoice.SelectedIndex==ModOnly;
+            bool addInput=!modOnly&&!rollback&&Runners.CnfV2(folder)&&Setup.InputConflict(folder)==null;
             Perpetuity.Update.RuntimeBundle target=null,official=null;
             if(runtimeChoice.SelectedIndex==0){
                 summary.Text="Checking the latest official VISE Windows bundle…";
-                try{target=await Task.Run(()=>Perpetuity.Update.OfficialVise(null));}
+                try{target=await Task.Run(()=>Perpetuity.Update.OfficialVise(null,addInput));}
                 catch(Exception ex){
                     throw new IOException("Could not verify the newest VISE. No files changed. Choose Perpetuity only or use the offline ZIP.\r\n"+ex.Message);
                 }
@@ -1264,7 +1374,7 @@ internal sealed class Window : Form {
                 else if(MessageBox.Show(this,mismatch.Message+"\r\n\r\nCheck the latest official VISE bundle online? Only matching files can be changed.",
                         "VISE not verified",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes){
                     summary.Text="Checking the installed VISE files against GitHub…";
-                    official=await Task.Run(()=>Perpetuity.Update.OfficialVise(null));
+                    official=await Task.Run(()=>Perpetuity.Update.OfficialVise(null,addInput));
                 }
                 if(IsDisposed)return;
                 try{
@@ -1279,7 +1389,7 @@ internal sealed class Window : Form {
                     using(var pick=new OpenFileDialog{Title="Select the official VISE Windows runner ZIP",Filter="VISE bundle|VISE-Runner-Bundle-*-windows-x64.zip"}){
                         if(pick.ShowDialog(this)!=DialogResult.OK)return;
                         string zip=pick.FileName;
-                        official=await Task.Run(()=>Perpetuity.Update.OfficialVise(zip));
+                        official=await Task.Run(()=>Perpetuity.Update.OfficialVise(zip,addInput));
                     }
                     if(IsDisposed)return;
                     plan=new Setup(folder,source,files,official,target,rollback);
@@ -1308,6 +1418,7 @@ internal sealed class Window : Form {
             summary.Text="Perpetuity "+plan.VersionNumber+" is installed. Start Story Mode and wait for free roam.\r\nPress F3 or hold R3 and tap D-pad Down.";
             action.Text=plan.Backup==null?"Files verified. Launch the game as usual.":"Backup saved in %LOCALAPPDATA%\\Perpetuity\\Backups";
             if(plan.Backup!=null)tips.SetToolTip(action,plan.Backup);
+            if(plan.AddsInput)action.Text="For keyboard and mouse, disconnect gamepads. Press F2 in game to toggle mouse look.";
             Finish();
         }catch(Exception ex){
             if(!IsDisposed)MessageBox.Show(this,ex.Message,"Could not complete setup",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -1319,7 +1430,7 @@ internal static class App {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         try {
             string root=AppDomain.CurrentDomain.BaseDirectory;
-            var list=Runners.Detect(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),root);
+            var list=Runners.DetectLocal(root);
             var window=new Window(root,list);
             window.ResumeUpdate(args);
             Application.Run(window);

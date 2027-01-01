@@ -1,4 +1,4 @@
-PERPETUITY   /   0.7.4 EXPERIMENTAL
+PERPETUITY   /   0.7.5 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. The new SQLite campaign system needs testing in game.
@@ -27,8 +27,8 @@ QUICK INSTALL AND UPDATES
 
 3. Open the installer and click Check for updates. You can do this even
    when the old installer cannot find your runner. Approve the Setup
-   update and restart. Earlier Setup versions cannot install the new
-   storage plugin directly. Select the runner your launcher
+   update and restart. For CNF v2, choose the CNF build after Setup
+   restarts, even if a previous runner was selected. Select the runner your launcher
    actually starts, review the release notes and choose
    Install or Update to the offered version. Setup retrieves the Windows
    ZIP from the public GitHub release and checks its SHA-256 against both
@@ -166,6 +166,25 @@ Skip launchers, caches and build dependencies. Check the destination shown
 in Setup, especially for nested engines and multiple builds of one runner.
 Detection alone cannot confirm compatibility. Use one runner at a time.
 
+CNF v2 (experimental)
+  Close CNF before installing. Select your build or browse to launch.cmd
+  or bin\cnf.exe. Setup uses the bin folder and never runs the launcher.
+  It checks CNF folders in Downloads, including double folders, and can
+  recognize an active portable build. Keep that build in one place.
+  Moving it changes the Perpetuity campaign folder.
+
+  Full Setup includes the matching official VISE keyboard and mouse plugin
+  automatically (plugins\vise-mnk.asi). Existing controls and settings
+  stay in place. Avoid stacking input tools or replacing an existing
+  xinput1_4.dll. Perpetuity only leaves all shared VISE files untouched.
+
+  Start CNF normally. Test F3 in free roam. For keyboard and mouse, unplug
+  gamepads, focus the game and press F2 for mouse look. Both features
+  require CNF to load VISE. If F3 and movement both fail, check bin\vise.log
+  for a fresh session and use Generate Support Report. CNF v2 gameplay
+  compatibility has not been confirmed. Perpetuity uninstall leaves shared
+  VISE plugins installed.
+
 Coroq and Kelvaroq
   Set up VISE-Hook first using VISE Manager. Select the existing VISE-Hook
   directory in Setup or browse to vise_kelvaroq_hook.dll. Setup uses
@@ -190,7 +209,8 @@ Choose this option again each time you reopen Setup.
 
 Latest (standalone default) downloads the official Windows runner bundle
 from letilav0/VISE on GitHub, checks its release digest and reads only the
-12 required files. Matching files do not guarantee in-game compatibility.
+12 required files plus the CNF v2 input plugin where needed. Matching files
+do not guarantee in-game compatibility.
 Bundled VISE (offline ZIP default) installs 1.2.6 on a clean runner or
 upgrades verified complete sets from 0.9.1, 0.9.5, 0.9.7 through 0.9.10,
 1.0.0, 1.0.1, 1.1.0, 1.2.0, 1.2.1, 1.2.2 and 1.2.5.

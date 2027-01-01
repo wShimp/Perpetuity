@@ -82,7 +82,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host,vise_plugin_info_v1* info) {
                 active->diagnosticsSubscription={};
                 active->record.note(diagnostics::noBridge);
             }
-            api.log(VISE_LOG_INFO,"Perpetuity storage 0.7.4 ready");
+            api.log(VISE_LOG_INFO,"Perpetuity storage 0.7.5 ready");
         }
         return rc;
     } catch(...) {return VISE_ERR_INTERNAL;}

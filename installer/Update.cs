@@ -104,9 +104,10 @@ internal sealed class Update {
     // fixed set of runtime paths and never execute a downloaded installer.
     internal sealed class RuntimeBundle {
         internal string Version;
+        internal byte[] MouseKeyboard;
         internal Dictionary<string,byte[]> Files=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
     }
-    internal static RuntimeBundle OfficialVise(string selectedZip){
+    internal static RuntimeBundle OfficialVise(string selectedZip,bool input=false){
         const string api="https://api.github.com/repos/letilav0/VISE/releases/";
         string tag=null;
         if(selectedZip!=null){
@@ -132,17 +133,18 @@ internal sealed class Update {
         else using(var file=File.OpenRead(selectedZip))zip=ReadLimited(file,(int)asset.size);
         if(zip.Length!=asset.size||Setup.Hash(zip)!=asset.digest.Substring(7))
             throw new IOException("The VISE ZIP does not match its GitHub release.");
-        return ViseFiles(zip,version);
+        return ViseFiles(zip,version,input);
     }
-    internal static RuntimeBundle ViseFiles(byte[] zip,string version){
+    internal static RuntimeBundle ViseFiles(byte[] zip,string version,bool input=false){
         var bundle=new RuntimeBundle{Version=version};
         string prefix="VISE-Runner-Bundle-"+version+"-windows-x64/";
         using(var archive=new ZipArchive(new MemoryStream(zip,false),ZipArchiveMode.Read)){
             long remaining=64*1024*1024;
-            for(int i=0;i<Payload.Files.GetLength(0);i++){
-                string name=Payload.Files[i,0];
-                if(!name.StartsWith(@"Files\VISE\"))continue;
-                string rel=name.Substring(@"Files\VISE\".Length);
+            const string runtime=@"Files\VISE\";
+            var paths=Enumerable.Range(0,Payload.Files.GetLength(0)).Select(i=>Payload.Files[i,0])
+                .Where(p=>p.StartsWith(runtime,StringComparison.Ordinal)).Select(p=>p.Substring(runtime.Length)).ToList();
+            if(input)paths.Add(Setup.InputPlugin);
+            foreach(string rel in paths){
                 string key=prefix+rel.Replace('\\','/');
                 var matches=archive.Entries.Where(e=>String.Equals(e.FullName,key,StringComparison.OrdinalIgnoreCase)).ToArray();
                 if(matches.Length!=1||matches[0].Length<1||matches[0].Length>32000000||(remaining-=matches[0].Length)<0)
@@ -150,7 +152,8 @@ internal sealed class Update {
                 using(var stream=matches[0].Open()){
                     byte[] bytes=ReadLimited(stream,(int)matches[0].Length);
                     if(bytes.Length!=matches[0].Length)throw new IOException("Truncated VISE component.");
-                    bundle.Files.Add(rel,bytes);
+                    if(rel==Setup.InputPlugin)bundle.MouseKeyboard=bytes;
+                    else bundle.Files.Add(rel,bytes);
                 }
             }
         }

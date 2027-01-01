@@ -35,6 +35,13 @@ internal static class SupportUiTests {
         File.WriteAllText(Path.Combine(runner,"vodka.exe"),"test fixture");
         using(var empty=new Window(temp,new List<string>()))
             Check(Report(empty).Enabled,"Report should still offer manual runner selection");
+        string cnf=Directory.CreateDirectory(Path.Combine(temp,@"cnf-portable\bin")).FullName;
+        foreach(var file in new[]{"cnf.exe","SDL3.dll","shaders.bin","settings.md"})
+            File.WriteAllText(Path.Combine(cnf,file),"fixture");
+        using(var window=new Window(temp,new List<string>{cnf})){
+            Check(!window.Controls.OfType<CheckBox>().Any(),"CNF uses standard Setup without input choices");
+            Check(window.Controls.OfType<Button>().Single(b=>b.AccessibleName=="Detected runners").Text.Contains("CNF v2"),"recognizable CNF picker entry");
+        }
         using(var window=new Window(temp,new List<string>{runner})){
             var report=Report(window);
             Check(report.Enabled&&report.TabStop,"Support available without a mod install");

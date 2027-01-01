@@ -2,18 +2,24 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.7.4 Experimental
+# Perpetuity 0.7.5 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.4-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.4-alpha/Perpetuity-0.7.4-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.4-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.5-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.5-alpha/Perpetuity-0.7.5-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.5-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
 
-> **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In Setup 0.5.14 or later, click **Check for updates**, let Setup restart and install 0.7.4 into the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
+> **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In Setup 0.5.14 or later, click **Check for updates**, let Setup restart and install 0.7.5 into the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
 
-## What changed in 0.7.4
+## What changed in 0.7.5
+
+- **CNF v2 detection.** Setup finds extracted builds in Downloads, including nested folders. Select **CNF v2** and check the build name. You can also browse to `launch.cmd` or `bin\cnf.exe`. Both select the same `bin` folder.
+- **Keyboard and mouse.** A clean CNF v2 install automatically includes VISE’s `vise-mnk.asi`. Disconnect physical controllers and press **F2** for mouse look. **F3** opens Perpetuity in free roam. Setup preserves existing input plugins and bindings.
+- **Compatibility.** We verified installation and updates offline. CNF v2 still needs in-game testing. Perpetuity and the input plugin both require VISE to load. Switching runners changes the campaign folder. [CNF v2 instructions](INSTALL.txt)
+
+## Also in 0.7.4
 
 - **Menus.** Classic caches its logo. Shuffling contracts spreads the next letter’s handwriting uploads across two frames. People decodes the selected person’s full injury history, keeping each Classic row’s health summary.
 - **Map and radar.** The Perpetuity map has independent settings for fog of war (on by default) and showing all gang sites (off by default). Panning reuses the current territory counts. Distant icons return in batches after expanded radar closes. Opening GTA’s pause map restores the known sites immediately. Battle areas and raid origins respect discovery.
@@ -31,7 +37,7 @@ Is John Dog the generic NPC behind the e-mails that he seems?
 - **Two bodyguards.** Give each guard separate Wait, Follow, Hold fire or Defensive only orders. They can rejoin after loading, take different passenger seats and respond to carjackings. You can control each passenger’s window and buy suppressors for compatible weapons. [Bodyguard controls](GUIDE.md#bring-a-bodyguard)
 - **Local crash reports.** After a crash or freeze, select the affected runner in Setup and choose **Generate Support Report**. Review the ZIP before sharing it. Nothing uploads automatically. [What the report includes](GUIDE.md#report-a-crash-or-freeze)
 
-## Setup 0.7.4
+## Setup 0.7.5
 
 Select your runner and click **Uninstall**. Setup keeps your Perpetuity saves and local diagnostics by default. **Full uninstall** also deletes that runner’s Perpetuity campaigns, automatic backups and local diagnostics after a second confirmation. Both options leave GTA Story saves, VISE and other mods alone.
 
@@ -94,11 +100,11 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.4 offline package includes VISE 1.2.6. **Restore bundled VISE 1.2.6** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.5 offline package includes VISE 1.2.6. **Restore bundled VISE 1.2.6** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [Release checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.4-alpha)
+[Setup, backups and removal](INSTALL.txt) | [Release checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.5-alpha)
 
 ## Report a bug
 
