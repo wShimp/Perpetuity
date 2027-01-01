@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- Perpetuity | VISE 1.2.2 runtime. Keep every native on the game tick.
 local nativeHost=type(vise)=="table"
 local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,testBridge)
@@ -9,6 +10,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
     S.storyApi=vise.story
     Display.useGroups(C.groups)
     local function log(text) vise.log("[Perpetuity] "..tostring(text)) end
+    local diag=Extended.diagnostics.open(nativeHost and vise.events,log)
+    diag.note(1)
     local vault
     if nativeHost or testBridge then
         vault=Extended.vault.open(vise,log)
@@ -27,7 +30,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         local ok,a,b,c,d=pcall(vise.native.call,name,sig,...)
         if ok then return a,b,c,d end
-        if not errors[name] then errors[name]=true log(name.." unavailable: "..tostring(a)) end
+        if not errors[name] then errors[name]=true diag.note(8) log(name.." unavailable: "..tostring(a)) end
         return nil
     end
     local function exists(h) return handle(h) and call("ENTITY::DOES_ENTITY_EXIST","h->b",h)==true end
@@ -164,6 +167,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             end)
         end)
         if not ok then storage.failed("serialization exception") end
+        if ok and done==true then
+            if rt.noSave then diag.note(7) end
+        elseif not rt.noSave then diag.note(6) end
         rt.noSave=not (ok and done==true)
         rt.saveRetry=if rt.noSave then vise.perf.now_ms()+5000 else nil
         rt.dirtyAt=w.t+ (if rt.noSave then 5 else 15)
@@ -191,7 +197,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         return S.valid(value)
     end
     local function loadCampaign(seed)
+        diag.note(26)
         if vault and (journal.locked or journal.reportsUnavailable) then
+            diag.note(27)
             rt.blocked="Unreadable People archive. Saves paused. Check vise.log."
             return false
         end
@@ -202,6 +210,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             return storage.enter(value,S.valid)
         end)
         if not prepared or not valid then
+            diag.note(27)
             rt.blocked="Cannot read this campaign. Check your Perpetuity backup."
             log(rt.blocked.." Story "..slot.." / campaign "..storage.owner..". No writes allowed.")
             return false
@@ -278,6 +287,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if type(w.nextClash)=="number" then w.nextClash=math.min(w.nextClash,w.t+cfg.clashGap) end
         if recovering==slot then
             notify("Perpetuity restarted","Resumed your saved campaign.",4)
+            diag.note(23)
             log("Restart complete / "..slot)
         elseif w.options.alerts then
             notify("Perpetuity loaded",padInput.openHint(),7)
@@ -471,6 +481,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         rt.blind=nil rt.releaseAt=nil
     end
     local function stop()
+        diag.note(3)
         guide.clear() guide.menu(false)
         rt.offerTrip=nil
         S.runs.detach(rt,call)
@@ -481,6 +492,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         rt.wallHeld=nil rt.wallClock=nil
         services.silence(vise,rt)
         if S.guard then S.guard.clear() end
+        rt.returnChecked,rt.guardFade=nil,nil
         rt.localNews=nil
         rt.raidLocals=nil
         padInput.listen(false)
@@ -525,7 +537,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local all=posts==true
         if call("PED::GET_CLOSEST_PED","v3,f32,b,b,buf,b,b,b,b->b",x,y,z,r,true,true,out,all,all,all,all) then
             local h=buffer.readstring(out,0,16)
-            if handle(h) and h~=rt.me and not (rt.guard and rt.guard.h==h) then return h end
+            if handle(h) and h~=rt.me and not duty.byHandle(rt,h) then return h end
         end
         return nil
     end
@@ -775,13 +787,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local b=w.bases[i]
         local a=w.war and w.war.site==i and not Transit.moving(w) and w.war
         local guard=if not b.vacantUntil and b.vets then S.line(w,i)[1] else nil
+        diag.note(18)
         rt.scene={i=i,uid=b.head.uid,owner=if b.vacantUntil then CREW else b.owner,handoff=b.vacantUntil,center=C.sites[i],battle=a and a.attacker or nil,
             original=not b.vacantUntil and original(b.head),guardModel=original(guard),returningGuard=guard,
             seen=false,aware=0,scan=0,probe=0,since=w.t,roster={},raiders=0}
     end
 
     local function register(s,h,owner,role,resident,confirmed)
-        if not exists(h) or h==rt.me or (rt.guard and rt.guard.h==h) or s.roster[h] or dead(h)~=false then return end
+        if not exists(h) or h==rt.me or duty.byHandle(rt,h) or s.roster[h] or dead(h)~=false then return end
         if resident and (people.namedResident(h) or (owner~=s.center.owner and not confirmed)) then return end
         if resident and owner==CREW and outside.independent then
             if confirmed and not s.handoff and s.owner==CREW then
@@ -851,7 +864,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                     and not scanned and rt.candidates then
                     scanned=true
                     for _,other in ipairs(rt.candidates(r.x,r.y,r.z,2) or {}) do
-                        if other==rt.me or s.roster[other] or (rt.guard and other==rt.guard.h) or not exists(other) then continue end
+                        if other==rt.me or s.roster[other] or duty.byHandle(rt,other) or not exists(other) then continue end
                         local id=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",other))
                         if id==r.original or id==r.model then h=other model=id break end
                     end
@@ -866,7 +879,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                         and (x-r.x)^2+(y-r.y)^2+(z-r.z)^2<=1.5^2
                         and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==false
                         and call("PED::_IS_PED_A_COP","h->b",h)==false and call("PED::IS_PED_A_PLAYER","h->b",h)==false
-                        and h~=rt.me and not (rt.guard and rt.guard.h==h) and not people.namedResident(h) then
+                        and h~=rt.me and not duty.byHandle(rt,h) and not people.namedResident(h) then
                         register(s,h,r.owner,r.role,true,true)
                     end
                 elseif model and model==r.model then
@@ -885,7 +898,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             s.postAt=w.t+.22
             s.probePosts()
             for h,row in pairs(s.hold or {}) do
-                if outside.checkPost(s,row,rt.me,w.t,rt.guard) then
+                if outside.checkPost(s,row,rt.me,w.t,rt.guard,duty.at(rt,2)) then
                     people.site(s,row,false,hit(h,rt.me) or hit(h,rt.car))
                 end
             end
@@ -939,7 +952,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                     last.scanAt=w.t+.25
                     local match
                     for _,h in ipairs(rt.candidates(last.x,last.y,last.z,2.8) or {}) do
-                        if last.before[h] or h==rt.me or s.roster[h] or (rt.guard and h==rt.guard.h)
+                        if last.before[h] or h==rt.me or s.roster[h] or duty.byHandle(rt,h)
                             or not exists(h) or dead(h)~=false or norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))~=last.model
                             or call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=false
                             or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or people.namedResident(h) then continue end
@@ -1048,7 +1061,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local function mark(row,visitor)
             local h=row.h
             if not h or h==rt.me or row.down or row.unknown or row.owner==CREW
-                or (rt.guard and rt.guard.h==h) or (s.hold and s.hold[h]) or map.hasActor(h) then return end
+                or duty.byHandle(rt,h) or (s.hold and s.hold[h]) or map.hasActor(h) then return end
             if visitor then
                 -- Only confirmed aggressors from the live raid's threat scan.
                 if not home or not s.battle or s.roster[h] or not row.victim or w.t>row.untilTime then return end
@@ -1154,11 +1167,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
     end
 
     local function engage(a,target)
+        local traveling=duty.member(rt,a)
+        if traveling and (a.waiting or a.holdFire or a.needsAid or a.aidCheck) then return end
         if a.owner==CREW then
             local scene=rt.scene
             local peer=(scene and (scene.roster[target] or (scene.dogs and scene.dogs[target])
                 or (scene.hold and scene.hold[target]))) or (rt.outside and rt.outside[target])
-            if not target or target==rt.me or target==rt.car or (rt.guard and target==rt.guard.h)
+            if not target or target==rt.me or target==rt.car or duty.byHandle(rt,target)
                 or (peer and peer.owner==CREW) then return end
             if a.station then
                 if not outside.allow(a,rt.me,scene,target) then return end
@@ -1170,11 +1185,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                 end
             elseif a.postBlock then outside.ready(a) end
         end
-        if a.owner==CREW and a~=rt.guard then a.defenseUntil=w.t+5 end
+        if a.owner==CREW and not traveling then a.defenseUntil=w.t+5 end
         if a.against==target then
             if w.t<(a.nextTask or 0) then return end
             if a.owner==CREW and call("PED::IS_PED_IN_COMBAT","h,h->b",a.h,target)==true
-                and (a==rt.guard or call("PED::IS_PED_SHOOTING","h->b",a.h)==true
+                and (traveling or call("PED::IS_PED_SHOOTING","h->b",a.h)==true
                     or call("PED::IS_PED_RELOADING","h->b",a.h)==true
                     or call("PED::IS_PED_IN_MELEE_COMBAT","h->b",a.h)==true
                     or call("PED::_IS_PED_TARGETTING_ENTITY","h,h,b->b",a.h,target,false)==true) then
@@ -2102,6 +2117,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                     e.kind="Hangout" e.rival=nil v.contact=nil
                 end
                 v.commit(v.actors) v.commit=nil
+                diag.note(19)
                 log(string.format("Encounter ready / %s / %s / %s / %d people / %.1f, %.1f, %.1f",e.kind,e.owner,e.name,#v.actors,x,y,z))
             end
             if e.kind=="Skirmish" and not e.field then
@@ -3144,6 +3160,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                         pcall(vise.subtitle.show,modules.locale.text("Perpetuity menu reset. Press "..padInput.keyName.." to reopen."),3500)
                     end
                 else
+                    diag.note(24)
                     log("Menu closed / no HUD callback. Waiting for VISE rendering to resume.")
                     if vise.subtitle and vise.subtitle.show then
                         pcall(vise.subtitle.show,modules.locale.text("Perpetuity released controls. Waiting for the overlay. Retry with "..padInput.keyName.."."),4000)
@@ -4234,6 +4251,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             return
         end
         local reason=services.interruption(vise,call)
+        if duty.fade(rt,reason,delta) and not ui.open and not ui.talk then return end
         if reason then
             services.waitFor(rt,log,reason)
             if rt.ready then stop() end
@@ -4255,7 +4273,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             save(true)
             return
         end
-        if rt.me and rt.me~=me then stop() end
+        if rt.me and rt.me~=me and not (S.guard and S.guard.rebind and S.guard.rebind(me)) then stop() end
         rt.me,rt.x,rt.y,rt.z=me,x,y,z
         if not ui.open or (not ui.tabs and (ui.tab==4 or ui.tab==3)) then
             rt.fog=personnel.paintMap.survey(rt.fog,call,components.siteView,rt,ui.open,ui.open and not ui.classic)
@@ -4266,8 +4284,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         -- world logic with zero dt still triggers arrivals and instant events.
         local held,resume=content.pauseWall.hold(rt,w,ui.open,call)
         if held then
-            if S.guard and (not rt.guard or rt.guard.aidCheck or rt.guard.supply) then S.guard.tick(delta) end
+            if S.guard and S.guard.polling() then S.guard.tick(delta) end
             map.bodyguard(w,rt.guard,pos)
+            map.bodyguard(w,duty.at(rt,2),pos,2)
             search.pending(w,delta)
             if rt.awaiting and rt.answer then transfer() end
             routes(3)
@@ -4293,8 +4312,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local car=call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",me,false)
         rt.car=if exists(car) then car else nil
         if enabled(w,"street") then Incident.pace(w,rt,delta,cfg) end
-        if S.guard then S.guard.tick(delta) end
-        map.bodyguard(w,rt.guard,pos)
+        if S.guard then
+            if not ui.open and not ui.talk then duty.resume(w,rt,S,notify,call,people.deferGuard) end
+            S.guard.tick(delta)
+        end
+        for slot=1,2 do
+            local a=duty.at(rt,slot)
+            if a and a.h~=rt.me then S.crew.muffle(w,a,call,exists,dead,notify) end
+            map.bodyguard(w,a,pos,slot)
+        end
         if rt.driveCleanup then Incident.sweep(context(delta)) end
         if rt.huntVehicles then rt.huntVehicles.sweep(delta) end
         if rt.ownershipCleanup then Ownership.sweep(context(delta)) end
@@ -4357,7 +4383,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local phase=rt.bootPhase or (if cfg.startupSeconds>0 then 1 else 3)
         rt.bootPhase=math.min(phase+1,3)
         if phase>=2 then people.scan(raised(rt.me,vise.perf.now_ms())) end
-        if rt.guard and (not rt.scene or (rt.scene.battle and rt.scene.owner~=CREW) or w.claim) then people.protect(rt.scene,engage) end
+        if rt.guard then people.protect(rt.scene,engage,rt.scene and rt.scene.watchVisitor) end
         rt.askVerb=not ui.open and not ui.talk and enabled(w,"questions") and people.hint()
         rt.lure=not rt.askVerb and not ui.open and not ui.talk and not rt.pendingAsk and search.canLure(w)
         if rt.lure then rt.askVerb="Lure target away" end
@@ -4413,6 +4439,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         updateLabels(true)
         if not rt.started then
             rt.started=true
+            diag.note(2)
             log("Free roam active / "..slot.." / "..journal.total.." people / "..padInput.opener())
             if vise.input and vise.input.pad_backend then
                 local ok,backend=pcall(vise.input.pad_backend)
@@ -4435,11 +4462,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local now=vise.perf.now_ms
         local t=now()
         if rt.hudRestart then
+            diag.note(24)
             log("HUD drawing resumed / handler "..rt.hudRestart)
             rt.hudRestart=nil
         end
         rt.phoneLaunch=launcher.poll(t,(rt.ready and rt.started) or rt.canResume)
-        local ok,reason=pcall(update,dt)
+        local ok,reason=xpcall(update,diag.gameFault,dt)
+        if ok then pcall(diag.observe,rt,ui,w,t) end
         guide.menu(ok and rt.ready and (ui.open or ui.talk))
         launcher.finish(ok and rt.ready and not rt.hidden and ui.open)
         if studio then
@@ -4455,6 +4484,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         rt.worstTick=math.max(cost,rt.worstTick or 0)
         if cost>=20 and t>=(rt.hitchAfter or 0) then
             rt.hitchAfter=t+1500
+            diag.note(9)
             log(string.format("Slow tick %.1f ms / %s",cost,if not w then "load" elseif not rt.ready then "campaign" elseif rt.bootPhase==nil then "population" elseif rt.bootPhase==2 then "site" else "world"))
         end
         if not ok then
@@ -4484,7 +4514,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if ui.open or ui.talk then
                 if rt.drawFault then return end
                 local draw=if rt.view.classic and ui.open then layout.api.display.draw else Display.draw
-                local ok,why=pcall(draw,vise.ui,rt.view,ui.angle)
+                local ok,why=xpcall(draw,diag.drawFault,vise.ui,rt.view,ui.angle)
                 if not ok then rt.drawFault=tostring(why) return end
             else Display.draw(vise.ui,rt.view,ui.angle) end
             rt.hudSeen=rt.hudTime
@@ -4514,6 +4544,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end)
     end
     vise.on_unload(function(reason)
+        diag.note(25)
         guide.menu(false) guide.clear()
         launcher.unload()
         if modules.paperWall.ink then modules.paperWall.ink.release() end

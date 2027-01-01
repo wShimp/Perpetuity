@@ -1,6 +1,8 @@
 #include "storage-wire.hpp"
+#include "diagnostics.hpp"
 #include <vise.hpp>
 #include <cassert>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 
@@ -22,6 +24,8 @@ struct Host {
     vise_plugin_shutdown_fn stop{};
     HMODULE plugin{};
     vise_event_fn receive=nullptr;
+    vise_event_fn observe=nullptr;
+    bool enableDiagnostics=false;
     void* user=nullptr;
     std::vector<string> replies;
     std::vector<string> logs;
@@ -29,6 +33,12 @@ struct Host {
     uint64_t id=0;
     static vise_status_t VISE_CALL subscribe(void* context,vise_str_view_t event,vise_event_fn fn,void* userData,vise_handle_t* h) {
         auto& self=*static_cast<Host*>(context);
+        if (vise::view(event)==diagnostics::event && self.enableDiagnostics && !self.observe) {
+            if (!self.receive || self.user!=userData) return VISE_ERR_INVALID_ARG;
+            self.observe=fn;
+            *h={2,1};
+            return VISE_OK;
+        }
         if (vise::view(event)!=requestEvent || self.receive) return VISE_ERR_INVALID_ARG;
         self.receive=fn;self.user=userData;
         *h={1,1};
@@ -36,7 +46,8 @@ struct Host {
     }
     static vise_status_t VISE_CALL unsubscribe(void* context,vise_handle_t h) {
         if (!vise_handle_valid(h)) return VISE_ERR_INVALID_ARG;
-        static_cast<Host*>(context)->receive=nullptr;
+        if (h.id==2) static_cast<Host*>(context)->observe=nullptr;
+        else static_cast<Host*>(context)->receive=nullptr;
         return VISE_OK;
     }
     static vise_status_t VISE_CALL emit(void* context,vise_str_view_t event,vise_str_view_t value,uint32_t flags) {
@@ -53,7 +64,7 @@ struct Host {
         *answer=vise::view(name)=="events";
         return VISE_OK;
     }
-    Host() {
+    explicit Host(bool withDiagnostics=false):enableDiagnostics(withDiagnostics) {
         api.size=sizeof(api);api.abi_major=VISE_ABI_MAJOR;api.abi_minor=VISE_ABI_MINOR;
         api.ctx=this;api.log=log;api.subscribe_event=subscribe;api.unsubscribe_event=unsubscribe;
         api.emit_event=emit;api.query_capability=capability;
@@ -64,11 +75,15 @@ struct Host {
         stop=std::bit_cast<vise_plugin_shutdown_fn>(GetProcAddress(plugin,"vise_plugin_shutdown"));
         test(init && stop);
         vise_plugin_info_v1 info{};
-        test(init(&api,&info)==VISE_OK && receive && vise::view(info.version)=="0.7.1");
+        test(init(&api,&info)==VISE_OK && receive && vise::view(info.version)=="0.7.2");
     }
     ~Host(){
-        stop(&api);assert(!receive && sync);
+        stop(&api);assert(!receive && !observe && sync);
         FreeLibrary(plugin);
+    }
+    void record(string_view payload) {
+        test(observe!=nullptr);
+        observe(user,vise::view(diagnostics::event),vise::view(payload));
     }
     void call(const string& request) {
         replies.clear();
@@ -242,16 +257,23 @@ void exercise(const fs::path& temp) {
     answer(9,first+"🦨",[&](auto x){pieces.push_back(x);});
     test(pieces.size()==2 && pieces[0]==packet(9,true,1,2,first) && pieces[1]==packet(9,true,2,2,"🦨"));
 }
+
+#include "diagnostics-tests.hpp"
 }
 
-int main() {
+int wmain(int argc,wchar_t** argv) {
     try {
+        if (argc==2 && std::wstring_view(argv[1])==L"--interrupt") abruptExit();
+        if (argc!=1) return 2;
         auto path=runnerRoot()/(L"storage-fixture-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
         test(fs::create_directory(path));
         exercise(path);
+        auto originalChecks=checks;
+        checkDiagnostics(path);
         if(path.parent_path()==runnerRoot() && path.filename().native().starts_with(L"storage-fixture-"))
             fs::remove_all(path);
-        std::cout<<"PASS "<<checks<<" Perpetuity SQLite checks, VISE ABI, interrupted migration, 1.4 MB value, immutable archives, three backups and recovery\n";
+        std::cout<<"PASS "<<originalChecks<<" Perpetuity SQLite checks, VISE ABI, interrupted migration, 1.4 MB value, immutable archives, three backups and recovery\n";
+        std::cout<<"PASS Perpetuity diagnostic recorder, abrupt exit, rotation, redaction, load conflicts and disabled bridge\n";
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<e.what()<<'\n';

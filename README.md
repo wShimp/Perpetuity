@@ -2,20 +2,25 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.7.1 Experimental
+# Perpetuity 0.7.2 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.1-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.1-alpha/Perpetuity-0.7.1-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.1-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.2-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.2-alpha/Perpetuity-0.7.2-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.2-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
 
 > **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In your existing Setup, choose **Check for updates**. Let Setup restart before installing the mod update on the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
 
-## Setup 0.7.1
+## What’s new in 0.7.2
 
-Select your runner and click **Uninstall**. Setup keeps your Perpetuity saves by default. **Full uninstall** also deletes that runner’s Perpetuity campaigns and automatic backups after a second confirmation. Both options leave GTA Story saves, VISE and other mods alone.
+- **Two bodyguards.** Give each guard separate Wait, Follow, Hold fire or Defensive only orders. They can rejoin after loading, take different passenger seats and respond to carjackings. You can control each passenger’s window and buy suppressors for compatible weapons. [Bodyguard controls](GUIDE.md#bring-a-bodyguard)
+- **Local crash reports.** After a crash or freeze, select the affected runner in Setup and choose **Generate Support Report**. Review the ZIP before sharing it. Nothing uploads automatically. [What the report includes](GUIDE.md#report-a-crash-or-freeze)
+
+## Setup 0.7.2
+
+Select your runner and click **Uninstall**. Setup keeps your Perpetuity saves and local diagnostics by default. **Full uninstall** also deletes that runner’s Perpetuity campaigns, automatic backups and local diagnostics after a second confirmation. Both options leave GTA Story saves, VISE and other mods alone.
 
 ## What’s new in 0.7.0
 
@@ -41,7 +46,7 @@ In **Options → Gameplay**, choose **Contracts only** for John Dog’s jobs or 
 
 - **Persistent NPC histories.** Survivors remember wounds, interrogations and broken truces. Rivals can earn nicknames, come back stronger or join your crew. The new database removes the old 10,000-person cutoff and keeps detailed history separately from the active campaign.
 - **38 bases you can capture and staff with your gang.** Eight rival gangs fight for territory even when you’re elsewhere. Follow the money, hunt down officers and watch who takes over when a leader falls.
-- **Your own crew.** Start with room for 12 hires and expand to 40 through **Crew → Upgrades**. Assign managers and fund raids. Pick a color, emblem and look in **Crew → Style**. Bring a bodyguard on foot, in a car or on a two-seat bike.
+- **Your own crew.** Start with room for 12 hires and expand to 40 through **Crew → Upgrades**. Assign managers and fund raids. Pick a color, emblem and look in **Crew → Style**. Bring up to two bodyguards, give individual orders and choose who rejoins after loading. Coordinate passenger seats and buy suppressors for compatible kits.
 - **Interceptions.** An approaching raid can put two cars and four attackers on a nearby road. If the road or vehicles are unsuitable, look for scouts on foot. Stopping attackers can reduce the force that reaches your site.
 - **50 contracts from John Dog.** A story unfolds across 100 emails. Read the clues, find the landmark and pick your target out of a crowd with binoculars, a DSLR or a rifle scope.
 - **Street encounters.** Interrupt a shakedown, protect a defector, survive a drive-by or attend a funeral for someone you killed. Look for white question marks.
@@ -76,15 +81,15 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.1 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.2 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.1-alpha)
+[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.2-alpha)
 
 ## Report a bug
 
-[Open an issue](https://github.com/wShimp/Perpetuity/issues/new) with the runner and version, what you did, what you expected and what happened. For a spawn or turf war problem, include the site or NPC name. Remove personal information from screenshots and log excerpts. Keep saves, keys and game files private.
+[Open an issue](https://github.com/wShimp/Perpetuity/issues/new) with the runner and version, what you did, what you expected and what happened. For a spawn or turf war problem, include the site or NPC name. For a crash or freeze, [generate a support report](GUIDE.md#report-a-crash-or-freeze). Include the time and time zone. Review any attachments before posting to a public issue. Keep saves, keys and game files private.
 
 ## Open source
 

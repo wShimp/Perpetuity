@@ -126,8 +126,8 @@ end
 local function ready(w,S,id)
     if (w.job and w.job.uid==id) or (w.event and (w.event.person==id or w.event.friend==id))
         or (S.hostile and S.hostile(id)) then return end
-    if S.guard and S.guard.active()==id then
-        if S.guard.condition() then return end
+    if S.guard and S.guard.active(id)==id then
+        if S.guard.condition(id) then return end
     elseif S.stillHere and S.stillHere(id) then return end
     local r=get(w,id)
     if r and r.due and w.world>=r.due and not r.dead and not r.closed then return r end

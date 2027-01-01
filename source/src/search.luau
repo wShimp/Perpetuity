@@ -105,6 +105,7 @@ return function(S,rt,party,call,exists,dead,pos,hit,responsible,engage,spots,inC
             actor(w,g,a)
             local killed=dead(a.h)
             local damage=hit(a.h,rt.me) or hit(a.h,rt.car) or (rt.guard and hit(a.h,rt.guard.h))
+                or (rt.guards and rt.guards[2] and hit(a.h,rt.guards[2].h))
             if damage or (killed and responsible(a.h)) then
                 assault=true
                 if a.h~=g.lead then harm=true end

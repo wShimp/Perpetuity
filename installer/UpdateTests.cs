@@ -238,11 +238,14 @@ internal static class UpdateTests {
             string keepDb=Fixture(db,"Backup4.db","manual copy");
             string customDb=Fixture(db,"Perpetuity.db.personal");
             string unknown=Fixture(db,"Pending-copy-3.db");
+            string otherLog=Fixture(db,"Diagnostics-Custom.log");
             string nested=Fixture(db,@"other\Perpetuity.db");
             var saves=new[]{"Perpetuity.db","Perpetuity.db-wal","Perpetuity.db-shm","Perpetuity.db-journal",
-                "Initialized","Writer.lock","Backup1.db","Backup2.db","Backup3.db","Backup3.db-journal",
+                "Initialized","Writer.lock","Diagnostics-Current.log","Diagnostics-Previous.log","Diagnostics-Older.log",
+                "Backup1.db","Backup2.db","Backup3.db","Backup3.db-journal",
                 "Pending-123-456.db","Pending-123-456.db-wal"};
-            foreach(string name in saves)Fixture(db,name,"saved "+name);
+            Func<string,string> fixtureText=name=>name.StartsWith("Diagnostics-")?"PPT1 0.7.2\n0000000001 1767225600000 30\n":"saved "+name;
+            foreach(string name in saves)Fixture(db,name,fixtureText(name));
             byte[] zip=Archive(Setup.Bundled.ToString());
             var files=Update.Latest("["+Release(Setup.Bundled.ToString(),zip)+"]").Verify(zip);
             foreach(var pair in files)if(pair.Key.StartsWith(@"Files\VISE\"))Fixture(root,pair.Key.Substring(@"Files\VISE\".Length));
@@ -265,7 +268,7 @@ internal static class UpdateTests {
                 "keep removes active files and disables reader");
             Assert(new Uninstall(root,false).Count==0 && File.Exists(custom)&&File.Exists(extra)&&
                 !Directory.Exists(Path.Combine(root,@"scripts\InPerpetuityFonts")),"repeat keep and remove only empty mod directories");
-            foreach(string name in saves)Assert(File.ReadAllText(Path.Combine(db,name))=="saved "+name,"kept "+name);
+            foreach(string name in saves)Assert(File.ReadAllText(Path.Combine(db,name))==fixtureText(name),"kept "+name);
             Assert(File.ReadAllText(legacy)=="old data"&&Setup.MissingVise(root)==null,"old campaign and VISE kept");
             Reject(()=>new Setup(root,app,files,modOnly:true),"do not reactivate an unknown native reader");
             File.Delete(parked);
@@ -293,9 +296,11 @@ internal static class UpdateTests {
                 !File.Exists(legacy)&&new Uninstall(root,true).Count==0,"full removes mod and old store");
             foreach(string name in saves)Assert(!File.Exists(Path.Combine(db,name)),"deleted "+name);
             foreach(var old in Setup.Legacy.Keys)Assert(!File.Exists(Path.Combine(root,old)),"retired helper removed");
+            string collision=Fixture(db,"Diagnostics-Current.log","Unrelated local log");
+            Assert(new Uninstall(root,true).Count==0 && File.Exists(collision),"foreign diagnostic log is preserved");
             Assert(File.ReadAllText(ini)=="unchanged"&&File.ReadAllText(story)=="Story"&&File.ReadAllText(second)=="second"&&
                 File.ReadAllText(shared)=="other mod"&&File.ReadAllText(keepDb)=="manual copy","other mods, Story and second runner unaffected");
-            foreach(string item in new[]{runner,cache,restore,custom,extra,customDb,unknown,nested})
+            foreach(string item in new[]{runner,cache,restore,custom,extra,customDb,unknown,nested,otherLog})
                 Assert(File.ReadAllText(item)=="mock","unrelated file preserved "+Path.GetFileName(item));
             string hook=Path.Combine(temp,@"Kelvaroq\VISE-Hook");
             string loader=Fixture(hook,Runners.Hook);

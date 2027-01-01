@@ -56,12 +56,19 @@ try {
     $setupArgs=@('/nologo','/optimize+','/platform:x64','/r:System.IO.Compression.dll',
         '/r:System.Web.Extensions.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
         '/resource:installer\VISE-compatible.txt,VISE-compatible.txt',
-        'installer\Alpha.cs','installer\Uninstall.cs','installer\Update.cs','build\Payload.cs')
+        'installer\Alpha.cs','installer\Uninstall.cs','installer\Update.cs','build\Payload.cs',
+        'installer\SupportReport.cs','installer\SupportSystem.cs')
     Copy-Item installer\VISE-compatible.txt build\VISE-compatible.txt -Force
     & $csc /target:exe /main:Perpetuity.UpdateTests /out:build\UpdateTests.exe @setupArgs installer\UpdateTests.cs
     if ($LASTEXITCODE) { throw 'Updater test build failed' }
     & .\build\UpdateTests.exe
     if ($LASTEXITCODE) { throw 'Updater tests failed' }
+    foreach ($suite in @('SupportSystemTests','SupportReportTests','SupportUiTests')) {
+        & $csc /target:exe "/main:Perpetuity.$suite" "/out:build\$suite.exe" /resource:assets\perpetuity.png,Title.png @setupArgs "installer\$suite.cs"
+        if ($LASTEXITCODE) { throw "$suite build failed" }
+        & ".\build\$suite.exe"
+        if ($LASTEXITCODE) { throw "$suite failed" }
+    }
     & $csc /target:winexe /win32icon:installer\P.ico /resource:assets\perpetuity.png,Title.png "/out:build\Install Perpetuity.exe" @setupArgs
     if ($LASTEXITCODE) { throw 'Installer build failed' }
 } finally { Pop-Location }

@@ -15,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.7.1.0")]
-[assembly: AssemblyFileVersion("0.7.1.0")]
+[assembly: AssemblyVersion("0.7.2.0")]
+[assembly: AssemblyFileVersion("0.7.2.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -26,7 +26,7 @@ internal static class Runners {
     }
     // Keep the executable allowlist separate from launcher/folder aliases.
     // A brand folder alone never makes an installation target.
-    const string Brands=@"larp|larpcity|larpslop|larpsandwich|larpmorebetter|lmb|cnf|cointosser|inevitable|fidelity-hustler|hustler|vodka|tequila|victory|revictory|nvictory|vespera?|jaxe|minixs|minivi|aura|scarlett|thanos|kittygasm|dilih|sousa|gimzzy(?:larp)?|gimmzy(?:larp)?|darner|oceandrive|pengvin|wingvin|flint-vi|bandaid|clancy|ctavi|darlinglucia|fatality|justcity|kestrel-next|kovak|leila|leonida|palmline|port|ravana|revive-runtime|sixmoon|vivid|xcl|whiskey|vice-tay|foxhound|ditto|xmem|vice|vibox|yotikz|dagorhir|off-record|ghostx-engine|shadder-v10-engine|vcrr|jhx|legend|viking-engine|sludgemu|jbox|anachronic";
+    internal const string Brands=@"larp|larpcity|larpslop|larpsandwich|larpmorebetter|lmb|cnf|cointosser|inevitable|fidelity-hustler|hustler|vodka|tequila|victory|revictory|nvictory|vespera?|jaxe|minixs|minivi|aura|scarlett|thanos|kittygasm|dilih|sousa|gimzzy(?:larp)?|gimmzy(?:larp)?|darner|oceandrive|pengvin|wingvin|flint-vi|bandaid|clancy|ctavi|darlinglucia|fatality|justcity|kestrel-next|kovak|leila|leonida|palmline|port|ravana|revive-runtime|sixmoon|vivid|xcl|whiskey|vice-tay|foxhound|ditto|xmem|vice|vibox|yotikz|dagorhir|off-record|ghostx-engine|shadder-v10-engine|vcrr|jhx|legend|viking-engine|sludgemu|jbox|anachronic";
     const string Aliases=@"app\.skuza\.vodka|app\.tequila\.launcher|suspect|cgbj|sandbar|slaktarnvi|smoothlarp|whiplash|project.*(kovak|revive)|revive|mandy|hitman-v7|longroad|kilo-nvidia|cool_fox|oldwolf|razda4a|fidelity|coroq|kelvaroq|ryuki|rodrion|jordsplayset|delusion|golden-?hour|j-box|darp|funk|sas|kxr|nerr|sacirema|triple-j|ghostx|shadder|offrecord|classy|unvitect|battlemage|slopsoup|soggybiscot|viking";
     static readonly Regex Runner=new Regex(@"^(?:(?:"+Brands+@")(?:[-_. ][a-z0-9_. +()-]+)?|suspect-classic|suspect-native(?:-\d+\.\d+\.\d+(?:[-.][a-z0-9]+)*)?)\.exe$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     static readonly Regex Package=new Regex(@"^(?:"+Brands+"|"+Aliases+")",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -484,7 +484,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.7.1");
+    internal static readonly Version Bundled=new Version("0.7.2");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
@@ -703,7 +703,7 @@ internal sealed class Window : Form {
     readonly List<Choice> options=new List<Choice>();
     int selected=-1;
     readonly Label path,campaign,summary,action;
-    readonly Button install,browse,uninstall;
+    readonly Button install,browse,uninstall,report;
     readonly ToolTip tips=new ToolTip();
     readonly List<string> paths;
     bool finished;
@@ -732,12 +732,17 @@ internal sealed class Window : Form {
         Copy("SETUP    /    "+Setup.Bundled+"    /    EXPERIMENTAL",278,30,423,36,18,Mint,true).TextAlign=ContentAlignment.MiddleRight;
         Copy("There may be bugs we haven't found yet. Back up your saves.",254,72,447,36,15,Text1).TextAlign=ContentAlignment.MiddleRight;
         Controls.Add(new Panel{Left=34,Top=126,Width=668,Height=1,BackColor=Muted});
-        Copy("Choose your runner",31,146,490,36,25,Text1,true);
+        Copy("Choose your runner",31,146,263,36,25,Text1,true);
+        report=Btn("Generate Support Report",303,141,246,39,Muted);
+        report.ForeColor=Mint;
+        report.AccessibleDescription="Create a local ZIP for the selected runner. Nothing is uploaded.";
+        tips.SetToolTip(report,report.AccessibleDescription);
+        report.Click+=delegate{if(selected<0)PickRunner(report,Report);else Report();};
         uninstall=Btn("Uninstall\u2026",561,141,140,39,Muted);
         uninstall.AccessibleName="Uninstall Perpetuity";
         uninstall.Click+=RemoveMod;
         tips.SetToolTip(uninstall,"Remove Perpetuity from the selected runner. Choose whether to keep your saves.");
-        Copy("Close the game and runner first. Select the copy you use to play.",33,188,678,27,16,Quiet);
+        Copy("Pick the runner you use to play. Close it before installing or uninstalling.",33,188,678,27,16,Quiet);
         choices=Btn("Select a runner",35,227,529,37,Muted);
         choices.TextAlign=ContentAlignment.MiddleLeft;choices.Padding=new Padding(10,0,32,0);
         choices.AutoEllipsis=true;choices.UseMnemonic=false; choices.AccessibleName="Detected runners";
@@ -747,19 +752,9 @@ internal sealed class Window : Form {
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using(var pen=new Pen(Quiet,2))e.Graphics.DrawLines(pen,new[]{new Point(x,16),new Point(x+6,22),new Point(x+12,16)});
         };
-        choices.Click+=delegate{
-            if(options.Count==0){Browse(choices,EventArgs.Empty);return;}
-            var menu=new ContextMenuStrip{Font=Face(16,false),ShowImageMargin=false,ShowCheckMargin=true};
-            for(int i=0;i<options.Count;i++){
-                int index=i;
-                var item=new ToolStripMenuItem(options[i].ToString().Replace("&","&&"));
-                item.ToolTipText=options[i].Folder;item.Checked=(index==selected);item.Padding=new Padding(7,6,14,6);
-                item.Click+=delegate{selected=index;Preview();};menu.Items.Add(item);
-            }
-            menu.Closed+=delegate{BeginInvoke((Action)(()=>menu.Dispose()));};
-            menu.Show(choices,new Point(0,choices.Height));
-        };
+        choices.Click+=delegate{PickRunner(choices,null);};
         browse=Btn("Browse\u2026",578,227,123,37,Muted);browse.Click+=Browse;
+        choices.TabIndex=0;browse.TabIndex=1;report.TabIndex=2;uninstall.TabIndex=3;
         path=Copy("",33,272,666,24,14,Quiet);
         campaign=Copy("",33,296,666,24,14,Quiet);
         Controls.Add(new Panel{Left=34,Top=323,Width=668,Height=1,BackColor=Muted});
@@ -821,6 +816,171 @@ internal sealed class Window : Form {
             selected=paths.FindIndex(p=>Runners.IC.Equals(p,dir));Preview();
         }
     }
+    void PickRunner(Button anchor,Action after){
+        if(busy||finished)return;
+        if(options.Count==0){
+            Browse(anchor,EventArgs.Empty);
+            if(selected>=0&&after!=null)after();
+            return;
+        }
+        var menu=new ContextMenuStrip{Font=Face(16,false),ShowImageMargin=false,ShowCheckMargin=true};
+        for(int i=0;i<options.Count;i++){
+            int index=i;
+            var item=new ToolStripMenuItem(options[i].ToString().Replace("&","&&"));
+            item.ToolTipText=options[i].Folder;item.Checked=(index==selected);item.Padding=new Padding(7,6,14,6);
+            item.Click+=delegate{
+                selected=index;Preview();
+                if(after!=null)BeginInvoke(after);
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed+=delegate{BeginInvoke((Action)(()=>menu.Dispose()));};
+        menu.Show(anchor,new Point(0,anchor.Height));
+    }
+    void Report(){
+        if(IsDisposed||busy||selected<0)return;
+        // Modal ownership freezes this exact selection. Reporting requires
+        // neither a working install nor a successful online update check.
+        using(var dialog=new ReportDialog(paths[selected]))dialog.ShowDialog(this);
+    }
+    internal sealed class ReportDialog : Form {
+        readonly string runner;
+        readonly Label title,location,status;
+        readonly TextBox path;
+        readonly Button choose,cancel;
+        System.Threading.CancellationTokenSource pending;
+        bool saved;
+        Label Line(string message,int top,int height,int size,Color color,bool bold=false){
+            var label=new Label{Text=message,Left=25,Top=top,Width=585,Height=height,
+                ForeColor=color,Font=Face(size,bold),UseMnemonic=false};
+            Controls.Add(label);
+            return label;
+        }
+        void LocationText(string heading,string value){
+            location.Text=path.AccessibleName=heading;
+            path.Text=value;
+            path.ScrollBars=TextRenderer.MeasureText(value,path.Font,new Size(path.Width,Int32.MaxValue),
+                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height>path.Height || value.Length>120
+                ?ScrollBars.Vertical:ScrollBars.None;
+            path.Select(0,0);
+            path.ScrollToCaret();
+        }
+        internal ReportDialog(string folder){
+            runner=folder;
+            Text="Perpetuity   \u00b7   Support report";
+            AutoScaleMode=AutoScaleMode.None;BackColor=Ink;ForeColor=Text1;Font=Face(16,false);
+            ClientSize=new Size(636,444);FormBorderStyle=FormBorderStyle.FixedDialog;
+            StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;MaximizeBox=MinimizeBox=false;
+            title=Line("Generate Support Report",19,38,25,Text1,true);
+            location=Line("",68,24,16,Mint,true);
+            path=new TextBox{Left=29,Top=95,Width=576,Height=45,Multiline=true,ReadOnly=true,
+                BorderStyle=BorderStyle.None,BackColor=Ink,ForeColor=Quiet,Font=Face(15,false),
+                TabIndex=2,AcceptsReturn=false};
+            Controls.Add(path);
+            LocationText("Selected runner",runner);
+            Line("In the ZIP",146,26,17,Text1,true);
+            Line("Runner, mod and VISE versions, Windows and hardware details, recent mod activity and available crash codes. Also includes VISE limits for memory, script size and storage, plus frame generation settings.",174,68,16,Quiet);
+            Line("Left out",247,26,17,Text1,true);
+            Line("Saves, usernames, file paths, raw logs, config files and memory dumps.",274,29,16,Quiet);
+            Controls.Add(new Panel{Left=29,Top=308,Width=576,Height=1,BackColor=Muted});
+            status=Line("Nothing is uploaded. Review the ZIP before you share it.",326,46,16,Mint);
+            cancel=new Button{Text="Cancel",Left=280,Top=375,Width=115,Height=45,
+                FlatStyle=FlatStyle.Flat,BackColor=Muted,Cursor=Cursors.Hand,TabIndex=1};
+            choose=new Button{Text="Choose location\u2026",Left=407,Top=375,Width=198,Height=45,
+                FlatStyle=FlatStyle.Flat,BackColor=Blue,Font=Face(16,true),Cursor=Cursors.Hand,TabIndex=0};
+            cancel.FlatAppearance.BorderSize=choose.FlatAppearance.BorderSize=0;
+            Controls.Add(cancel);Controls.Add(choose);
+            CancelButton=cancel;cancel.DialogResult=DialogResult.None;
+            AcceptButton=choose;
+            cancel.Click+=delegate{if(pending!=null)RequestCancel();else DialogResult=DialogResult.Cancel;};
+            choose.Click+=Choose;
+        }
+        void RequestCancel(){
+            if(pending.IsCancellationRequested)return;
+            cancel.Enabled=false;
+            status.Text="Cancelling\u2026";
+            pending.Cancel();
+        }
+        protected override void OnFormClosing(FormClosingEventArgs e){
+            if(pending!=null){
+                RequestCancel();
+                if(e.CloseReason==CloseReason.UserClosing){
+                    e.Cancel=true;
+                    DialogResult=DialogResult.None;
+                }
+            }
+            base.OnFormClosing(e);
+        }
+        async void Choose(object sender,EventArgs e){
+            if(saved){DialogResult=DialogResult.OK;return;}
+            if(pending!=null)return;
+            try{
+                string destination;
+                using(var picker=new SaveFileDialog{Title="Save a new Perpetuity support report",
+                    Filter="ZIP archive (*.zip)|*.zip",DefaultExt="zip",AddExtension=true,
+                    CheckPathExists=true,RestoreDirectory=true,OverwritePrompt=false,DereferenceLinks=false,
+                    FileName="Perpetuity-Support-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip"}){
+                    string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    if(Regex.IsMatch(profile,@"^[a-zA-Z]:\\"))picker.InitialDirectory=Path.Combine(profile,"Downloads");
+                    if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                    destination=picker.FileName;
+                }
+                await Generate(destination,SupportReport.Generate);
+            }catch(Exception){
+                if(!IsDisposed)Problem("Could not choose a location. Try a new ZIP name in a local folder.");
+            }
+        }
+        void Problem(string message){
+            status.ForeColor=Color.Salmon;
+            status.Text=message;
+        }
+        internal async Task Generate(string destination,Action<string,string,System.Threading.CancellationToken> export){
+            if(pending!=null||saved)return;
+            if(!String.Equals(Path.GetExtension(destination),".zip",StringComparison.OrdinalIgnoreCase)){
+                Problem("Choose a filename ending in .zip.");
+                return;
+            }
+            // Holding Enter after the Save dialog must not activate Cancel.
+            AcceptButton=null;
+            choose.Enabled=false;
+            path.Focus();
+            status.ForeColor=Quiet;
+            status.Text="Preparing a local ZIP\u2026";
+            bool cancelled=false;
+            using(var work=new System.Threading.CancellationTokenSource()){
+                pending=work;
+                try{
+                    await Task.Run(()=>export(runner,destination,work.Token),work.Token);
+                    if(IsDisposed)return;
+                    saved=true;
+                    title.Text="Support report saved";
+                    LocationText("Saved ZIP",destination);
+                    status.ForeColor=Mint;
+                    status.Text="Nothing was uploaded. Review the ZIP before attaching it to a bug report.";
+                    cancel.Visible=false;
+                    choose.Text="Done";
+                    CancelButton=choose;
+                    choose.DialogResult=DialogResult.OK;
+                }catch(OperationCanceledException){
+                    cancelled=true;
+                }catch(SupportReport.SelectionError problem){
+                    // Only display fixed validation text. I/O errors can contain private paths.
+                    if(!IsDisposed)Problem(problem.Message);
+                }catch(Exception){
+                    if(!IsDisposed)Problem("Could not save the report. Choose a new ZIP name in a writable local folder outside the game and runner.");
+                }finally{
+                    pending=null;
+                    if(!IsDisposed){
+                        cancel.Enabled=true;
+                        choose.Enabled=true;
+                        AcceptButton=choose;
+                        if(cancelled)DialogResult=DialogResult.Cancel;
+                        else choose.Focus();
+                    }
+                }
+            }
+        }
+    }
     internal sealed class RemoveDialog : Form {
         internal readonly RadioButton Keep,Full;
         internal readonly Button ConfirmRemoval;
@@ -854,12 +1014,12 @@ internal sealed class Window : Form {
             }
             Controls.Add(target);
             Keep=Option("Uninstall and keep my saves",
-                "Remove the mod and keep all Perpetuity campaigns, settings and backups. Reinstall in this same runner folder to continue.",119);
+                "Keep Perpetuity campaigns, settings, backups and local diagnostics. Reinstall in this runner folder to continue.",119);
             Full=Option("Full uninstall",
-                "Permanently delete this runner's Perpetuity campaigns, settings, automatic backups and legacy saves along with the mod.",205);
+                "Permanently remove the mod and this runner's Perpetuity campaigns, settings, automatic backups, legacy saves and local diagnostics.",205);
             Keep.Checked=true;
             Controls.Add(new Panel{Left=29,Top=299,Width=576,Height=1,BackColor=Muted});
-            Explain("Both options leave GTA Story saves, VISE, other mods, other runners and existing Setup backups alone.",26,313,49);
+            Explain("Both options keep GTA Story saves, VISE, other mods and runners, Setup backups and exported support ZIPs.",26,313,49);
             var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,Left=252,Top=375,Width=115,Height=45,
                 FlatStyle=FlatStyle.Flat,BackColor=Muted,Cursor=Cursors.Hand};
             ConfirmRemoval=new Button{Text="Uninstall and keep saves",DialogResult=DialogResult.OK,Left=379,Top=375,
@@ -884,21 +1044,21 @@ internal sealed class Window : Form {
             }
             var removal=new Uninstall(folder,full);
             if(removal.Count==0){
-                MessageBox.Show(this,full?"No Perpetuity files or saves found in this runner.":
-                    "No installed Perpetuity files found in this runner. Any saved campaigns are still in place.",
+                MessageBox.Show(this,full?"No Perpetuity files, saves or local diagnostics found in this runner.":
+                    "No installed Perpetuity files found in this runner. Any saved campaigns and local diagnostics remain.",
                     "Nothing to uninstall",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 return;
             }
             if(full && MessageBox.Show(this,
                 "Permanently remove Perpetuity and all its progress for this runner?\r\n\r\n"+folder+
-                "\r\n\r\nAll Perpetuity campaigns, settings and automatic backups in this folder will be deleted.\r\n"+removal.Campaign+
-                "\r\n\r\nIt also removes the older "+Uninstall.LegacySave+" if present. GTA Story saves stay in place. This cannot be undone.",
+                "\r\n\r\nAll Perpetuity campaigns, settings, automatic backups and local diagnostics in this folder will be deleted.\r\n"+removal.Campaign+
+                "\r\n\r\nIt also removes the older "+Uninstall.LegacySave+" if present. GTA Story saves and exported support ZIPs stay in place. This cannot be undone.",
                 "Delete Perpetuity saves?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             Busy(true);
             removal.Execute();
             summary.ForeColor=Mint;
-            summary.Text=full?"Perpetuity and its save data were removed from this runner.":
-                "Perpetuity was uninstalled. Your saves and settings are still here.\r\nReinstall in this runner folder to continue.";
+            summary.Text=full?"Perpetuity, its save data and its local diagnostics were removed from this runner.":
+                "Perpetuity was uninstalled. Your saves, settings and local diagnostics remain.\r\nReinstall in this runner folder to continue.";
             action.Text=removal.ParkReader?"Legacy slot reader disabled. Use this Setup to restore it on reinstall.":
                 "GTA Story saves, VISE and other mods are unchanged.";
             Finish();
@@ -910,6 +1070,7 @@ internal sealed class Window : Form {
         busy=on;
         choices.Enabled=browse.Enabled=check.Enabled=install.Enabled=runtimeChoice.Enabled=!on;
         uninstall.Enabled=!on&&!finished&&selected>=0;
+        report.Enabled=!on;
         UseWaitCursor=on;
     }
     async void Check(object sender,EventArgs e){
@@ -956,6 +1117,7 @@ internal sealed class Window : Form {
     }
     void Finish(){
         runtimeChoice.Visible=uninstall.Visible=false;
+        report.Left=701-report.Width;
         finished=true;install.Enabled=true;install.Text="Done";choices.Visible=browse.Visible=check.Visible=false;
         Copy(options[selected].ToString(),33,232,661,33,18,Text1,true);
         notes.Visible=false;status.ForeColor=Quiet;status.Text="Keep this installer for future updates. The EXE works on its own.";

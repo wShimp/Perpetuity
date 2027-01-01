@@ -1,3 +1,4 @@
+local duty=Duty or require("./duty")
 -- IDs are campaign identities, never entity handles. Cold links are consulted
 -- on a meeting, a death or the start of an interview, never by the HUD.
 local A=Archive or require("./archive")
@@ -16,7 +17,7 @@ function B.source(w,rt,transient,handle,uid,call,exists,norm)
     local s=rt.scene
     if s and s.hold and s.hold[h] then return false end
     local a=s and s.roster and s.roster[h]
-    if not a and rt.guard and rt.guard.h==h then a=rt.guard end
+    if not a then a=duty.byHandle(rt,h) end
     local v=rt.scouts
     if not a and v then
         if v.reserved and v.reserved.h==h then return false end

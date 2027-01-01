@@ -19,7 +19,7 @@ local function reset(t)
     t.chronicle=nil
     t.runs=nil
     t.funds={at=1}
-    t.gang=nil t.officer=nil t.order=nil t.raidOrder=nil
+    t.gang=nil t.officer=nil t.order=nil t.raidOrder=nil t.person=nil
     t.confirm=nil t.review=nil t.msg=nil t.gps=nil
 end
 local function inspect(t,key)
@@ -165,7 +165,7 @@ local function first(t,w,S,j)
     if not q then return end
     if not q.from then return S.crew.offer(w,j:lookup(q.uid)) end
     local p,at=S.crew.find(w,q.uid)
-    if p and at==q.from and not (S.guard and S.guard.active()==q.uid) then return p end
+    if p and at==q.from and not t.team.duty(S.guard,q.uid) then return p end
 end
 local function sameSite(w,S,C,i,owner)
     return w.bases[i] and w.bases[i].owner==owner and S.mapKnown(w,i)
@@ -390,7 +390,9 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
         if uid then a,from=M.find(w,uid)
         else a=M.offer(w,j:lookup(offer)) end
         if not a or (uid and from~=0) then t.msg="This assignment has changed."
-        elseif S.guard and S.guard.active()==a.uid then reset(t) inspect(t,"person") t.person=a.uid
+        elseif t.team.duty(S.guard,a.uid) then
+            reset(t) inspect(t,"person") t.person=a.uid
+            aim(ui,if t.team.duty(S.guard,a.uid)=="ready" then "cw:order1" else "cw:guard")
         else
             choose(t,w,S,a,from)
             t.review=nil t.confirm=nil
@@ -405,7 +407,7 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
         table.clear(t.pick) clearDetail(ui,t)
     elseif key:match("^person") then
         reset(t) t.detail="person" t.person=tonumber(key:match("%d+"))
-        aim(ui,"cw:guard")
+        aim(ui,if t.team.duty(S.guard,t.person)=="ready" then "cw:order1" else "cw:guard")
     elseif key:match("^officer") and t.gang then
         local n=tonumber(key:match("%d+"))
         if sameSite(w,S,C,n,t.gang) then t.officer=n t.order=nil end
@@ -473,7 +475,25 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
         local a,post=M.find(w,t.person or -1)
         if t.detail=="person" and (not a or post~=0) then t.msg="Choose an off-duty reserve." return true end
         local idx=tonumber(key:match("%d+"))
-        if key:match("^arm") and M.arms[idx] then
+        if t.detail=="person" and (t.who~=a.uid or t.duty~=t.team.duty(S.guard,a.uid)) then
+            t.confirm=nil t.msg="Their condition changed."
+        elseif key=="guard" and S.guard and a then
+            if t.duty=="spent" or t.duty=="treating" then return true end
+            local ok,msg=S.guard.request(a,t.down)
+            if ok and not t.duty then
+                local marked=inQueue(t,a.uid)
+                if marked then table.remove(t.pick,marked) end
+            end
+            t.confirm=nil t.msg=if ok and t.team.duty(S.guard,a.uid) then nil else msg
+        elseif t.duty and a then
+            local order=key:match("^order%d$") and t.orderRows and t.orderRows[idx]
+            if order then
+                t.confirm=nil
+                t.good,t.msg=t.team.issue(S,w,a,order,save)
+            end
+        elseif key=="suppressor" and a then
+            t.team.fit(t,M,w,a,save,t.fitKey)
+        elseif key:match("^arm") and M.arms[idx] then
             local ok
             if t.detail=="person" then
                 local cost=M.cost(a,idx)
@@ -490,12 +510,9 @@ function W.input(ui,w,S,C,j,rt,dx,dy,enter,back,save,refresh,dt)
         elseif key:match("^look") then
             local ok,msg=M.equip(w,a,"style",idx,save)
             t.confirm=nil t.msg=msg
-        elseif key=="release" and a and not (S.guard and S.guard.active()==a.uid) then
+        elseif key=="release" and a then
             if t.confirm~=a.uid then t.confirm=a.uid t.msg="Release "..name(S,a).."?" return true end
             if saveAction(t,save,M.release(w,a.uid)) then reset(t) end
-        elseif key=="guard" and S.guard and a and t.guard==S.guard.active() then
-            local ok,msg=S.guard.request(a,t.down)
-            t.confirm=nil t.msg=if ok and S.guard.active() then nil else msg
         end
     end
     return true
@@ -537,13 +554,18 @@ function W.view(v,ui,w,S,C,j,rt)
     local own=if type(t.detail)=="number" then t.detail else t.peek
     if own and not t.branches[own] then reset(t) own=nil end
     local guard=S.guard
-    t.guard=guard and guard.active()
-    t.pending=t.guard and guard.pending and guard.pending()
-    t.down=t.guard and guard.condition and guard.condition()=="down"
+    t.who=t.person
+    t.duty=t.team.duty(guard,t.person)
+    t.guard=t.duty and t.person
+    t.pending=t.duty=="calling"
+    t.down=t.duty=="down"
+    t.guards=t.team.count(guard)
     if t.detail=="person" then
         local q,at=S.crew.find(w,t.person)
-        if not q or at~=0 then reset(t) end
+        if not q or at~=0 then reset(t)
+        elseif t.duty=="ready" then t.orderRows=t.team.orders(S,q,t.orderRows) end
     end
+    if t.duty~="ready" then t.orderRows=nil end
     local f=data(w,S,C,t,t.gang or C.player)
     local a={t=t,gang=f,w=w,S=S,C=C,own=own,home=w.hq,warning=ui.routeWarning,rt=rt}
     v.teamWall=a
@@ -998,9 +1020,9 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
         if width(s,font)>span then font=if font==tag then names elseif font==regular then small else bold end
         label(s,x,y,span,c,font,align or .5)
     end
-    local function choice(k,s,x,y,span,color,font,marked,height)
+    local function choice(k,s,x,y,span,color,font,marked,height,hitHeight,hitWidth)
         local h=height or (if font==tag then 52 else 32)
-        local focus=hit(k,x,y-2,span,h)
+        local focus=hit(k,x,y-2,hitWidth or span,hitHeight or h)
         local c=if focus then gold elseif marked then tone else color or ivory
         text(s,x,y,span,c,font or bold)
         if focus or marked then
@@ -1022,8 +1044,9 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
         return true
     end
     local function pair(key,value,x,y,span)
-        text(key,x,y,span*.62,ivory,bold,0)
-        text(value,x+span*.56,y+1,span*.44,grey,regular,1)
+        local split=math.clamp(span-width(value,regular)-9,span*.50,span*.68)
+        text(key,x,y,split,ivory,bold,0)
+        text(value,x+split+7,y+1,span-split-7,grey,regular,1)
     end
     local function note(s,y,c) if s then paragraph(s,352,y,736,c or ivory,regular,25,2,.5) end end
     local function action(k,s,col,n,y,selected)
@@ -1037,7 +1060,8 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
     if crew.crest and Emblems then Emblems.preview(crew.crest,599,42,20,tone,rect,dot,line) end
     local hires=z.count..(if z.count==1 then " hire" else " hires")
     local show=a.canRecord and not t.detail and not t.order and not t.review and not t.confirm
-    text(#t.land..(if #t.land==1 then " site" else " sites").."    /    "..hires.."    /    "..z.reserves.." in reserve",322,79,if show then 554 else 780,grey,regular)
+    local guards=if t.guards>0 then "    /    "..t.guards..(if t.guards==1 then " guard" else " guards") else ""
+    text(#t.land..(if #t.land==1 then " site" else " sites").."    /    "..hires.."    /    "..math.max(0,z.reserves-t.guards).." in reserve"..guards,322,79,if show then 554 else 780,grey,regular)
     if show then choice("history",if a.record then "Back" else "History",886,73,200,tone,bold) end
     -- People remain beside their destinations even during a transfer.
     local function list(new,rows,y)
@@ -1051,11 +1075,13 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
             local mark=inQueue(t,q.uid)
             local lineY=y+64+(n-1)*43
             local courier=not new and S.runs and S.runs.busy(w,q.uid)
+            local duty=not new and t.team.duty(S.guard,q.uid)
             local title=(if courier then "Courier   /   " elseif mark then mark.."   " else "")..name(S,q)
             local span=if new then 276 else 228
+            if not mark and not courier then title=t.team.rosterName(title,span,bold,width) end
             choice((if new then "recruit" else "hire")..q.uid,title,24,lineY,span,
-                if t.guard==q.uid or courier then gold else ivory,names,mark)
-            if not new then choice("person"..q.uid,if t.guard==q.uid then (if t.down then "+" else "*") else "...",255,lineY,45,tone) end
+                if duty or courier then gold else ivory,names,mark)
+            if not new then choice("person"..q.uid,if duty then (if duty=="down" then "+" else "*") else "...",255,lineY,45,tone) end
         end
         if #rows>5 then choice(key.."All","+"..(#rows-5).."    "..(if new then "Recruits" else "Reserve"),27,y+280,273,grey) end
     end
@@ -1224,18 +1250,46 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
         if q then text(name(S,q),341,136,758,tone,tag) end
         if q and at==0 then
             local active=q.uid==t.guard
-            local duty=if t.pending then "On the way" elseif t.down then "Down" else "On duty"
+            local duty=if t.pending then "On the way" elseif t.duty=="ready" then "On duty" else "Down"
             local perk=t.team.perks[q.trait] or ""
             text((if active then duty.."     /     " else "")..q.trait.."      Trust "..q.trust.." / 5     Accuracy "..M.guardAim(q,w).."     Health "..M.guardHealth(q).."x",341,196,758,grey,regular)
             text(perk.."     /     "..cash(z.wage).." per cycle",341,224,758,ivory,regular)
-            if t.guard and not active then
-                text("Bodyguard already on duty",344,264,362,grey,regular)
+            if active then
+                if t.orderRows then
+                    local hint
+                    for n,order in ipairs(t.orderRows) do
+                        local x,y=344+(n-1)%2*376,266+math.floor((n-1)/2)*77
+                        local key=if order.cmd=="dismiss" then "guard" else "order"..n
+                        if order.disabled then text(order.label,x,y,367,grey,names)
+                        else choice(key,order.label,x,y,367,ivory,names,order.on,32,63) end
+                        text(if order.on==nil then order.note elseif order.on then "On" else "Off",x,y+33,367,if order.on then tone else grey,regular)
+                        if p.hover=="cw:"..key then hint=order.hint end
+                    end
+                    note(hint,489,grey)
+                elseif t.duty=="spent" or t.duty=="treating" then
+                    note(if t.duty=="spent" then "First aid used. Protect them until they recover. Death is permanent." else "Checking for recovery. Stay close and protect your bodyguard.",299)
+                else
+                    action("guard",if t.pending then "Cancel call" elseif t.down then "First aid" else "Dismiss bodyguard",1,1,288)
+                    if t.down then note("Down but alive. Get within 3.5 m on foot and use first aid. One attempt per call.",350) end
+                end
             else
-                action("guard",if not active then "Bring as bodyguard" elseif t.pending then "Cancel call" elseif t.down then "First aid" else "Dismiss bodyguard",1,2,264)
-            end
-            if not active then action("release",if t.confirm==q.uid then "Confirm release" else "Release",2,2,264) end
-            for k,s in ipairs(M.styles) do
-                action("look"..k,s,(k-1)%4+1,4,316+41*math.floor((k-1)/4),(q.style or (if w.crewDress==2 then #M.styles else 1))==k)
+                if t.guards>=2 then text("Two bodyguards on duty",344,264,362,grey,regular)
+                else action("guard","Bring as bodyguard",1,2,264) end
+                action("release",if t.confirm==q.uid then "Confirm release" else "Release",2,2,264)
+                for k,s in ipairs(M.styles) do
+                    action("look"..k,s,(k-1)%4+1,4,310+41*math.floor((k-1)/4),(q.style or (if w.crewDress==2 then #M.styles else 1))==k)
+                end
+                if M.suppressorQuote then
+                    local fit=M.suppressorQuote(w,q)
+                    t.fitKey=fit.key
+                    if fit.why then
+                        text("Suppressor",344,495,273,grey,bold)
+                        text(fit.why,617,498,479,grey,regular)
+                    else
+                        choice("suppressor",if t.confirm and t.confirm==fit.key then "Confirm" else fit.label,344,494,367,ivory,names,fit.selected,32,38,743)
+                        text(fit.weapon.."   /   "..(if fit.price>0 then cash(fit.price) else "Owned"),720,500,367,grey,regular)
+                    end
+                end
             end
         else
             local U=M.upgrades
@@ -1270,16 +1324,19 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
             end
             text("Bodyguard kits   /   "..hires,344,423,752,pink,bold)
         end
-        for k,item in ipairs(M.arms) do
-            if M.upgrades.included(w,k) then
-                text(item.label,344+(k-1)*188,if q then 428 else 462,179,grey,names)
-                text("Included",344+(k-1)*188,if q then 473 else 501,179,tone,regular)
-                continue
+        if not (q and t.duty) then
+            local y,priceY=if q then 408 else 462,if q then 448 else 501
+            for k,item in ipairs(M.arms) do
+                if M.upgrades.included(w,k) then
+                    text(item.label,344+(k-1)*188,y,179,grey,names)
+                    text("Included",344+(k-1)*188,priceY,179,tone,regular)
+                    continue
+                end
+                local cost=if q then M.cost(q,k) else M.kitQuote(w,k).price
+                local issued=k==1 and w.crewGear and w.crewGear>0
+                action("arm"..k,if issued then "Crew issue" else item.label,k,4,y,q and (q.arm or 1)==k)
+                text(if issued then M.upgrades.issued(w,M).label else cash(cost),344+(k-1)*188,priceY,179,grey,regular)
             end
-            local cost=if q then M.cost(q,k) else M.kitQuote(w,k).price
-            local issued=k==1 and w.crewGear and w.crewGear>0
-            action("arm"..k,if issued then "Crew issue" else item.label,k,4,if q then 428 else 462,q and (q.arm or 1)==k)
-            text(if issued then M.upgrades.issued(w,M).label else cash(cost),344+(k-1)*188,if q then 473 else 501,179,grey,regular)
         end
     elseif detail=="recruits" or detail=="reserves" then
         local new=detail=="recruits"
@@ -1290,10 +1347,14 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
             local q=rows[n]
             local y=155+(n-offset)*44
             local mark=inQueue(t,q.uid)
-            choice((if new then "row_recruit" else "row_hire")..q.uid,(if mark then mark.."  " else "")..name(S,q),343,y,310,ivory,names,mark)
+            local caption=if mark then mark.."  "..name(S,q) else t.team.rosterName(name(S,q),310,bold,width)
+            choice((if new then "row_recruit" else "row_hire")..q.uid,caption,343,y,310,ivory,names,mark)
             text(q.trait,659,y,156,grey,regular)
             if new then text(if q.originCrew=="Civilian" then "Local" else C.groups[q.originCrew].label,819,y,264,colors[q.originCrew] or grey,regular)
-            else choice("row_person"..q.uid,"Manage",827,y,218,tone) end
+            else
+                local duty=t.team.duty(S.guard,q.uid)
+                choice("row_person"..q.uid,if duty=="down" then "First aid" elseif duty=="ready" then "Orders" else "Manage",827,y,218,if duty then gold else tone)
+            end
         end
         if offset+7<#rows then choice("next","v",343,509,754,ivory,names) end
         if #rows==0 then note(if new then "No recruits yet" else "No available crew",291) end

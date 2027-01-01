@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- A two-car advance party, streamed only near the estimated raid route.
 -- All handles, seats, road probes and pending requests live on the visit.
 -- The campaign retains commitment, confirmed losses and a travelling boss UID.
@@ -72,7 +73,7 @@ local function route(c,v,d)
 end
 
 local function same(c,h,id)
-    if not h or h==c.rt.me or (c.rt.guard and h==c.rt.guard.h) or not c.exists(h) then return false end
+    if not h or h==c.rt.me or duty.byHandle(c.rt,h) or not c.exists(h) then return false end
     local model=c.call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
     return type(model)=="string" and model:upper()==id:upper()
 end

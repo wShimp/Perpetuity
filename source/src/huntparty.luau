@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- One search party per visit. Generated coordinates and handles stay
 -- local. Only confirmed guard losses follow the contract between visits.
 local security={
@@ -34,7 +35,7 @@ return function(C,NPC,rt,call,exists,dead,pos,walkable,log,tough,drives)
     local visitor,request
     local out,height,screenX,screenY=buffer.create(16),buffer.create(16),buffer.create(4),buffer.create(4)
     local function owned(h,model)
-        if not h or h==rt.me or (rt.guard and h==rt.guard.h) or not exists(h) then return false end
+        if not h or h==rt.me or duty.byHandle(rt,h) or not exists(h) then return false end
         local m=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
         return type(m)=="string" and m:upper()==model
     end

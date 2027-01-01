@@ -1,4 +1,4 @@
-PERPETUITY   /   0.7.1 EXPERIMENTAL
+PERPETUITY   /   0.7.2 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. The new SQLite campaign system needs testing in game.
@@ -276,6 +276,21 @@ Setup leaves existing frame_gen_compat choices alone. If the menu
 flashes or closes, check the VISE version, overlay and frame generation
 settings before changing your save or campaign.
 
+REPORT A CRASH OR FREEZE
+
+Open Setup before launching the game again if you can. Select the
+affected runner, click Generate Support Report, then Choose location.
+Save a new ZIP outside the runner and campaign folders. Review its
+three text files before sharing. Include the time, time zone and what
+you did just before the problem in your bug report.
+
+The plugin keeps up to 64 records per session for the latest three
+sessions on each runner. Setup summarizes these events, recent VISE
+activity, versions, selected settings, Windows and hardware details
+and available crash or hang codes. No saves, usernames, file paths,
+raw logs, configuration files or memory dumps go in the ZIP. Nothing
+is uploaded. A missing shutdown marker alone cannot confirm a crash.
+
 REMOVE PERPETUITY
 
 Close the game and runner. Open Setup, select the runner you use and
@@ -284,7 +299,7 @@ You can do this offline, even without the Files folder or working VISE.
 
   Uninstall and keep my saves (default)
     Removes the mod. Keeps this runner's campaigns, preferences, rotating
-    backups and old VISE save. Reinstall with this Setup in the same
+    backups, local diagnostics and old VISE save. Reinstall in the same
     runner folder to continue. If you used the legacy InPerpetuity.asi,
     Setup disables it as plugins\InPerpetuity.slot-reader.saved. Accept
     the prompt on reinstall to restore the verified release copy. Setup
@@ -293,14 +308,14 @@ You can do this offline, even without the Files folder or working VISE.
 
   Full uninstall
     Also permanently deletes all Perpetuity saves for the selected
-    runner, including linked campaigns, settings, automatic database
-    backups and scripts\.data\InPerpetuity.json. Check the runner and
-    campaign paths in the final prompt. Choose No to cancel. You can
-    use this option later if you previously kept your saves.
+    runner, including local diagnostics, linked campaigns, settings,
+    automatic backups and scripts\.data\InPerpetuity.json. Check the
+    runner and campaign paths in the final prompt. Choose No to cancel.
+    You can use this option later if you previously kept your saves.
 
 Both choices leave GTA Story Mode saves, other runners, VISE, vise.ini,
 other mods, shader caches and existing Setup backups alone. Separate
-copies you backed up yourself stay in place.
+copies you backed up yourself and exported support ZIPs stay in place.
 
 MANUAL REMOVAL
 

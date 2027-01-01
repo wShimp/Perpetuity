@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- Short, bounded sweeps along the optical axis. Never run in normal camera
 -- mode. Only keep a person near the reticle after consecutive observations.
 return function(call,rt,closest,exists,dead,pos,game,log)
@@ -90,10 +91,10 @@ return function(call,rt,closest,exists,dead,pos,game,log)
         -- two of the existing slots without increasing the probe budget.
         local rows=rt.actors or {}
         local party=rt.visit and rt.visit.actors or {}
-        local count=#rows+#party+(if rt.guard then 1 else 0)
+        local count=#rows+#party+(if rt.guards then #rt.guards elseif rt.guard then 1 else 0)
         for k=1,math.min(count,2) do
             local i=(side*2+k-1)%count+1
-            local actor=if i<=#rows then rows[i] else party[i-#rows] or rt.guard
+            local actor=if i<=#rows then rows[i] elseif i<=#rows+#party then party[i-#rows] else duty.at(rt,i-#rows-#party)
             if actor and not actor.down then consider(actor.h) end
         end
         -- Spend the probe budget along the optical axis.

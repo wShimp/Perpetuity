@@ -3133,13 +3133,109 @@ assert(math.abs(entities[h].z-player.z+.86)<.001,"spawn did not use the loaded f
 shows("Health 2.5x") shows("Maximum accuracy")
 assert(entities[h].max==250 and entities[h].hp==250 and not player.max and not player.hp)
 assert(entities[h].accuracy==100 and entities[h].loadouts==1 and not player.accuracy)
+-- Full pointer + controller path into the live bodyguard command handler.
+do
+    local unit=assert(S.guard.actor(first.uid))
+    choose("order1") assert(unit.waiting) sees("Follow")
+    choose("order1") assert(not unit.waiting) sees("Wait")
+    choose("order2") assert(unit.holdFire)
+    choose("order3") assert(unit.defensive)
+    choose("order4") assert(first.guardReturn and first.guardStance==3)
+    choose("order4") assert(not first.guardReturn and not first.guardStance)
+    choose("order2") choose("order3") assert(not unit.holdFire and not unit.defensive)
+    assert(not t.orderRows[5].glass and t.orderRows[5].disabled)
+end
 entities[h].hp=61
 choose("person"..second.uid)
-assert(t.person==second.uid and not target("guard"))
-sees("Bodyguard already on duty")
-assert(not S.guard.request(second))
-advance(4)
+assert(t.person==second.uid and target("guard") and not t.down)
+sees("Bring as bodyguard")
+-- A direct cancellation can free its slot before the next director tick.
+assert(S.guard.request(second) and S.guard.count()==2)
+assert(S.guard.request(second) and S.guard.count()==1 and not S.guard.active(second.uid))
 assert(S.guard.active()==first.uid and member==h and ids==initial+1 and boosts==1 and entities[h].hp==61)
+-- A menu call may already have scheduled an async creation. Let it drain.
+advance(1,"A")
+assert(t.pending and t.guard==second.uid and S.guard.count()==2)
+sees("Cancel call")
+assert(S.guard.pending(second.uid) and not S.guard.pending(first.uid))
+assert(S.guard.active(second.uid)==second.uid and S.guard.active(first.uid)==first.uid)
+-- The pair run uses the same F3 path and real asynchronous director as the
+-- solo regression. Extend only the mock native party from one seat to two.
+if ...=="pair" then
+    local base=fake.native.call
+    local joined={[h]=true}
+    local fade,wanted=false,0
+    fake.native.call=function(name,sig,...)
+        local a,b=...
+        if name=="CAMERA::IS_SCREEN_FADED_OUT" then return fade end
+        if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return wanted end
+        if name=="PED::GET_PED_GROUP_INDEX" then return if a==p or joined[a] then party else nil end
+        if name=="PED::IS_PED_GROUP_MEMBER" then return joined[a]==true and b==party end
+        if name=="PED::SET_PED_AS_GROUP_MEMBER" then
+            assert(a~=p and b==party and not joined[a])
+            joined[a]=true
+            return
+        end
+        if name=="PED::REMOVE_PED_FROM_GROUP" then
+            assert(a~=p and joined[a])
+            joined[a]=nil
+            return
+        end
+        local targetPed=if name=="MAP::BLIP_ADD_FOR_ENTITY" then b else a
+        -- Delegate the single-member fixture's native assertions for the
+        -- particular member addressed, including kit, health and markers.
+        member=if joined[targetPed] then targetPed else nil
+        return base(name,sig,...)
+    end
+    advance(6)
+    local aa,bb=S.guard.actor(first.uid),S.guard.actor(second.uid)
+    assert(aa and bb and aa.h==h and aa.h~=bb.h and S.guard.count()==2)
+    assert(joined[h] and joined[bb.h] and not joined[p] and not changedGroup)
+    assert(entities[h].hp==61 and entities[bb.h].hp==entities[bb.h].max)
+    assert(not S.crew.assign(w,second.uid,1) and not S.crew.release(w,second.uid))
+    local function shields(a,b)
+        local n,m=0,0
+        for _,mark in pairs(blips) do
+            if mark.entity==a then n+=1 elseif mark.entity==b then m+=1 end
+        end
+        assert(n==1 and m==1,"each guard needs exactly one marker")
+    end
+    shields(h,bb.h)
+    choose("order2") choose("order4")
+    assert(bb.holdFire and second.guardReturn and second.guardStance==1 and not first.guardReturn)
+    choose("person"..first.uid)
+    choose("order3") choose("order4")
+    assert(aa.defensive and first.guardReturn and first.guardStance==2 and not aa.holdFire)
+    tap("F3") advance(6)
+    assert(not view.open,"close F3 before transition")
+    fade=true advance(6) fade=false advance(3)
+    assert(S.guard.actor(first.uid)==aa and S.guard.actor(second.uid)==bb)
+    assert(entities[h].hp==61 and joined[bb.h])
+    mission=true advance(4)
+    assert(not next(joined) and not entities[h] and not entities[bb.h] and S.guard.count()==0)
+    assert(first.guardReturn and second.guardReturn)
+    wanted=1 mission=false advance(9)
+    assert(S.guard.count()==0 and not next(joined))
+    wanted=0 advance(18)
+    local left,right=S.guard.actor(first.uid),S.guard.actor(second.uid)
+    assert(left and right and left.h~=right.h and joined[left.h] and joined[right.h] and not changedGroup)
+    assert(left.defensive and not left.holdFire and right.holdFire and not right.defensive)
+    shields(left.h,right.h)
+    assert(S.guard.request(first) and not first.guardReturn and second.guardReturn)
+    advance(5)
+    assert(S.guard.count()==1 and S.guard.active()==second.uid and joined[right.h] and not joined[left.h])
+    assert(S.guard.request(second) and not next(joined) and not second.guardReturn)
+    advance(2)
+    assert(not S.guard.active() and not changedGroup and not findMarker("Bodyguard - "))
+    print("PASS paired F3 calls, independent orders, native party, brief fade, mission cleanup, wanted deferral and rejoin")
+    return
+end
+assert(target("guard"))
+advance(1,"A")
+advance(4)
+assert(S.guard.count()==1 and not S.guard.active(second.uid))
+assert(ids==initial+2 and not entities[string.format("%016d",ids)],"cancelled call leaked an actor")
+assert(S.guard.active()==first.uid and member==h and boosts==1 and entities[h].hp==61)
 assert(blips[shieldID]==shield,"bodyguard marker replaced while on duty")
 assert(not S.crew.assign(w,first.uid,1) and not S.crew.release(w,first.uid))
 tap("B")

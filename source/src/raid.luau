@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- A local raid has its own cast. Residents always defend the site. Keep
 -- quotas, losses and reinforcement timing in the campaign, never handles.
 -- Minimum attackers by site. tests/waves4.luau recomputes every tier from
@@ -417,7 +418,7 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call,factory)
             if h and (existing[h] or s.roster[h]) then wave:untrack(h) return end
             if rt.scene~=s or w.war~=war or s.wave~=wave then
                 -- Only discard an actor still owned by this canceled director.
-                if h and h~=rt.me and not (rt.guard and rt.guard.h==h)
+                if h and h~=rt.me and not duty.byHandle(rt,h)
                     and not (rt.scene and rt.scene.roster and rt.scene.roster[h])
                     and wave.peds and table.find(wave:peds(),h) and exists(h) and dead(h)==false
                     and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==false

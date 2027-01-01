@@ -1,8 +1,8 @@
-# Perpetuity 0.7.1 Experimental
+# Perpetuity 0.7.2 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
-See INSTALL.txt for setup. This experimental version may have undiscovered bugs. Back up your Story Mode saves and the runner’s `scripts/.data` folder together. For testing, use a separate Story slot with **Per save** selected. The game keeps running with the menu open.
+See INSTALL.txt for setup. This experimental version may have undiscovered bugs. Back up your Story Mode saves, the runner’s `scripts/.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` together. For testing, use a separate Story slot with **Per save** selected. The game keeps running with the menu open.
 
 ## From Perpetuity Extended
 
@@ -39,6 +39,20 @@ If VISE stops a menu draw, Perpetuity switches to a standby renderer. If the ent
 In **Options → System → Language**, press Enter, choose **English**, **Français** or **Español** with Left and Right, then press Enter to apply. Menus, conversations, alerts, news and John Dog’s letters follow the campaign language. Names, older records and text without a translation may still appear in English.
 
 In **Options → System → Check for updates**, press Enter or the controller confirm button to compare your version with the latest public Windows release and preview its notes. You can keep playing while it checks GitHub. If an update is available, close GTA and your runner. In Setup 0.5.14 or later, choose **Check for updates**, approve the Setup update and restart if prompted, then choose the mod update. Setup downloads the files for you.
+
+## Report a crash or freeze
+
+1. Open Setup soon after the problem, ideally before restarting the game. Select the runner you were playing on.
+2. Click **Generate Support Report → Choose location…** and save a new ZIP outside the runner and campaign folders. You can do this offline.
+3. Read the three text files before you share them. If you choose to send the ZIP with a bug report, include the approximate time and time zone, what you were doing just before it happened and whether you can reproduce it.
+
+The storage plugin keeps up to three sessions per runner, each with up to 64 records. These cover events such as opening a menu, starting a raid, saving and script errors. A missing shutdown marker can also mean you closed the runner by force. It doesn't identify the cause.
+
+- **summary.txt** lists available versions, file checks, selected VISE limits and frame generation settings, Windows and hardware details, plus up to three matching Windows errors or hangs from the last seven days.
+- **sessions.txt** shows recorded events in order with UTC times and, when available, the Perpetuity script and line where an error occurred.
+- **activity.txt** summarizes recognized events from the end of the VISE log. It can help even when the recorder was unavailable.
+
+Setup leaves out saves, usernames, file paths, raw logs, configuration files and memory dumps. Nothing uploads automatically. Keeping saves during uninstall keeps the local diagnostics too. Full uninstall clears them for that runner. Delete exported ZIPs yourself when you’re done.
 
 ## Campaign saving
 
@@ -239,11 +253,20 @@ Contract fees scale with story progress. The quoted fee stays fixed once John se
 
 ## Bring a bodyguard
 
-Open **Crew → Reserve**, choose **Manage** beside a hire, then select **Bring as bodyguard**. A mint shield marks your companion. A gold shield with a cross means they are down. Stand within 3.5 m on foot, select their name in **Reserve** and choose **First aid**. You get one attempt per call.
+Open **F3 → Crew → Roster** in Classic or **F3 → Crew → Reserve** in Experimental. Choose an off-duty hire, then **Manage → Bring as bodyguard**. Repeat for a second hire. Each has their own call, shield, Trust and first-aid attempt. A mint shield marks a companion. If the shield turns gold with a cross, stand within 3.5 m on foot, select that hire again and choose **First aid**. You can still call the second guard while the first needs help.
 
-If the game takes a moment to register a recruit, the call waits for that person. A friendly recruit can still follow you when there’s no party slot.
+Select the active hire for their orders in either F3 layout.
 
-If your bodyguard falls behind on foot, they’ll jog to catch up as soon as they’re free to move. The long-distance teleport still works if you get separated.
+- **Wait** keeps that person in place. **Follow** brings them back. A following guard can match your crouch and sneak on foot when free to move.
+- **Defensive only** makes a guard ignore passing rivals until there’s an attack. Regular duty keeps the usual rival response. **Hold fire** takes priority over both.
+- **Rejoin after load** remembers the hire and their firing orders in this campaign. It waits for safe free roam on foot. A waiting position, car and seat are temporary. **Dismiss bodyguard** clears the assignment.
+- **Lower window** and **Raise window** control the window next to that passenger in a supported seat. The two guards reserve different seats. A two-seat bike only has room for one passenger.
+
+Guards can respond to attacks from vehicles and attempts to pull you out of a car. A police pursuit alone won’t order them to fire. Guards can defend against an officer who actually attacks. The game still controls pathfinding and some reactions.
+
+For a suppressor, choose an off-duty reserve and equip an AZ1200, VF5 or Duke 556. **Buy suppressor** costs $250 from crew reserves for that hire and weapon. Once bought, removing and refitting it is free. It goes on their issued gun when deployed. If you recall someone already out in the world, they keep their current equipment. If the game refuses a component, the purchase stays in their kit.
+
+If the game takes a moment to register a recruit, the call waits for that person. A friendly recruit can still follow you when there’s no party slot. A guard who falls behind on foot can jog to catch up once free to move.
 
 Your crew can respond to a nearby attacker while your weapon is holstered. Your active bodyguard is excluded from hostage selection where the game supports it. If a robbery still makes them surrender, they can recover on foot when able to move. When a contract or reunion ends, fallen people can stay for up to 90 seconds after cleanup before the game takes over. Leaving the area or reaching the 16-body limit can return them to the game sooner.
 

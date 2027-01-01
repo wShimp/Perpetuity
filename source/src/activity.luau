@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- Short, stationary routines for the two director posts at an occupied site.
 -- These are VISE 0.9.1 scenario catalog names for 1.0.2.1. Only use gestures
 -- which do not assume a particular workbench, vehicle, wall or weapon.
@@ -40,7 +41,7 @@ local function posted(p,s,rt)
     return p.onDuty and p.owner==s.owner and p.site==s.i and s.roster[h]==p
         and not (p.resident or p.staff or p.transferred or p.arrived or p.reinforcement)
         and not (p.down or p.killed or p.prone or p.against or p.intruder or p.calm)
-        and h~=rt.me and not (rt.guard and rt.guard.h==h)
+        and h~=rt.me and not duty.byHandle(rt,h)
         and ((p.role=="head" and h==rt.focus and p.identity and p.identity.uid==s.uid)
             or (p.role=="guard" and h~=rt.focus))
 end

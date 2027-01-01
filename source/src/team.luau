@@ -13,6 +13,16 @@ local status={"Under raid","Raid due","Vacant","Home"}
 local function name(S,p)
     return if S.displayName then S.displayName(p) else p.name
 end
+-- Keep surnames recognizable in a short roster column. The title and
+-- every selection still use the full name and the original identity.
+function Team.rosterName(s,span,font,width)
+    if #s<=16 or width(s,font)<=span then return s end
+    local first,last=s:match("^(%S+)%s+.-(%S+)$")
+    if not first then return s end
+    local both=first.." "..last
+    if both~=s and width(both,font)<=span then return both end
+    return first:match("^.[\128-\191]*")..". "..last
+end
 local perks={
     Bold="Maximum accuracy",
     Cautious="Takes half damage",
@@ -29,6 +39,74 @@ Team.management=outlook
 local function personal(p,w,M)
     return p.style or (if w.crewDress==2 then #M.styles else 1)
 end
+-- Both layouts display and commit a specific hire's intent. A delayed
+-- first aid input must never become a dismissal (or switch people).
+function Team.duty(g,id)
+    if not g or not id or g.active(id)~=id then return nil end
+    if g.pending and g.pending(id) then return "calling" end
+    return (g.condition and g.condition(id)) or "ready"
+end
+function Team.count(g)
+    return if g and g.count then g.count() elseif g and g.active() then 1 else 0
+end
+local states={calling="On the way",down="Down   /   First aid",spent="Down   /   Aid used",treating="Receiving first aid",ready="On duty"}
+function Team.orders(S,p,prior)
+    local a=S.guard.actor and S.guard.actor(p.uid)
+    if not a then return end
+    local glass=S.guard.window and S.guard.window(p.uid)
+    local car=a.ride and a.ride.car
+    local seat=a.ride and a.ride.seat
+    -- Avoid allocating the order rows again on every wall frame.
+    if prior and prior.actor==a and prior.waiting==a.waiting and prior.holdFire==a.holdFire
+        and prior.defensive==a.defensive and prior.returning==p.guardReturn
+        and prior.glass==glass and prior.car==car and prior.seat==seat then return prior end
+    return {
+        actor=a,waiting=a.waiting,holdFire=a.holdFire,defensive=a.defensive,
+        returning=p.guardReturn,glass=glass,car=car,seat=seat,
+        {cmd=if a.waiting then "follow" else "wait",label=if a.waiting then "Follow" else "Wait",
+            note=if a.waiting then "Waiting here" else "Following you",
+            hint="Wait keeps this guard here. Follow brings them back to you."},
+        {cmd="hold",label="Hold fire",on=a.holdFire==true,note="Keep weapons down",
+            hint="Hold fire stops this guard from shooting. Turn it off to resume their usual orders."},
+        {cmd="defensive",label="Defensive only",on=a.defensive==true,note="Respond to attacks only",
+            hint="Ignore passing rivals until someone attacks. Hold fire takes priority."},
+        {cmd="persist",label="Rejoin after load",on=p.guardReturn==true,note="Remember this assignment",
+            hint="Call this guard again when you load this campaign. Dismissing them cancels it."},
+        {cmd="window",label=if glass==nil then "Passenger window" elseif glass then "Raise window" else "Lower window",
+            note=if glass==nil then "Car seat required" else "This passenger only",
+            disabled=glass==nil,car=car,seat=seat,glass=glass,
+            hint="Use the window beside this guard in a supported passenger seat."},
+        {cmd="dismiss",label="Dismiss bodyguard",note="Return to reserve",
+            hint="End this assignment. You can call them again from the roster."},
+    }
+end
+function Team.issue(S,w,p,order,save)
+    if order.disabled or Team.duty(S.guard,p.uid)~="ready" then return false,"Their condition changed." end
+    local cmd=order.cmd
+    if cmd=="window" then
+        local a=S.guard.actor(p.uid)
+        local ride=a and a.ride
+        if not ride or ride.car~=order.car or ride.seat~=order.seat or S.guard.window(p.uid)~=order.glass then
+            return false,"Passenger seat changed."
+        end
+    end
+    if cmd=="dismiss" then return S.guard.request(p,false) end
+    if cmd=="persist" then return S.crew.persist(w,p,save) end
+    return S.guard.command(p.uid,cmd)
+end
+function Team.fit(t,M,w,p,save,key)
+    local q=M.suppressorQuote(w,p)
+    t.good=false
+    if q.why then t.confirm=nil t.msg=q.why return end
+    if key~=q.key then t.confirm=nil t.msg="Kit or reserves changed. Review the price." return end
+    if q.price>0 and t.confirm~=q.key then
+        t.confirm=q.key
+        t.msg="Buy suppressor   /   "..q.weapon.."   /   $"..q.price.."?"
+        return
+    end
+    t.confirm=nil
+    t.good,t.msg=M.suppressor(w,p,q.key,save)
+end
 local function refresh(t,w,S,C,journal,selectId)
     local M=S.crew
     local rows={}
@@ -38,22 +116,31 @@ local function refresh(t,w,S,C,journal,selectId)
     end
     if t.posting then
         local p,at=M.find(w,t.posting)
-        if not p then t.posting=nil t.tab=2 t.at=1 end
+        local status=Team.duty(S.guard,t.posting)
+        if not p or status and status~="ready" or (status=="ready")~=(t.orders==true) then
+            selectId=t.posting t.posting=nil t.orders=nil t.tab=2 t.at=1 p=nil
+        end
         if p then
             local sites=S.command(w,C.player)
             local function post(i)
                 if i and i~=at then table.insert(rows,{id=i,p=p,site=i,from=at,prior=w.bases[i].head.uid}) end
             end
-            if at==0 and S.guard then
+            if t.orders then
+                t.orderRows=Team.orders(S,p,t.orderRows)
+                for n in ipairs(t.orderRows or {}) do
+                    table.insert(rows,{id=-n,p=p,site=0,from=0,order=n})
+                end
+            elseif at==0 and S.guard then
                 -- From the default assignment, Up calls the guard and Down
                 -- reaches their gear, even with every operation under control.
                 table.insert(rows,{id=-1,p=p,site=0,from=0,duty=true})
                 post(sites[1])
                 table.insert(rows,{id=-2,p=p,site=0,from=0,key="style",pick=personal(p,w,M)})
                 table.insert(rows,{id=-3,p=p,site=0,from=0,key="arm",pick=p.arm or 1})
+                if M.suppressorQuote then table.insert(rows,{id=-4,p=p,site=0,from=0,fit=true}) end
                 for n=2,#sites do post(sites[n]) end
             else for _,i in ipairs(sites) do post(i) end end
-            table.insert(rows,{id=0,p=p,site=0,from=at})
+            if not t.orders then table.insert(rows,{id=0,p=p,site=0,from=at}) end
         end
     end
     if not t.posting then
@@ -86,13 +173,13 @@ local function refresh(t,w,S,C,journal,selectId)
                     table.insert(rows,{id=id,site=i,kind=kind,p=p,prior=head.uid,from=from or 0})
                 end
                 for _,r in ipairs(roster) do
-                    if r.site==0 and (not S.guard or S.guard.active()~=r.person.uid) then
+                    if r.site==0 and not Team.duty(S.guard,r.person.uid) then
                         option(r.person.uid,"Assign",r.person)
                     end
                 end
                 if t.operation then
                     for _,r in ipairs(roster) do
-                        if r.site>0 and r.site~=i and (not S.guard or S.guard.active()~=r.person.uid) then
+                        if r.site>0 and r.site~=i and not Team.duty(S.guard,r.person.uid) then
                             option(r.person.uid,"Assign",r.person,r.site)
                         end
                     end
@@ -152,7 +239,7 @@ function Team.back(t)
         return true
     end
     if not t.posting then return false end
-    t.posting=nil t.at=t.prior or 1 t.msg=nil t.seq=nil
+    t.posting=nil t.orders=nil t.at=t.prior or 1 t.msg=nil t.seq=nil
     return true
 end
 function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
@@ -228,10 +315,18 @@ function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
             selectId=t.posting
             if not p or at~=r.from or (r.site>0 and w.bases[r.site].head.uid~=r.prior) then
                 msg="This assignment has changed."
-            elseif S.guard and S.guard.active()==p.uid then
+            elseif r.order then
+                if not r.action or r.action.disabled then return end
+                ok,msg=Team.issue(S,w,p,r.action,save)
+                if r.action.cmd~="dismiss" or not ok then t.good,t.msg=ok,msg return end
+            elseif Team.duty(S.guard,p.uid) then
                 msg="Dismiss this bodyguard first."
             elseif r.duty then
+                if Team.count(S.guard)>=2 then t.good=false t.msg="Two bodyguards on duty" return end
                 ok,msg=S.guard.request(p)
+            elseif r.fit then
+                Team.fit(t,M,w,p,save,r.fitKey)
+                return
             elseif r.key then
                 local price=if r.key=="arm" then M.cost(p,r.pick) else 0
                 if price>0 and t.confirm~=r then
@@ -252,7 +347,7 @@ function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
             else
                 ok,msg=M.release(w,p.uid)
             end
-            if ok then t.posting=nil t.at=t.prior end
+            if ok then t.posting=nil t.orders=nil t.at=t.prior end
         elseif t.tab==1 then
             local cost=M.budget(w)
             if t.confirm~=r.id or t.seq~=w.seq then
@@ -273,18 +368,17 @@ function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
         elseif t.tab==2 then
             local p,at=M.find(w,r.id)
             if not p or at~=r.site then msg="This assignment has changed."
-            elseif t.active==r.id then
-                -- Never let a delayed recovery turn a first-aid press into dismissal.
-                if not S.guard or S.guard.active()~=r.id then msg="Bodyguard duty ended."
-                else
-                    ok,msg=S.guard.request(p,t.aidId==r.id)
-                    if ok and t.aidId==r.id then msg=nil end
-                end
+            elseif r.status~=Team.duty(S.guard,r.id) then msg="Their condition changed."
+            elseif r.status and r.status~="ready" then
+                if r.status~="down" and r.status~="calling" then return end
+                ok,msg=S.guard.request(p,r.status=="down")
+                if ok and r.status=="down" then msg=nil end
             else
+                t.orders=r.status=="ready"
                 t.posting=r.id t.prior=t.at t.at=1 t.msg=nil
                 refresh(t,w,S,C,journal)
                 -- Keep the first operation preselected for a two-press assignment.
-                if t.rows[1].duty and t.rows[2].site>0 then t.at=2 end
+                if t.rows[1] and t.rows[1].duty and t.rows[2].site>0 then t.at=2 end
                 return
             end
             selectId=r.id
@@ -302,7 +396,7 @@ function Team.input(t,w,S,C,journal,dx,dy,enter,save,refreshIdentity)
             elseif r.kind=="Assign" then
                 local p,at=M.find(w,r.id)
                 if not p or at~=r.from then msg="This assignment has changed."
-                elseif S.guard and S.guard.active()==r.id then msg="Dismiss this bodyguard first."
+                elseif Team.duty(S.guard,r.id) then msg="Dismiss this bodyguard first."
                 else ok,msg=M.assign(w,r.id,i) end
             elseif r.kind=="Recall" then ok,msg=M.recall(w,i)
             else ok,msg=M.home(w,i) end
@@ -347,24 +441,34 @@ end
 function Team.view(v,t,w,S,C,journal)
     local cursor=t.cursor
     t=t.preview or t
-    local active=S.guard and S.guard.active()
-    if t.seq~=w.seq or t.active~=active or t.tab==3 and (t.raid~=(w.war and w.war.site) or t.plan~=(w.plan and w.plan.site)) then
+    local g=S.guard
+    local active=g and g.active()
+    local guards=Team.count(g)
+    local second
+    if guards>1 then
+        -- A guard may still be en route while the other is already here.
+        if t.second and t.second~=active and g.active(t.second)==t.second then second=t.second
+        else
+            local ids=g.ids()
+            second=if ids[1]==active then ids[2] else ids[1]
+        end
+    end
+    local duty=Team.duty(g,t.posting)
+    if t.seq~=w.seq or t.active~=active or t.second~=second or t.orders and duty~="ready" or t.tab==3 and (t.raid~=(w.war and w.war.site) or t.plan~=(w.plan and w.plan.site)) then
         local row=t.rows[t.at]
         if t.seq~=w.seq or not active then t.msg=nil end
-        t.active=active
+        t.active=active t.second=second
         refresh(t,w,S,C,journal,t.restore or row and row.id)
         t.restore=nil
     end
     local M=S.crew
     local r=t.rows[t.at]
-    local state=active and S.guard.condition and S.guard.condition()
-    if active and S.guard.pending and S.guard.pending() then state="calling" end
-    if state~=t.guardState and r and r.id==active and t.tab==2 and not t.posting then t.msg=nil end
-    t.guardState=state
-    t.aidId=if state=="down" then active else nil
+    t.orderRows=if t.orders and r then Team.orders(S,r.p,t.orderRows) else nil
+    local state=r and t.tab==2 and not t.posting and Team.duty(g,r.id)
+    if r and r.status and r.status~=state then t.msg=nil end
     local a={name=C.groups[C.player].label,tab=t.tab,cursor=cursor,posting=t.posting,rows={},n=#t.rows,at=t.at,
         count=t.total.." / "..t.limit,home=w.hq and C.sites[w.hq].label,
-        msg=t.msg,good=t.good and not t.confirm,confirm=t.confirm,active=active,wait=M.homeWait(w)}
+        msg=t.msg,good=t.good and not t.confirm,confirm=t.confirm,active=active,guards=guards,orders=t.orders,wait=M.homeWait(w)}
     a.crest=C.groups[C.player].crest a.tint=C.groups[C.player].tint
     v.team=a a.manage=t.manage and C.sites[t.manage].label a.operation=t.operation
     v.back=if t.confirm then "Cancel" elseif t.operation then "Actions" elseif t.posting then "Roster" elseif t.manage then "Assignments" elseif t.tab==6 and not t.cursor then "Crew" else "Wall"
@@ -414,10 +518,21 @@ function Team.view(v,t,w,S,C,journal)
                 row.rate=M.output(w,i,p)
             end
         elseif t.posting or t.tab==3 then
-            if u.duty then
+            if u.order then
+                local order=t.orderRows[u.order]
+                u.action=order
+                row.label=order.label row.note=order.note
+                if order.on~=nil then row.tag=if order.on then "On" else "Off" end
+            elseif u.fit then
+                local q=M.suppressorQuote(w,p)
+                u.fitKey=q.key u.quote=q
+                row.label=if q.why then "Suppressor" else q.label
+                row.note=q.why or q.weapon
+                row.tag=if q.why then nil elseif q.price>0 then "$"..q.price elseif q.selected then "On" else "Off"
+            elseif u.duty then
                 row.label="Bring as bodyguard"
-                row.tag=if active then "BUSY" else "RESERVE"
-                row.note=if active then "Dismiss your current bodyguard first" else "Wages stay at $"..M.budget(w).wage.." per cycle"
+                row.tag=guards.." / 2"
+                row.note=if guards>=2 then "Two bodyguards on duty" else "Wages stay at $"..M.budget(w).wage.." per cycle"
             elseif u.key then
                 local style=u.key=="style"
                 row.label=if style then "Appearance" else "Bodyguard weapon"
@@ -439,10 +554,11 @@ function Team.view(v,t,w,S,C,journal)
         elseif u.localStaff then
             row.label=name(S,p) row.tag="Foreman" row.note=C.sites[i].label row.owner=C.player
         else
-            row.label=name(S,p) row.tag=if p.uid==active then "BODYGUARD" else p.trait
+            u.status=Team.duty(g,p.uid)
+            row.label=name(S,p) row.tag=if u.status then "BODYGUARD" else p.trait
             if t.tab==2 then
                 local _,extra=M.role(p)
-                if p.uid~=active then
+                if not u.status then
                     row.tag=if i>0 then "MANAGER" else "RESERVE"
                     if i==0 then row.detail=p.trait end
                 end
@@ -450,8 +566,7 @@ function Team.view(v,t,w,S,C,journal)
             end
             row.note=if t.tab==1 then (if p.originCrew=="Civilian" then "Local" else C.groups[p.originCrew].label)
                 elseif i>0 then C.sites[i].label..(if i==w.hq then "   /   Home" else "")
-                elseif p.uid==active then (if state=="down" then "Down   /   First aid" elseif state=="spent" then "Down   /   Aid used"
-                    elseif state=="treating" then "Receiving first aid" elseif state=="calling" then "On the way" else "On duty") else "Reserve"
+                else states[u.status] or "Reserve"
             if t.tab==2 and S.runs and S.runs.busy(w,p.uid) then
                 row.tag="BUSY" row.note="On delivery" row.detail="Courier"
             end
@@ -494,7 +609,17 @@ function Team.view(v,t,w,S,C,journal)
     if t.manage and r.kind~="Home" then
         a.compare=comparison(w,S,C,p,if r.kind=="Recall" then 0 else i,if r.kind=="Recall" then i else r.from)
         v.primary=if t.confirm then "Confirm" else r.kind
+    elseif r.order then
+        a.guardChoice=true a.aim=M.guardAim(p,w)
+        a.hint=r.action.hint
+        v.primary=if r.action.disabled then nil elseif r.action.on~=nil then (if r.action.on then "Turn off" else "Turn on") else r.action.label
+    elseif r.fit then
+        a.guardChoice=true a.aim=M.guardAim(p,w)
+        local q=r.quote
+        a.hint=q.why or "Use crew reserves to buy a suppressor for this hire and weapon."
+        v.primary=if q.why then nil elseif t.confirm then "Confirm" elseif q.price>0 then "Buy $"..q.price else q.label
     elseif r.key then
+        a.adjustable=true
         a.guardChoice=true a.aim=M.guardAim(p,w)
         if r.key=="style" then
             a.hint="Left / Right to choose. Crew look follows Style. Original restores this recruit's saved appearance on their next call or assignment."
@@ -506,9 +631,9 @@ function Team.view(v,t,w,S,C,journal)
         end
     elseif r.duty then
         a.guardChoice=true a.aim=M.guardAim(p,w)
-        a.hint=if active then "Dismiss your current bodyguard before calling another."
-            else "Bring one reserve with you. Complete a contract together to earn Trust. Death is permanent."
-        if not active then v.primary="Bring as bodyguard" end
+        a.hint=if guards>=2 then "Dismiss one guard before calling another."
+            else "Bring up to two reserves. Complete a contract together to earn Trust. Death is permanent."
+        if guards<2 then v.primary="Bring as bodyguard" end
     elseif t.posting then
         if i>0 or r.from>0 then a.compare=comparison(w,S,C,p,i,r.from) end
         if i>0 then
@@ -522,19 +647,19 @@ function Team.view(v,t,w,S,C,journal)
             else "Recruits start in reserve. Only managers raise site income."
         v.primary=if t.confirm then "Sign $"..a.budget.signing else "Review offer"
     elseif t.tab==2 then
-        a.deployed=p.uid==active
+        a.deployed=state~=nil
         a.aim=M.guardAim(p,w)
         if not a.deployed then state=nil end
         a.hint=if state=="down" then "Down but alive. Get within 3.5 m on foot and use first aid. One attempt per call."
             elseif state=="calling" then "Joining you in free roam. Give them room to arrive."
             elseif state=="treating" then "Checking for recovery. Stay close and protect your bodyguard."
             elseif state=="spent" then "First aid used. Protect them until they recover. Death is permanent."
-            elseif a.deployed then "On duty. Finish a contract together to earn Trust. Death is permanent."
+            elseif a.deployed then "Issue orders or dismiss this guard. Complete a contract together to earn Trust."
             elseif i~=0 then "You hired this manager to run "..C.sites[i].label..". They earn wages and build Trust. Recall them for bodyguard duty."
             else "Choose Manage to assign a site, change their look or weapon, or call them as a bodyguard."
         if state=="down" then v.primary="First aid"
         elseif state=="calling" then v.primary="Cancel call"
-        elseif a.deployed and not state then v.primary="Dismiss bodyguard"
+        elseif a.deployed and state=="ready" then v.primary="Orders"
         elseif not a.deployed then v.primary="Manage" end
     else
         local head=w.bases[i].head
@@ -550,7 +675,7 @@ function Team.view(v,t,w,S,C,journal)
         a.managerTrust=not head.due and head.trust
         a.defense=M.defense(w,i)+M.personal(w,head,true)
         a.inReserve=0
-        for _,q in ipairs(w.crew or {}) do if q.uid~=active then a.inReserve+=1 end end
+        for _,q in ipairs(w.crew or {}) do if not Team.duty(g,q.uid) then a.inReserve+=1 end end
         if not t.manage then v.primary="Manage site"
         elseif not a.block then v.primary=if w.hq then "Move Home" else "Set Home" end
     end

@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- Reinforcements must belong to the current defenders. People resolves
 -- faction models, previously seen members and GTA's own faction labels.
 local raid={}
@@ -83,7 +84,7 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
     if n%4==0 and (rt.x-c.x)^2+(rt.y-c.y)^2<radius^2 then x,y,z=rt.x,rt.y,rt.z end
     local checked={}
     local function member(h)
-        if not h or checked[h] or h==rt.me or s.roster[h] or (rt.guard and rt.guard.h==h)
+        if not h or checked[h] or h==rt.me or s.roster[h] or duty.byHandle(rt,h)
             or (rt.outside and rt.outside[h]) or not exists(h) or dead(h)~=false then return end
         checked[h]=true
         local u,v,q=pos(h)
@@ -163,7 +164,7 @@ function raid.advance(w,s,rt,call,pos,engage)
     s.assaultAt=w.t+.44
     local attack,defend={},{}
     for _,p in ipairs(rt.actors) do
-        if p.down or p.unknown or p.prone or p.killed or s.roster[p.h]~=p or p.h==rt.me or (rt.guard and p.h==rt.guard.h) then continue end
+        if p.down or p.unknown or p.prone or p.killed or s.roster[p.h]~=p or p.h==rt.me or duty.byHandle(rt,p.h) then continue end
         if p.role=="raider" then
             if p.owner==s.owner or (s.battle and p.owner~=s.battle) then continue end
         elseif p.owner~=s.owner then continue end
@@ -247,7 +248,7 @@ function raid.advance(w,s,rt,call,pos,engage)
     -- fighting the actual wave. Never chase passersby away from the site.
     if s.battle and s.intruders then
         for h,p in pairs(s.intruders) do
-            if s.roster[h] or w.t>p.untilTime or h==rt.me or (rt.guard and h==rt.guard.h) or (rt.outside and rt.outside[h])
+            if s.roster[h] or w.t>p.untilTime or h==rt.me or duty.byHandle(rt,h) or (rt.outside and rt.outside[h])
                 or not p.victim
                 or call("ENTITY::DOES_ENTITY_EXIST","h->b",h)~=true
                 or call("ENTITY::IS_ENTITY_DEAD","h->b",h)~=false

@@ -4,6 +4,10 @@ return function(C,S)
     local upgrade=Upgrades or loadModule("./upgrades")
     local pocket=if Extended then Extended.circumstances else loadModule("./circumstances")
     local M={limit=12,upgrades=upgrade,capacity=upgrade.capacity}
+    local duty=if Extended then Extended.duty else loadModule("./duty")
+    local gear=if Extended then Extended.guardGear else loadModule("./guardgear")
+    duty.install(M,S)
+    gear(M,S,C)
     -- Payroll is for named hires only. A posted recruit still earns a wage.
     -- Local scripted guards and the automatic relief manager are not hires.
     local wage,signing=8,50
@@ -178,7 +182,7 @@ return function(C,S)
     function M.equip(w,p,key,index,save)
         local current,site=M.find(w,p.uid)
         local item=if key=="style" then M.styles[index] elseif key=="arm" then M.arms[index] else nil
-        if not item or current~=p or site~=0 or p.fallen or S.guard and S.guard.active()==p.uid then
+        if not item or current~=p or site~=0 or p.fallen or S.guard and S.guard.active(p.uid)==p.uid then
             return false,"Choose an off-duty reserve."
         end
         if key=="arm" and upgrade.included(w,index) then return false,"Already included. Select Crew issue." end
@@ -304,7 +308,9 @@ return function(C,S)
         local p,_,n=M.find(w,id)
         if not p then return false,"Select a recruit." end
         if not n then return false,"Recall this manager first." end
+        if S.guard and S.guard.active(id)==id then return false,"Dismiss this bodyguard first." end
         if present(id) then return false,"Wait until the encounter ends." end
+        p.guardReturn,p.guardStance=nil,nil
         table.remove(w.crew,n)
         if S.onCrew then S.onCrew(p,0,"Released") end
         return say(w,name(p).." left your crew.")
@@ -395,6 +401,7 @@ return function(C,S)
         elseif base.head.uid==id then relieve(w,at)
         else S.replace(w,at,id) end
         if p.originCrew=="Civilian" then p.recruited=true end
+        p.guardReturn,p.guardStance=nil,nil
         p.originCrew,p.trust,p.trustProgress,p.relief=nil,nil,nil,nil
         p.look,p.grudge,p.hurtAt=r.leaveModel or p.look,math.max(1,p.grudge),w.t
         if full then p=S.displace(w,at,p,target.owner) else S.contact(w,to,p) end
@@ -405,7 +412,7 @@ return function(C,S)
     function M.postBlock(w,id,from,i)
         if S.runs and S.runs.busy(w,id) then return "On a delivery. Wait for the courier to return." end
         if from==i then return "Already managing this site." end
-        if S.guard and S.guard.active()==id then return "Dismiss this bodyguard first." end
+        if S.guard and S.guard.active(id)==id then return "Dismiss this bodyguard first." end
         return locked(w,i) or (from>0 and locked(w,from))
             or (present(id) and "Let this person leave the scene first.")
     end
@@ -414,6 +421,7 @@ return function(C,S)
         if not p then return false,"Select a recruit." end
         local why=M.postBlock(w,id,from,i)
         if why then return false,why end
+        p.guardReturn,p.guardStance=nil,nil
         if from>0 then relieve(w,from) else table.remove(w.crew,n) end
         local b=w.bases[i]
         local prior=b.head
@@ -449,6 +457,7 @@ return function(C,S)
         local p,_,n=M.find(w,id)
         if p then
             p.fallen=true
+            p.guardReturn,p.guardStance=nil,nil
             if n then table.remove(w.crew,n) end
         end
     end

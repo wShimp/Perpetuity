@@ -625,15 +625,20 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     end
     -- Unlike a site's temporary fighters this marker lives across changes
     -- of territory. Only the actual companion owns it, never a reserve.
-    local escort
-    local function clearEscort()
-        if escort then remove(escort) escort=nil end
+    local escorts={}
+    local function clearEscort(slot)
+        if escorts[slot] then remove(escorts[slot]) escorts[slot]=nil end
     end
-    function m.bodyguard(w,a,pos)
-        if not a or not a.h or a.missing or not a.identity then clearEscort() return end
+    function m.bodyguard(w,a,pos,slot)
+        slot=slot or 1
+        local escort=escorts[slot]
+        if not a or not a.h or a.missing or not a.identity then clearEscort(slot) return end
         local uid,h=a.identity.uid,a.h
+        -- The survivor moves to the first slot after a dismissal or death.
+        local other=3-slot
+        if escorts[other] and escorts[other].handle==h then clearEscort(other) end
         local role=if a.needsAid or a.aidCheck then "Aid" else "Bodyguard"
-        if escort and (escort.handle~=h or escort.uid~=uid or escort.role~=role) then clearEscort() end
+        if escort and (escort.handle~=h or escort.uid~=uid or escort.role~=role) then clearEscort(slot) escort=nil end
         if escort and w.t<escort.checkAt then return end
         if escort and escort.attached then
             if w.t>=escort.verify then
@@ -643,13 +648,13 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
                     local x,y,z=pos(h)
                     if not coords(x,y,z) then return end
                     escort.x,escort.y=x,y
-                    if not present(escort) then clearEscort() end
+                    if not present(escort) then clearEscort(slot) escort=nil end
                 end
             end
         elseif escort then
             local x,y,z=pos(h)
             if not coords(x,y,z) then return end
-            if not reposition(escort,w.t,x,y,z) then clearEscort() end
+            if not reposition(escort,w.t,x,y,z) then clearEscort(slot) escort=nil end
         end
         local name=if S and S.displayName then S.displayName(a.identity) else a.identity.name
         local fallback=if role=="Bodyguard" then "Bodyguard" elseif a.aidCheck then "Checking recovery"
@@ -659,7 +664,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         local title=guardLabel(detail,fallback)
         if not escort then
             local opts=badge(role)
-            local index=#C.sites+2
+            local index=#C.sites+(if slot==1 then 2 else 42)
             local id=tracker.add_entity_blip and tracker:add_entity_blip(h,opts)
             if id then
                 escort={id=id,attached=true,index=index,title=title}
@@ -675,6 +680,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         elseif escort.id and (escort.title~=title or (escort.fixed and escort.detail~=detail)) then
             caption(escort,title,fallback,detail)
         end
+        escorts[slot]=escort
         escort.checkAt=w.t+(if escort.id then .2 else 1)
     end
     local function activeHunt(w)
@@ -1033,7 +1039,9 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
                 remove(row) sites[i]=nil
             end
         end
-        if color and escort and escort.role=="Bodyguard" then clearEscort() end
+        if color then
+            for i=1,2 do if escorts[i] and escorts[i].role=="Bodyguard" then clearEscort(i) end end
+        end
         if color and live and live.owner==C.player and not live.job then m.clearLeader() end
         colors.Crew,crests.Crew=g.hex,g.crest
         for _,id in ipairs({"Crew","Home","Bodyguard","Takeover","Leader_Crew"}) do
@@ -1049,7 +1057,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         end
         for _,row in pairs(sites) do update(row) end
         for _,row in pairs(funerals) do update(row) end
-        update(escort) update(contract) update(mystery) update(advance) update(live)
+        update(escorts[1]) update(escorts[2]) update(contract) update(mystery) update(advance) update(live)
         update(waiting) update(delivery)
     end
     function m.stop()
@@ -1059,7 +1067,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         m.encounter(nil,nil)
         for _,row in pairs(funerals) do remove(row) end
         table.clear(funerals)
-        clearEscort()
+        clearEscort(1) clearEscort(2)
         releaseRoute()
         following=nil legacy=nil conflict=nil claim=nil
         remove(contract) contract=nil

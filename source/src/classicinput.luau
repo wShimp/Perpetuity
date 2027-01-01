@@ -74,7 +74,7 @@ end
 local function markMember(t)
     if t.cursor or t.posting or (t.tab~=1 and t.tab~=2) then return end
     local r=t.rows[t.at]
-    if not r or r.localStaff or r.id==t.active then return end
+    if not r or r.localStaff or r.status or r.id==t.active or r.id==t.second then return end
     t.confirm=nil t.msg=nil
     t.pick=t.pick or {}
     local k=table.find(t.pick,r.id)
@@ -84,7 +84,7 @@ end
 local function nextMarked(t)
     while t.pick and t.pick[1] do
         for i,r in ipairs(t.rows) do
-            if r.id==t.pick[1] and not r.localStaff and r.id~=t.active then
+            if r.id==t.pick[1] and not r.localStaff and not r.status and r.id~=t.active and r.id~=t.second then
                 t.at=i t.confirm=nil
                 return
             end
@@ -139,7 +139,10 @@ local function crewInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,save,crewLabel
                 return
             end
         end
-        local marked=enter and t.pick and t.pick[1] and not t.cursor
+        -- A queued site assignment must not intercept a guard's orders,
+        -- especially when the selected hire needs first aid.
+        local selected=t.rows and t.rows[t.at]
+        local marked=enter and t.pick and t.pick[1] and not t.cursor and not t.orders and not (selected and selected.status)
         if marked and not t.posting then
             local row=t.rows[t.at]
             if not row or not table.find(t.pick,row.id) then nextMarked(t) return end

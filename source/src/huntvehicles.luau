@@ -1,3 +1,4 @@
+local duty=Duty or require("./duty")
 -- Contract transit is scoped to a single verified hunt party. No handles,
 -- vehicle positions or pending requests enter the campaign. A failed
 -- departure hands the SAME actors back to the pedestrian schedule.
@@ -158,7 +159,7 @@ return function(c)
     end
 
     local function same(h,id)
-        if not h or h==zero or h==rt.me or (rt.guard and h==rt.guard.h) or not c.exists(h) then return false end
+        if not h or h==zero or h==rt.me or duty.byHandle(rt,h) or not c.exists(h) then return false end
         local m=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
         return type(m)=="string" and m:upper()==id:upper()
     end

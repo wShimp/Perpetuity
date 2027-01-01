@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- Read-only projection for an open People record. Resolve from this tick's
 -- campaign and cast, never from the saved appearance, name or nearest ped.
 local V={}
@@ -17,7 +18,13 @@ local function resolve(c,uid)
         if P.identified[h] and P.identified[h]~=uid then conflict=true return end
         found=a
     end
-    if r.guard and S.crew.find(w,uid)==r.guard.identity then add(r.guard,r.guard.h) end
+    if r.guard then
+        local person=S.crew.find(w,uid)
+        for i=1,2 do
+            local a=duty.at(r,i)
+            if a and person and person==a.identity then add(a,a.h) end
+        end
+    end
     local s=r.scene
     local b=s and w.bases[s.i]
     if b and b.owner==s.owner and b.head.uid==s.uid and not b.vacantUntil and not s.handoff then
@@ -36,7 +43,7 @@ local function resolve(c,uid)
         add(r.enc.contact,r.enc.peer)
     end
     local function managed(h)
-        if (s and s.roster[h]) or (r.guard and r.guard.h==h)
+        if (s and s.roster[h]) or duty.byHandle(r,h)
             or (r.enc and (r.enc.h==h or r.enc.peer==h)) then return true end
         if v then for _,a in ipairs(v.actors) do if a.h==h then return true end end end
         if r.scouts then for _,a in ipairs(r.scouts.actors) do if a.h==h then return true end end end

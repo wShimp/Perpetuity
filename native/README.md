@@ -1,8 +1,10 @@
 # Perpetuity native plugin
 
-## PerpetuityStorage.asi in 0.7.1
+## PerpetuityStorage.asi in 0.7.2
 
 The storage plugin uses Windows WinSQLite and VISE's public event ABI. The script still identifies Story saves through VISE or the legacy reader. One database contains the current runner's independent campaigns, shared campaign links, per-slot payment records, history, and settings. The plugin never writes GTA files or edits the old VISE JSON.
+
+The plugin keeps local diagnostics beside each runner’s campaign database in `Diagnostics-Current.log`, `Diagnostics-Previous.log` and `Diagnostics-Older.log`. A session holds its start record and up to 63 recent records. The fixed-size records carry a sequence number, UTC timestamp and event code. An optional source record immediately after a script fault carries a module number and line instead of a timestamp. Setup reads the records in sequence order when the player requests a report. A missing shutdown record is inconclusive. Recorder failure does not block saving.
 
 Run `native\storage-build.cmd` with the Windows SDK and x64 Visual Studio Build Tools. The build creates `release\plugins\PerpetuityStorage.asi` and loads that exact binary in a mock VISE host using a disposable app data directory. The tests include interrupted imports, an oversized multi-part record, orphaned campaign data, protected archives, recovery, and competing writers. No additional service or SQLite installer is required.
 

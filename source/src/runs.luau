@@ -98,7 +98,7 @@ return function(C,S,cfg,venues)
     R.busy=busy
     local function idle(w)
         for _,p in ipairs(w.crew or {}) do
-            if not p.fallen and not busy(w,p.uid) and not (S.guard and S.guard.active()==p.uid)
+            if not p.fallen and not busy(w,p.uid) and not (S.guard and S.guard.active(p.uid)==p.uid)
                 and not (S.stillHere and S.stillHere(p.uid)) then return p end
         end
     end

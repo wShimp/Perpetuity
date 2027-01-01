@@ -17,7 +17,7 @@ internal sealed class Uninstall {
     internal const string LegacySave=@"scripts\.data\InPerpetuity.json";
     const string Mod=@"Files\Perpetuity\";
     static readonly Regex DatabaseFile=new Regex(
-        @"\A(?:(?:Perpetuity|Backup[1-3]|Pending-[0-9]{1,10}-[0-9]{1,20})\.db(?:-wal|-shm|-journal)?|Initialized|Writer\.lock)\z",
+        @"\A(?:(?:Perpetuity|Backup[1-3]|Pending-[0-9]{1,10}-[0-9]{1,20})\.db(?:-wal|-shm|-journal)?|Initialized|Writer\.lock|Diagnostics-(?:Current|Previous|Older)\.log)\z",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
 
     // Hashes of the combined companion shipped in Setup 0.5.9 through 0.6.1.
@@ -42,7 +42,7 @@ internal sealed class Uninstall {
     internal readonly bool ParkReader;
     internal int Count {get{return files.Count;}}
 
-    void Include(string path){
+    void Include(string path,bool diagnostic=false){
         FileAttributes info;
         try{info=File.GetAttributes(path);}
         catch(FileNotFoundException){return;}
@@ -50,6 +50,16 @@ internal sealed class Uninstall {
         if((info&(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)
             throw new IOException("Expected a regular, writable Perpetuity file at\r\n"+path);
         var f=new FileInfo(path);
+        if(diagnostic){
+            // A collision with an unrelated log must survive a full uninstall.
+            if(f.Length<11||f.Length>1824)return;
+            using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+                byte[] bytes=new byte[32];
+                int count=input.Read(bytes,0,bytes.Length);
+                if(!Regex.IsMatch(System.Text.Encoding.ASCII.GetString(bytes,0,count),
+                    @"\APPT1 [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\n"))return;
+            }
+        }
         files.Add(path,Tuple.Create(f.Length,f.LastWriteTimeUtc.Ticks));
     }
 
@@ -82,7 +92,7 @@ internal sealed class Uninstall {
         try{
             foreach(string path in Directory.GetFiles(Campaign)){
                 string name=Path.GetFileName(path);
-                if(DatabaseFile.IsMatch(name))Include(Setup.Target(Campaign,name));
+                if(DatabaseFile.IsMatch(name))Include(Setup.Target(Campaign,name),name.StartsWith("Diagnostics-",StringComparison.OrdinalIgnoreCase));
             }
         }catch(DirectoryNotFoundException){} // Pre-SQLite or never played.
     }

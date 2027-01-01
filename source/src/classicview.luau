@@ -999,6 +999,10 @@ end
 -- same staffing comparison, with the selected property kept by identity.
 local tabs={"Recruit","Roster","Assign","Name","Funds","Style","Upgrades","Runs"}
 local tabX={41,122,198,275,344,414,478,582,649}
+local localizedTabs={
+    fr={41,126,200,282,332,395,448,579,649},
+    es={41,126,207,287,369,446,506,588,649},
+}
 local function signed(n,cash)
     return (if n<0 then "-" elseif n>0 then "+" else "")..(if cash then "$" else "")..math.abs(n)
 end
@@ -1032,14 +1036,15 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
     end
     local function ruleAt(y) line(741,y,1376,y,rule) end
     local function field(y,key,val,c,weight)
-        label(key,741,y,176,muted,sm)
+        local span=if key=="Guard perk" then 200 else 176
+        label(key,741,y,span,muted,sm)
         local f=if weight then bold else base
-        label(val,917,y-1,459,c or white,if width(val,f)>459 then sm else f,1)
+        label(val,741+span,y-1,635-span,c or white,if width(val,f)>635-span then sm else f,1)
     end
     local function trust(y,n,info)
-        label("Trust",741,y,92,muted,sm)
-        for j=1,5 do rect(834+(j-1)*30,y+8,25,7,if j<=n then pink else rule,4) end
-        label(n.." / 5",999,y,76,white,bold)
+        label("Trust",741,y,111,muted,sm)
+        for j=1,5 do rect(857+(j-1)*30,y+8,25,7,if j<=n then pink else rule,4) end
+        label(n.." / 5",1012,y,65,white,bold)
         label(info,1077,y,299,lilac,sm,1)
     end
     if a.manage or a.posting then
@@ -1047,10 +1052,11 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
         label(a.manage or a.title,48,160,595,white,face(28,true))
     else
         rect(40,132,610,59,track,17)
+        local edges=localizedTabs[Locale and Locale.code] or tabX
         for k,s in ipairs(tabs) do
-            local x=tabX[k]
+            local x=edges[k]
             local active=k==a.tab
-            local w=tabX[k+1]-x
+            local w=edges[k+1]-x
             if active then rect(x+3,136,w-6,51,if a.cursor then blue else {.265,.277,.321},14)
             elseif k>1 and k-1~=a.tab then line(x,150,x,174,rule) end
             label(s,x,150,w,if active then white else lilac,face(18,true),.5)
@@ -1142,7 +1148,12 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
         label(if a.operation then "No available members" else "No entries",52,240,550,muted,base)
     else
         local sites=a.tab==3 or a.posting
-        if sites and not a.manage then
+        if a.orders then
+            label("Orders",62,209,328,muted,sm)
+            label("Current",408,209,129,muted,sm,1)
+        elseif a.posting and not a.managing then
+            label("Manage",62,209,328,muted,sm)
+        elseif sites and not a.manage then
             label("Operation",62,209,255,muted,sm)
             label("In charge",349,209,185,muted,sm)
             label("Income",541,209,92,muted,sm,1)
@@ -1302,7 +1313,8 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
             y+=165
             label("Crew income",725,y,341,white,face(24,true))
             label("Per 10-minute cycle",1050,y+3,339,muted,sm,1)
-            local reserves=if a.active and b.reserves>0 then (b.reserves-1).." in reserve + 1 guard" else b.reserves.." in reserve"
+            local n=math.min(a.guards or 0,b.reserves)
+            local reserves=(b.reserves-n).." in reserve"..(if n==2 then " + 2 guards" elseif n==1 then " + 1 guard" else "")
             label("Operations",725,y+44,181,muted,sm)
             label(dollars(b.gross),1177,y+44,210,white,bold,1)
             label("Wages",725,y+80,110,muted,sm)
@@ -1362,11 +1374,13 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
             continue
         end
         local right=if sites or a.tab==2 then 537 else 633
-        local titleSpan=if r.tag then right-197 else 559
+        local roleSpan=if r.tag=="BODYGUARD" then 172 else 129
+        local titleSpan=if r.tag then right-68-roleSpan else 559
         local name=if r.mark then r.mark..".  "..r.label else r.label
         local f=if width(name,face(22,true))>titleSpan then face(20,true) else face(22,true)
+        if not sites and not r.mark then name=content.team.rosterName(name,titleSpan,f,width) end
         label(name,62,y+9,titleSpan,if r.mark then mint else white,f)
-        label(friendly(r.tag),right-129,y+10,129,tone(r.tag),sm,1)
+        label(friendly(r.tag),right-roleSpan,y+10,roleSpan,tone(r.tag),sm,1)
         label(r.detail or r.note,62,y+39,if r.flow then 391 else 541,if selected then primary else muted,sm)
         if r.rate then label("$"..r.rate,544,y+9,89,mint,bold,1)
         elseif r.flow then label(signed(r.flow,true),542,y+9,91,if r.flow>0 then mint else primary,bold,1)
@@ -1797,11 +1811,11 @@ function Display.draw(ui,v,angle)
                 keycap(570,if pad then "X" else "Space","GPS",230)
             elseif a.pick and not a.posting and not a.manage and (a.tab==1 or a.tab==2) then
                 keycap(310,"Up / Down","Move",238)
-                keycap(570,if pad then "X" else "Space",if #a.pick>0 then "Mark ("..#a.pick..")" else "Mark",265)
+                if not a.deployed then keycap(570,if pad then "X" else "Space",if #a.pick>0 then "Mark ("..#a.pick..")" else "Mark",265) end
             else
                 keycap(313,"Up / Down","Move",295)
-                if a.style or a.posting then keycap(626,"Left / Right","Change",340)
-                elseif not a.manage and not (a.cash and a.cash.review) then keycap(626,"Left / Right","Section",389) end
+                if a.style or a.adjustable then keycap(626,"Left / Right","Change",340)
+                elseif not a.posting and not a.manage and not (a.cash and a.cash.review) then keycap(626,"Left / Right","Section",389) end
             end
         elseif v.inspect then
             if v.selectHit then keycap(316,"Up / Down","Choose hit",420)

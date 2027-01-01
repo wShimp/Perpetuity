@@ -1,3 +1,4 @@
+local duty=(Extended and Extended.duty) or require("./duty")
 -- On-site activity uses only members already identified by the roster.
 -- One parked car per visit, never a traffic car. All state dies with the site.
 local loadModule=require
@@ -121,7 +122,7 @@ local function eligible(c,s,a)
         or (a.role=="head" and (r.focus~=h or a.identity.uid~=s.uid))
         or a.staff or a.transferred or a.reinforcement or a.down or a.killed or a.prone or a.calm
         or a.against or a.intruder or a.objective or a.warnedAt or a.postBlock
-        or h==r.me or (r.guard and r.guard.h==h) or not c.exists(h) or c.dead(h)~=false then return end
+        or h==r.me or duty.byHandle(r,h) or not c.exists(h) or c.dead(h)~=false then return end
     local model=call("ENTITY::GET_ENTITY_MODEL","h->u64",h)
     if type(model)~="string" then return end
     if a.onDuty and not a.resident and s.guest then

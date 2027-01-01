@@ -1,4 +1,4 @@
-# Perpetuity 0.6.4 Experimental
+# Perpetuity · Notices
 
 Perpetuity is an independent, unofficial mod for offline Story Mode.
 It contains no game source code from Rockstar Games or Take-Two
@@ -16,6 +16,9 @@ belong to their respective owners. Third-party components are credited
 in Licenses and the font notices in Files/Perpetuity/scripts/InPerpetuityFonts.
 
 ## Third-party credits
+
+- **iLogically** proposed the two-guard workflow, coordinated passenger seats, independent orders, stealth, window controls and fixes for recall and salon hostility. Their work informed the companion and vehicle behavior here.
+- **dalthran** documented the weapon component approach in [bodyguard-suppressors](https://github.com/dalthran/bodyguard-suppressors). See NOTICES.txt for the MIT notice. Weapon and component identifiers come from ACDevkit/Kerosene.
 
 - **Bessv2** created [Perpetuity Extended RC20](https://github.com/Bessv2/Perpetuity-Extended/tree/cd339d0ddef7a50bc3b6c13bec44193d0103b5db). This build adapts their delivery and interception systems, routines, tailing, lures, dialogue and leads, rival scouts and defenses, target balance, job markers, guidance, compatibility features and VISE campaign tags. The integration includes dialogue and code from the fork under its [MIT license](https://github.com/Bessv2/Perpetuity-Extended/blob/cd339d0ddef7a50bc3b6c13bec44193d0103b5db/LICENSE). Copyright (c) 2026 wShimp and Perpetuity contributors. See the included [license](LICENSE).
 

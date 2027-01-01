@@ -1,4 +1,4 @@
-# Building Perpetuity 0.7.1 Experimental
+# Building Perpetuity 0.7.2 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -12,13 +12,17 @@ Install Node.js (tested with 24), Visual Studio 2022 Build Tools with Desktop de
 
 The build packages the Luau modules, compiles the legacy companion for compatibility tests, and runs `native/storage-build.cmd` for the new SQLite plugin and its tests. It stages the mod in `build/Files/Perpetuity` and compiles `build/Install Perpetuity.exe`. It never launches the game. To work on scripts alone, run `node source/build.cjs --release`. The generated scripts are under `source/release/Perpetuity/scripts`. With the Luau CLI available, run `luau source/tests/Run.luau` after packaging to exercise the campaign.
 
+For the two-guard workflow, run `escort71.luau` both directly and with `-a packaged`. The `-a pair` variant of `bodyguard-mock.luau` checks two calls through F3 and the bundled NPC director across a short fade, mission cleanup, pursuit and automatic return. Run `escortDefense.luau`, `guardcontrols.luau`, `duty71.luau` and `escortWorld71.luau` in `source/tests` as well. Keep the original defense, ride and campaign suites in the run. Use a disposable save for the final in-game checks of salon transitions, posture, passenger windows, attachments and police AI.
+
+After packaging, run `luau source/tests/diagnostics71.luau` to check script event filtering, heartbeat timing and source positions. The native storage build exercises recorder rotation and interrupted sessions. The main build runs `SupportSystemTests`, `SupportReportTests` and `SupportUiTests` against fixtures. For a manual check, choose a disposable runner in Setup, generate a report offline and inspect `summary.txt`, `sessions.txt` and `activity.txt`. Verify cancellation and duplicate filenames leave existing files untouched. Check that a missing log produces a partial report and that personal paths and arbitrary error text never appear.
+
 ## Try a local build
 
 Include `luau source/tests/paging70.luau` in regression runs. Test large People histories with VISE's default 16 MiB ceiling and with a 32 MiB ceiling. The default full install adds `[luau]` `max_memory_bytes = 33554432` only when absent. Test the mod-only route with an unchanged configuration. Keep the storage plugin and scripts from the same build together.
 
 After packaging, run `luau source/tests/vault70.luau` and `luau source/tests/archive70.luau` for migration, transaction failures, long histories and browsing the archive. These tests use disposable in-memory stores. The native build also exercises real SQLite files. Keep `luau source/tests/savebudget.luau` and `luau source/tests/progress60.luau` in regression runs for legacy storage pressure, partial journal blocks, independent ledgers, sharing backups and interrupted payments.
 
-Use the matching 0.7.1 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
+Use the matching 0.7.2 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
@@ -34,9 +38,9 @@ Follow [the installation guide](INSTALL.txt). Back up saves and campaign data be
 
 ## GitHub updates
 
-The player-facing label is **0.7.1 Experimental**. Existing installers recognize the tag `v0.7.1-alpha` and archive `Perpetuity-0.7.1-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
+The player-facing label is **0.7.2 Experimental**. Existing installers recognize the tag `v0.7.2-alpha` and archive `Perpetuity-0.7.2-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
 
-The build runs the offline installer tests in `installer/UpdateTests.cs`. These include uninstall, rollback and reinstall in disposable runner and LocalAppData directories. Keep the campaign filename list in installer/Uninstall.cs synchronized with native/storage.hpp and storage-wire.hpp. Only the selected runner's mod files and explicitly confirmed save files are eligible. A new database layout needs new removal tests.
+The build runs the offline installer tests in `installer/UpdateTests.cs`. These include uninstall, rollback and reinstall in disposable runner and LocalAppData directories. Keep the campaign filename list in installer/Uninstall.cs synchronized with native/storage.hpp and storage-wire.hpp. Check the three recorder filenames against native/diagnostics.hpp. Verify keep-saves retains them, full uninstall removes them and both leave exported ZIPs intact. A new database layout needs new removal tests.
 
 Release the same setup binary as both Install-Perpetuity.exe and the ZIP's Install Perpetuity.exe. Keep version numbers in sync in setup, native plugin and Luau. The script header identifies the installed version.
 

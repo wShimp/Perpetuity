@@ -1,3 +1,4 @@
+local duty=Duty or require("./duty")
 -- Adapted from Bessv2's Perpetuity Extended RC20 (MIT).
 -- routine, tail, natural, talkcircle, scenecircle, known and leadbook.
 -- The host owns all game handles. Only knowledge, dates and promises persist.
@@ -566,7 +567,7 @@ function Life.talk(C,S,w,rt,call,exists,dead,pos,norm,memory)
             or call("PED::IS_PED_SHOOTING","h->b",rt.me)==true
             or call("PED::IS_PED_IN_COMBAT","h,h->b",rt.me,nobody)==true
             or call("ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY","h,h,b,b->b",rt.me,a.h,true,false)~=true then return end
-        return model
+        return model,(x-u)^2+(y-v)^2+(z-q)^2
     end
     local function street()
         local e,v=w.event,rt.visit
@@ -584,14 +585,19 @@ function Life.talk(C,S,w,rt,call,exists,dead,pos,norm,memory)
         local a,e=street()
         local model=a and safe(a,3.5)
         if model then return a,model,streetScene(S,w,a.identity,a.owner,memory),e end
-        a=rt.guard
-        if a and a.identity and a.owner==C.player and S.crew.find(w,a.identity.uid)==a.identity then
+        local best,range,script
+        for i=1,2 do
+            a=duty.at(rt,i)
+            if not a or not a.identity or a.owner~=C.player or S.crew.find(w,a.identity.uid)~=a.identity then continue end
             local scene=guardScene(S,w,a.identity)
             if scene then
-                model=safe(a,2.5)
-                if model then return a,model,scene end
+                local key,distance=safe(a,2.5)
+                if key and (not range or distance<range) then
+                    best,model,range,script=a,key,distance,scene
+                end
             end
         end
+        if best then return best,model,script end
     end
     function D.near()
         local a=who()
@@ -624,7 +630,7 @@ function Life.talk(C,S,w,rt,call,exists,dead,pos,norm,memory)
         if rt.car or rt.homeUse or not S.enabled(w,"questions") or (rt.scene and rt.scene.battle) then return false end
         local a=t.actor
         if not a or a.h~=t.h or a.owner~=t.owner or not a.identity or a.identity.uid~=t.uid or safe(a,4)~=t.model then return false end
-        if not t.event then return a==rt.guard and S.crew.find(w,t.uid)==a.identity end
+        if not t.event then return duty.member(rt,a) and S.crew.find(w,t.uid)==a.identity end
         local e=t.event
         if e~=w.event or e.person~=t.uid or e.owner~=t.owner or not S.enabled(w,"street") or not S.live(w,e) then return false end
         local v=rt.visit
