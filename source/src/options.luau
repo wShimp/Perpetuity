@@ -1,4 +1,6 @@
-local M={}
+local sandbox=if Extended then Extended.sandbox else require("./sandbox")
+local M={sandboxCount=sandbox.count}
+local function inSandbox(ui) return ui.sandbox or (not ui.classic and ui.category==5) end
 local installed="__PERPETUITY_VERSION__"
 local checkRow=17
 local languageRow=checkRow+1
@@ -111,8 +113,10 @@ function M.load(w,padInput,C)
     w.options.sounds=o.sounds~=false
     w.options.language=if titles[o.language] then o.language else "en"
     w.options.menuKey=padInput.bind(o.menuKey)
+    sandbox.load(w.options,o)
 end
 function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
+    if inSandbox(ui) then sandbox.view(v,w,ui) return end
     if ui.features then Features.view(v,ui,w) return end
     local o=ui.setting or w.options
     v.editing=ui.setting~=nil
@@ -161,6 +165,7 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     v.settings[26]={"Route on acceptance",if o.autoRoute~=false then "On" else "Off","Request GPS after accepting or respawning. Existing waypoints take priority."}
     v.settings[27]={"Job offers on map",if o.offerPins~=false then "On" else "Off","Select a waiting offer on GTA's map and move toward it to read the letter. Acceptance stays manual."}
     v.settings[28]={"Compatibility",ui.compatStatus or "Check","Select to check the VISE runtime, campaign storage, controller and payment support."}
+    if ui.classic then v.settings[29]={"Sandbox","Open","Optional assists for bodyguards, turf wars, cash and more. Each one starts off. Saved for this campaign."} end
     if ui.option==28 and ui.compatReport then v.settings[28][3]=ui.compatReport end
     if not Features.on(w,"sites") then
         v.settings[2][3]="Operations are paused. Your choice takes effect when you turn them back on in Gameplay."
@@ -171,7 +176,7 @@ function M.view(v,w,S,cfg,ui,slot,operations,padInput,C)
     end
     v.selected=ui.option
     v.nav="Setting"
-    v.primary=if ui.option==22 then (if ui.restartConfirm then "Confirm" else "Restart") elseif ui.option==1 or ui.option==15 then "Open" elseif ui.option>=3 and ui.option<=8 or ui.option==16 then "Choose" else "Toggle"
+    v.primary=if ui.option==22 then (if ui.restartConfirm then "Confirm" else "Restart") elseif ui.option==1 or ui.option==15 or ui.option==29 then "Open" elseif ui.option>=3 and ui.option<=8 or ui.option==16 then "Choose" else "Toggle"
     if ui.option==checkRow then
         v.update=u
         v.primary=if u.waiting then nil elseif u.state=="Not checked" then "Check" else "Check again"
@@ -200,6 +205,10 @@ function M.apply(ui,w,S,cfg,map,save,padInput,rt)
     local k=ui.option
     local old,offer=w.options,w.offerAt
     ui.optionError=nil
+    if inSandbox(ui) then
+        if sandbox.apply(ui,w,save) and S.guard and S.guard.assists then S.guard.assists() end
+        return
+    end
     if k==28 then
         if rt.compatibility then ui.compatStatus,ui.compatReport=rt.compatibility() end
         return
@@ -257,6 +266,10 @@ end
 function M.input(ui,dy,dx,enter,padInput,C,action)
     if dy~=0 or dx~=0 then ui.restartConfirm=nil ui.restartError=nil end
     local k=ui.option
+    if inSandbox(ui) then
+        if enter then action(true) end
+        return
+    end
     local direct=ui.direct
     ui.direct=nil
     if direct and not ui.setting then action(true) end

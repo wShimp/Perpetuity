@@ -123,7 +123,7 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         end
         return v
     elseif v.tab==7 then
-        if v.settings and not ui.features then
+        if v.settings and not ui.features and not ui.sandbox then
             v.settings[1]={"Gameplay","Open","Choose which Perpetuity features are active in this campaign."}
         end
         return v
@@ -182,7 +182,7 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         if cl then
             local site=C.sites[cl.site]
             local left=math.max(0,math.ceil(cfg.exitRange-distance(rt.x,rt.y,rt.z,site)))
-            v.progress=S.progress(cl)
+            v.progress=S.progress(cl,w)
             v.exit=site.label.."   /   "..(if cl.tasks then "Finish site objectives ("..cl.tasks..")" else "Move "..left.." m farther away")
         end
         local rows=if cl then 7 else 8

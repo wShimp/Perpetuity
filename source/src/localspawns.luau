@@ -16,6 +16,7 @@ local function locate(id,x,y,z)
     return best
 end
 local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
+    local missionKey,modelKey="ENTITY::IS_ENTITY_A_MISSION_ENTITY","ENTITY::GET_ENTITY_MODEL"
     local L={locate=locate}
     local pending,assigned,reported={},{},{}
     local cleanup,n=0,0
@@ -158,7 +159,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         return id or "block"
     end
     local function same(h,row)
-        return exists(h) and norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))==row.model
+        return exists(h) and norm(call(modelKey,"h->u64",h))==row.model
     end
     -- REL_GUARD and CRIMINAL are shared. Match only individual Independent
     -- residents. Neither belongs in crew()'s global rivalry table.
@@ -264,7 +265,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         end
         local function consider(h)
             if h==rt.me or not exists(h) then return end
-            local id=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+            local id=norm(call(modelKey,"h->u64",h))
             if borrowed[id] then return end
             for _,m in ipairs(models) do
                 if id==norm(m) and dead(h)==false and call("PED::IS_PED_HUMAN","h->b",h)==true then
@@ -283,7 +284,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if not donor then
             for h,a in pairs(assigned) do
                 if a.site==s.i and a.owner==s.owner and a.group and same(h,a)
-                    and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==false then
+                    and call(missionKey,"h->b",h)==false then
                     consider(h)
                     if donor then break end
                 end
@@ -398,12 +399,12 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                     if before[h] or h==rt.me or duty.byHandle(rt,h)
                         or (rt.scene and (rt.scene.roster[h] or (rt.scene.hold and rt.scene.hold[h]))) or (rt.outside and rt.outside[h])
                         or not exists(h) or dead(h)~=false
-                        or norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))~=norm(model) then continue end
+                        or norm(call(modelKey,"h->u64",h))~=norm(model) then continue end
                     local u,v,k=pos(h)
                     if not k or (x-u)^2+(y-v)^2+(z-k)^2>r*r then continue end
                     if new and new~=h then invalid=true return {} end
                     new=h
-                    local mission=call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+                    local mission=call(missionKey,"h->b",h)
                     local player=call("PED::IS_PED_A_PLAYER","h->b",h)
                     local cop=if animal then false else call("PED::_IS_PED_A_COP","h->b",h)
                     if mission==true or player==true or cop==true or (rt.namedResident and rt.namedResident(h,if animal then norm(model) else nil))
@@ -422,9 +423,9 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
     function L.post(q,i,original)
         return authored(Residents,i,original,q.x,q.y,q.z,.75,.75)
     end
-    local function isolate(a,me)
+    local function isolate(a,me,verified)
         local h=a.h
-        if h==me or not same(h,a) or dead(h)~=false then return false end
+        if h==me or (not verified and (not same(h,a) or dead(h)~=false)) then return false end
         local id=if owned then postId else L.playerGroup
         if not valid(id) or id==0 then return false end
         local previous=call(current,"h->u32",h)
@@ -441,15 +442,14 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if call("PED::_GET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h->b",h)~=true then
             call(eventBlock,"h,b->",h,true) a.postBlock=true
         end
-        return call(current,"h->u32",h)==id and (not owned
-            or call("PED::GET_RELATIONSHIP_BETWEEN_PEDS","h,h->i32",h,me)==1)
+        return id
     end
     -- Authored staff are members for this visit, separate from hires and
     -- the director's combat roster. Leave their tasks and outfits alone.
     function L.standby(s,h,me)
         if not s.hold then s.hold={} end
         if s.hold[h] or (s.heldCount or 0)>=32 then return end
-        local row={h=h,model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h)),homePost=true,
+        local row={h=h,model=norm(call(modelKey,"h->u64",h)),homePost=true,
             owner=C.player,site=s.i,staff=true,resident=true,station=true,role="guard"}
         if row.model=="" then return end
         s.hold[h]=row
@@ -465,8 +465,8 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         for i=1,2 do
             local ally=if i==1 then body else peer
             if ally and ally.owner==C.player and ally.identity and ally.h~=h and not ally.down and not ally.killed
-                and ally.model and ally.model~="" and same(ally.h,ally) and dead(ally.h)==false
-                and call(key,"h,h,b->b",h,ally.h,false)==true then return ally.h end
+                and ally.model and ally.model~="" and exists(ally.h) and call(key,"h,h,b->b",h,ally.h,false)==true
+                and same(ally.h,ally) and dead(ally.h)==false then return ally.h end
         end
     end
     function L.guardCount(w,rt)
@@ -494,7 +494,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if killed~=false then return end
         -- A compound script can reset affinity while its cast stays loaded.
         -- Remove only an explicit friendly target, never clear tasks.
-        isolate(a,me)
+        isolate(a,me,true)
         local target=friendlyAim(h,me,body,peer)
         if target then call("PED::_REMOVE_TARGET","h,h->",h,target) end
         return true
@@ -510,8 +510,11 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 or enemy.role=="raider" then return false end
         elseif scene.owner~=C.player or (enemy and (enemy.owner~=scene.battle or enemy.role~="raider")) then return false end
         if enemy and (enemy.down or enemy.prone or enemy.killed
-            or (enemy.raidModel and norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",target))~=norm(enemy.raidModel))) then return false end
-        local ok=isolate(a,me)
+            or (enemy.raidModel and norm(call(modelKey,"h->u64",target))~=norm(enemy.raidModel))) then return false end
+        -- Only a decision to fire needs a second readback after repair.
+        local id=isolate(a,me)
+        local ok=id and call(current,"h->u32",a.h)==id and (not owned
+            or call("PED::GET_RELATIONSHIP_BETWEEN_PEDS","h,h->i32",a.h,me)==1)
         if not ok and not a.reportedHold then
             a.reportedHold=true
             log("Station holding fire / "..scene.center.label.." / relationship not confirmed")
@@ -532,16 +535,16 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if L.independent and (a.homePost or (managed and a.owner==C.player and a.role=="raider")) then
             a.station=true
             if a.dog then a.origin=C.sites[site].owner end
-            a.model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+            a.model=norm(call(modelKey,"h->u64",h))
             isolate(a,me)
             return
         end
         local prior=call(current,"h->u32",h)
-        if not managed and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=false then return end
+        if not managed and call(missionKey,"h->b",h)~=false then return end
         -- A confirmed post can stream in a frame before its group is set.
         -- Keep the model as a guard against handle reuse during that window.
         if managed and (a.transferred or a.owner==C.player) and not a.model then
-            a.model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+            a.model=norm(call(modelKey,"h->u64",h))
         end
         if not valid(prior) then return end
         local group
@@ -551,7 +554,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             group=postGroup(a.owner)
         end
         if not valid(group) or (group==prior and a.owner~=C.player and not a.transferred) then return end
-        local model=norm(a.model or call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+        local model=norm(a.model or call(modelKey,"h->u64",h))
         if model=="" then return end
         a.model=model a.prior=if prior~=group or a.homePost then prior else nil a.group=group
         recognizePlayer(a,me)
@@ -707,14 +710,15 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             -- bite order. Keep the kennel's reaction and stand-down logic.
             if not dogs or dogs[h]~=a or t<(a.watchAt or 0) then return end
             a.watchAt=t+.125
-            local scripted=call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+            local scripted=call(missionKey,"h->b",h)
             if a.purchased then
                 if scripted~=a.scripted or not rt.scene.kennel or rt.scene.kennel.pet~=a then return end
             elseif scripted~=true then return end
         elseif a.station then
+            local verified
             if t>=(a.stationCheck or 0) then
                 a.stationCheck=t+.75
-                isolate(a,me)
+                verified=isolate(a,me)
             end
             -- A scripted order can bypass group affinity. Only our own
             -- active sentries can be interrupted, and only on confirmed
@@ -722,7 +726,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             if crewPost and (a.homePost or a.role=="raider") and not a.resident and not a.dog and not a.prone and not a.down
                 and roster[h]==a and t>=(a.aimCheck or 0) then
                 a.aimCheck=t+.25
-                local target=same(h,a) and friendlyAim(h,me,rt and rt.guard,rt and duty.at(rt,2))
+                local target=(verified or same(h,a)) and friendlyAim(h,me,rt and rt.guard,rt and duty.at(rt,2))
                 if target and call("PED::IS_PED_INCAPACITATED","h->b",h)==false then
                     local interrupt=not a.against or call("PED::IS_PED_IN_COMBAT","h,h->b",h,target)==true
                     call("PED::_REMOVE_TARGET","h,h->",h,target)
@@ -864,7 +868,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if foe and foe.role=="raider" and foe.owner==scene.battle and foe.owner~=a.owner
                     and foe.h==a.objective and foe.h~=me and not duty.byHandle(rt,foe.h) and foe.h~=car
                     and not (foe.down or foe.prone or foe.killed) and exists(foe.h) and dead(foe.h)==false
-                    and foe.raidModel and norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",foe.h))==norm(foe.raidModel)
+                    and foe.raidModel and norm(call(modelKey,"h->u64",foe.h))==norm(foe.raidModel)
                     and call("PED::IS_PED_INCAPACITATED","h->b",foe.h)==false and NPC.set_combat_target(h,foe.h) then
                     a.against=foe.h a.nextTask=t+2.75 a.defenseUntil=t+5
                 end
@@ -900,7 +904,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         return h~=rt.me and not duty.byHandle(rt,h) and not s.roster[h]
             and table.find(k.dir:peds(),h) and same(h,a)
             and call("PED::IS_PED_HUMAN","h->b",h)==false
-            and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==a.scripted
+            and call(missionKey,"h->b",h)==a.scripted
             and not (rt.namedResident and rt.namedResident(h,a.model))
     end
     function L.endKennel(s,rt)
@@ -932,7 +936,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if r.role~="raider" or r.owner~=s.battle or r.owner==C.player or r.resident or r.down or r.prone
                     or r.unknown or r.killed or h==rt.me or duty.byHandle(rt,h)
                     or s.roster[h]~=r or not table.find(wave,h) or not r.postModel or r.postModel==""
-                    or not exists(h) or dead(h)~=false or norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))~=r.postModel then continue end
+                    or not exists(h) or dead(h)~=false or norm(call(modelKey,"h->u64",h))~=r.postModel then continue end
                 local u,v,q=pos(h)
                 if not q or math.abs(q-z)>4 or (u-s.center.x)^2+(v-s.center.y)^2>60^2 then continue end
                 local d=(u-x)^2+(v-y)^2+(q-z)^2
@@ -952,7 +956,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             return
         end
         local old=a.threat
-        if old and exists(old.h) and norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",old.h))==old.postModel then
+        if old and exists(old.h) and norm(call(modelKey,"h->u64",old.h))==old.postModel then
             call("PED::_REMOVE_TARGET","h,h->",a.h,old.h)
         end
         a.threat=threat
@@ -996,8 +1000,9 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if k.dir:pending_count()>0 then k.dir:tick(dt) return end
         if k.done or w.t<(k.retryAt or s.since+5) or s.pendingPost or s.leadLoading
             or (s.wave and s.wave:pending_count()>0) or (s.guest and s.guest:pending_count()>0) then return end
+        local p,searching=rt.deployment.pick(s,true,"kennel",nil,w.t)
+        if searching then return end
         k.retryAt=w.t+2
-        local p=rt.deployment.pick(s,true,"kennel")
         if not p or not rt.candidates(p.x,p.y,p.z,4) then return end
         k.done=true
         k.dir:spawn_async({model=b.watchDog,x=p.x,y=p.y,z=p.z,snap_ground=false,behavior="none",
@@ -1008,7 +1013,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 log("Guard dog deferred / "..s.center.label.." / "..tostring(err))
                 return
             end
-            local scripted=call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+            local scripted=call(missionKey,"h->b",h)
             local a={h=h,model=model,site=s.i,owner=C.player,dog=true,purchased=true,scripted=scripted,
                 homePost=true,transferred=true,postX=p.x,postY=p.y,postZ=p.z,
                 identity={uid=-90000-s.i,name=b.watchName}}
@@ -1033,8 +1038,9 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         local original=s.owner==center.owner
         local points={}
         local workers=Workers[s.i] or {}
-        local function appendPoints(list)
-            for _,offsets in pairs(list or {}) do
+        local function appendPoints(list,guards)
+            for id,offsets in pairs(list or {}) do
+                if guards and (not roles[id] or roles[id].owner~=center.owner) then continue end
                 for k=1,#offsets,3 do
                     table.insert(points,{x=center.x+offsets[k]/10,y=center.y+offsets[k+1]/10,z=center.z+offsets[k+2]/10})
                 end
@@ -1046,13 +1052,9 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             for _,model in ipairs(C.groups[C.player].models) do uniforms[norm(model)]=true end
             for _,model in ipairs(C.groups[C.player].legacy or {}) do uniforms[norm(model)]=true end
         end
-        for id,offsets in pairs(layout) do
-            local spec=roles[id]
-            if not spec or spec.owner~=center.owner then continue end
-            for k=1,#offsets,3 do
-                table.insert(points,{x=center.x+offsets[k]/10,y=center.y+offsets[k+1]/10,z=center.z+offsets[k+2]/10})
-            end
-        end
+        -- At the original faction, bind only accepts scripted workers on
+        -- their own posts. A sentry search there cannot register a guard.
+        if not original then appendPoints(layout,true) end
         -- Site scripts may post cooks, clubhouse members, shop workers
         -- and dogs separately from the gangs' uniformed sentries.
         appendPoints(workers)
@@ -1060,7 +1062,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         if not original then appendPoints(Kennels[s.i]) end
         local kennelCount=#points-kennelStart
         local kennelTurn=0
-        if #points==0 then return end
+        if #points==0 and not original then return end
         s.named=named
         local cursor,reportedPost=0,false
         local nextSweep,offset,cluster=0,0,0
@@ -1097,7 +1099,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         end
         local function staffDuringRaid(h)
             return s.battle~=center.owner and s.battle~=C.player
-                and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==true and previous(h,true)
+                and call(missionKey,"h->b",h)==true and previous(h,true)
         end
         -- Record just one sample per unresolved guard model and site. No
         -- identity, nameplate or journal entry is created by the audit.
@@ -1110,7 +1112,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             reported[key]=true
             log(string.format("Unassigned post / %s / %s / %.1f, %.1f, %.1f / group %s / scripted %s / raid %s",
                 center.label,id,x-center.x,y-center.y,z-center.z,tostring(call(current,"h->u32",h)),
-                tostring(call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)),tostring(s.battle)))
+                tostring(call(missionKey,"h->b",h)),tostring(s.battle)))
         end
         local function room()
             if #rt.actors<32 then return true end
@@ -1132,7 +1134,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if dogs==0 or (s.dogs and s.dogs[h]) or s.battle==center.owner or not named
                     or not nearPost(x,y,z,if s.owner==C.player then 10 else 5,1.25)
                     or dead(h)~=false or call("PED::IS_PED_HUMAN","h->b",h)~=false
-                    or call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=true
+                    or call(missionKey,"h->b",h)~=true
                     or named(h,model) then return end
                 local exact=authored(Kennels,s.i,model,x,y,z,5,1.25)
                 local function scriptedDog()
@@ -1170,7 +1172,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if s.handoff or not center.compound or not named or (s.wave and s.wave:pending_count()>0)
                     or not (authored(Residents,s.i,model,x,y,z,2.5,1) or authored(Workers,s.i,model,x,y,z,2,1))
                     or not previous(h,false) or dead(h)~=false or call("PED::IS_PED_HUMAN","h->b",h)~=true
-                    or call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=true
+                    or call(missionKey,"h->b",h)~=true
                     or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::_IS_PED_A_COP","h->b",h)~=false
                     or named(h) then return end
                 register(s,h,s.owner,"guard",true,true)
@@ -1195,7 +1197,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             if not original and not layout[model] and not workers[model] and named and center.compound
                 and (not spec or spec.owner==center.owner or spec.owner=="Independent")
                 and not pendingWave() and nearPost(x,y,z,2,1)
-                and call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)==true
+                and call(missionKey,"h->b",h)==true
                 and call("PED::IS_PED_HUMAN","h->b",h)==true and dead(h)==false
                 and call("PED::IS_PED_A_PLAYER","h->b",h)==false and call("PED::_IS_PED_A_COP","h->b",h)==false then
                 local personal,label=named(h)
@@ -1215,7 +1217,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 -- Ordinary customers, a different gang and story actors stay independent.
                 if dead(h)~=false or not named or named(h) or call("PED::IS_PED_HUMAN","h->b",h)~=true
                     or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::_IS_PED_A_COP","h->b",h)~=false then return end
-                local scripted=call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+                local scripted=call(missionKey,"h->b",h)
                 local near=authored(Workers,s.i,model,x,y,z,if scripted then 7 else 2.5,1.45)
                 if original and (not scripted or not authored(Workers,s.i,model,x,y,z,2,1)) then return end
                 if s.battle and (pendingWave() or not scripted or not near) then return end
@@ -1250,7 +1252,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if not center.compound or not named or pendingWave()
                     or (not uniform and (s.battle or not relation[center.owner]))
                     or not nearPost(x,y,z,if uniform then 12 elseif spec then 5 else 2.5,1)
-                    or call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=true
+                    or call(missionKey,"h->b",h)~=true
                     or not previous(h,spec~=nil) or call("PED::IS_PED_HUMAN","h->b",h)~=true
                     or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::_IS_PED_A_COP","h->b",h)~=false then
                     missed(h,model,x,y,z)
@@ -1258,7 +1260,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 end
             end
             if dead(h)~=false or call("PED::IS_PED_A_PLAYER","h->b",h)==true or call("PED::_IS_PED_A_COP","h->b",h)==true then return end
-            local scripted=call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)
+            local scripted=call(missionKey,"h->b",h)
             -- GTA also marks its freeroam compound guards as scripted.
             -- Require the matching post, original uniform AND actual group.
             if scripted==false then
@@ -1287,7 +1289,16 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             end
             return bound
         end
+        local observed={}
+        local function check(h)
+            if h and not observed[h] and not s.roster[h] and not (s.hold and s.hold[h]) and not (s.dogs and s.dogs[h]) and exists(h) then
+                observed[h]=true
+                s.bind(h,norm(call(modelKey,"h->u64",h)),pos(h))
+            end
+        end
         function s.probePosts()
+            if #points==0 then return end
+            table.clear(observed)
             -- A scripted animal can stream out and return on another handle.
             -- Keep the limit tied to occupied posts, not the visit's total.
             if s.dogs then
@@ -1304,10 +1315,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
             -- Prioritize newly streamed staff on an occupied property. Keep
             -- the same post, floor and faction checks even at a large site.
             local home=L.independent and s.owner==C.player and not s.handoff
-            local near=closest(rt.x,rt.y,rt.z,if home then 45 else 28,true)
-            if near and not s.roster[near] and not (s.hold and s.hold[near]) and exists(near) then
-                s.bind(near,norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",near)),pos(near))
-            end
+            check(closest(rt.x,rt.y,rt.z,if home then 45 else 28,true))
             local occluded
             for _=1,math.min(#points,if home then 8 elseif reportedPost then 3 else 5) do
                 cursor=cursor%#points+1
@@ -1316,9 +1324,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 -- crowded post. Search a little wider, then apply bind's
                 -- original floor, model and post limits to each result.
                 local h=closest(p.x,p.y,p.z,5,true)
-                if h and not s.roster[h] and not (s.hold and s.hold[h]) and exists(h) then
-                    s.bind(h,norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h)),pos(h))
-                end
+                check(h)
                 if h and not occluded then occluded=p end
             end
             -- Some nearest-ped results omit animals, even in an empty yard.
@@ -1346,9 +1352,9 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 local budget=math.min(6,#batch)
                 for k=1,budget do
                     local h=batch[(offset+k-1)%#batch+1]
-                    if h==rt.me or s.roster[h] or (s.hold and s.hold[h]) or (s.dogs and s.dogs[h]) or
+                    if h==rt.me or observed[h] or s.roster[h] or (s.hold and s.hold[h]) or (s.dogs and s.dogs[h]) or
                         duty.byHandle(rt,h) or not exists(h) then continue end
-                    local id=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+                    local id=norm(call(modelKey,"h->u64",h))
                     if layout[id] or uniforms[id] or (dogs and Species[id]=="Dog")
                         or workers[id] or (not original and center.compound and not s.battle) then
                         s.bind(h,id,pos(h))
@@ -1381,7 +1387,8 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         end
         local s=rt.scene
         named=named or rt.namedResident or (s and s.named)
-        local mission="ENTITY::IS_ENTITY_A_MISSION_ENTITY"
+        local sweep=named and (not rt.streetCheck or w.t>=rt.streetCheck or rt.streetCheck-w.t>=.2)
+        if n==0 and #pending==0 and not sweep then return end
         local function reserved(h)
             if h==rt.me or duty.byHandle(rt,h) or (s and ((s.roster and s.roster[h]) or (s.hold and s.hold[h]))) then return true end
             for _,a in ipairs(rt.actors or {}) do if a.h==h then return true end end
@@ -1400,7 +1407,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 if not same(h,a) then assigned[h]=nil n-=1 continue end
                 local b=w.bases[a.site]
                 local owner=if b.vacantUntil then C.player else b.owner
-                local scripted=call(mission,"h->b",h)
+                local scripted=call(missionKey,"h->b",h)
                 if scripted~=a.scripted or (scripted and owner~=a.owner) or reserved(h)
                     or (named and named(h)) or not nearby(h,a) or dead(h)~=false then
                     restore(h,a)
@@ -1431,11 +1438,12 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                 local h=exterior[shift]
                 local row=assigned[h]
                 if row and row.owner==C.player and (w.bases[row.site].owner==row.owner or w.bases[row.site].vacantUntil)
-                    and same(h,row) and call(mission,"h->b",h)==row.scripted and dead(h)==false then
+                    and same(h,row) and call(missionKey,"h->b",h)==row.scripted and dead(h)==false then
                     protect(row)
                 end
             end
         end
+        if #pending==0 and (not sweep or n>=48) then return end
         -- The global story gate still clears this module on mission entry.
         -- Only claim a freeroam script's guard after a 3D model-specific
         -- match, the former site's gang affiliation and a named-ped veto.
@@ -1445,12 +1453,12 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         end
         local function accept(h,a)
             if not h or assigned[h] or reserved(h) or not exists(h) or dead(h)~=false then return end
-            local id=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",h))
+            local id=norm(call(modelKey,"h->u64",h))
             local owned=a.owner==C.player
             if id~=a.model and id~=a.original then return end
             local x,y,z=pos(h)
             if not z or (x-a.x)^2+(y-a.y)^2+(z-a.z)^2>1.5^2 or math.abs(z-a.z)>1 then return end
-            local scripted=call(mission,"h->b",h)
+            local scripted=call(missionKey,"h->b",h)
             if type(scripted)~="boolean" or (scripted and not owned and id~=a.original) then return end
             local person=call("PED::IS_PED_A_PLAYER","h->b",h)
             local cop=call("PED::_IS_PED_A_COP","h->b",h)
@@ -1495,7 +1503,7 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
                     if a.untilTime then
                         if accept(other,a) then return true end
                     elseif n<48 then
-                        local model=norm(call("ENTITY::GET_ENTITY_MODEL","h->u64",other))
+                        local model=norm(call(modelKey,"h->u64",other))
                         local x,y,z=pos(other)
                         if z and locate(model,x,y,z)==a.site then
                             accept(other,{x=x,y=y,z=z,model=model,original=model,site=a.site,owner=a.owner})
@@ -1506,11 +1514,26 @@ local function localSpawns(C,loaded,call,exists,dead,pos,closest,norm,log)
         end
         -- Rotate unresolved observations so an occluded guard cannot hold
         -- up the rest of an arriving wave.
+        -- Move the expensive index lookup to the back of the group. With
+        -- 2 or 4 hidden placements, rotating the full batch otherwise gives
+        -- the same first post every lookup until its timeout.
+        local retry
         for _=1,math.min(4,#pending) do
             local a=table.remove(pending,1)
-            if w.t<=a.untilTime and w.bases[a.site].owner==a.owner and not probe(a) then table.insert(pending,a) end
+            if w.t>a.untilTime or w.bases[a.site].owner~=a.owner then continue end
+            if a.retry and w.t<a.retry then table.insert(pending,a) continue end
+            local used=scanned
+            if probe(a) then continue end
+            if not used and scanned then
+                a.retry=w.t+.08
+                retry=a
+            else
+                a.retry=w.t+.03
+                table.insert(pending,a)
+            end
         end
-        if not named or n>=48 or (rt.streetCheck and w.t<rt.streetCheck and rt.streetCheck-w.t<.2) then return end
+        if retry then table.insert(pending,retry) end
+        if not sweep or n>=48 then return end
         rt.streetCheck=w.t+.08
         local list,best=nil,250^2
         for i,points in pairs(streets) do

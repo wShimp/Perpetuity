@@ -1252,7 +1252,7 @@ function W.draw(v,rect,dot,line,label,face,paragraph,width,image,colors,control)
             local active=q.uid==t.guard
             local duty=if t.pending then "On the way" elseif t.duty=="ready" then "On duty" else "Down"
             local perk=t.team.perks[q.trait] or ""
-            text((if active then duty.."     /     " else "")..q.trait.."      Trust "..q.trust.." / 5     Accuracy "..M.guardAim(q,w).."     Health "..M.guardHealth(q).."x",341,196,758,grey,regular)
+            text((if active then duty.."     /     " else "")..q.trait.."      Trust "..q.trust.." / 5     Accuracy "..M.guardAim(q,w)..(if w.options and w.options.sbGod then "     Invincible" else "     Health "..M.guardHealth(q).."x"),341,196,758,grey,regular)
             text(perk.."     /     "..cash(z.wage).." per cycle",341,224,758,ivory,regular)
             if active then
                 if t.orderRows then

@@ -15,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.7.2.0")]
-[assembly: AssemblyFileVersion("0.7.2.0")]
+[assembly: AssemblyVersion("0.7.3.0")]
+[assembly: AssemblyFileVersion("0.7.3.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -484,7 +484,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.7.2");
+    internal static readonly Version Bundled=new Version("0.7.3");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){

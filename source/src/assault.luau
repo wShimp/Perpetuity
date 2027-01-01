@@ -2,14 +2,11 @@ local duty=(Extended and Extended.duty) or require("./duty")
 -- Reinforcements must belong to the current defenders. People resolves
 -- faction models, previously seen members and GTA's own faction labels.
 local raid={}
--- A doorway is only a landmark. It may be a back room, a locked gate or
--- on another level. Never change the lock, collision or mission state.
-local function doorway(call,x,y,z)
-    local id=call("VISE::_DOOR_FIND_NEAREST","f32,f32,f32,f32->u64",x,y,z,10)
-    if type(id)~="string" or id=="" or id=="0x0000000000000000" then return end
-    local ok,u,v,q=call("VISE::_DOOR_GET_POS","u64->b,v3",id)
-    if ok==true and type(q)=="number" and type(u)=="number" and type(v)=="number"
-        and math.abs(q-z)<2.4 and (u-x)^2+(v-y)^2<=100 then return u,v end
+-- Use the live defender's own room. Looking for a door would scan the
+-- world for a landmark that can be locked or on a different floor.
+local function interior(call,h)
+    local id=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",h)
+    return type(id)=="number" and id>0
 end
 local function bearing(x,y)
     if x*x+y*y<4 then return "close" end
@@ -18,7 +15,10 @@ end
 -- Called from the simulation tick, never the UI. Keep a coarse last sighting
 -- per live handle, and only expose it for a stalled fight or a frozen claim.
 function raid.survey(w,s,rt,call,pos,cl,cfg)
-    if w.t<(s.surveyAt or 0) then return end
+    local prev=s.tracked
+    if w.t<(s.surveyAt or 0) and not (prev and (prev.down or prev.unknown or prev.killed
+        or (prev.prone and (s.battle or cfg.countIncapacitated)))) then return end
+    s.tracked=nil
     s.surveyAt=w.t+.8
     local wanted=nil
     s.unconfirmed=nil
@@ -31,15 +31,18 @@ function raid.survey(w,s,rt,call,pos,cl,cfg)
     local focus,last,n=nil,nil,0
     for _,p in ipairs(rt.actors) do
         if p.role=="raider" or p.owner~=s.owner or p.killed or (wanted and not wanted[p.identity and p.identity.uid]) then continue end
-        if p.down or p.unknown then last=p.area or last continue end
+        local x,y,z
+        if not (p.down or p.unknown) then x,y,z=pos(p.h) end
+        if not z then
+            -- Never point at a vanished actor as though this were a live fix.
+            if p.spottedAt and (not last or p.spottedAt>last.spottedAt) then last=p end
+            continue
+        end
         if wanted then wanted[p.identity.uid]=nil end
         if p.prone and (s.battle or cfg.countIncapacitated) then continue end
-        local x,y,z=pos(p.h)
-        if not z then continue end
         n+=1
-        local side=bearing(x-s.center.x,y-s.center.y)
-        p.area=if side=="close" then "near center" else side.." of site"
-        if not focus or p.role=="head" then focus={x=x,y=y,z=z,h=p.h} end
+        p.spottedX,p.spottedY,p.spottedZ,p.spottedAt=x,y,z,w.t
+        if not focus or p.role=="head" then focus=p end
     end
     s.where=nil
     if wanted then
@@ -48,20 +51,55 @@ function raid.survey(w,s,rt,call,pos,cl,cfg)
         if missing>0 then s.unconfirmed=missing end
     end
     if n>2 or (not cl and not s.engaged and not s.alert) then return end
-    if not focus then
-        if last and (cl or s.unseen) then s.where="Last seen "..last end
-        return
-    end
-    local x,y,z=focus.x,focus.y,focus.z
-    local dx,dy=x-rt.x,y-rt.y
-    local inside=call("INTERIOR::GET_INTERIOR_FROM_ENTITY","h->i32",focus.h)
-    local floor=if z-rt.z>2.6 then "above" elseif z-rt.z< -2.6 then "below"
-        elseif type(inside)=="number" and inside>0 then "inside" else nil
-    local u,v=doorway(call,x,y,z)
-    local clue="Defender "..bearing(dx,dy).." "..math.round(math.sqrt(dx*dx+dy*dy)).." m"
+    local target=focus or ((cl or s.unseen or s.alert or s.engaged) and last)
+    if not target then return end
+    local dx,dy,dz=target.spottedX-rt.x,target.spottedY-rt.y,target.spottedZ-rt.z
+    local floor=if dz>2.6 then "above" elseif dz< -2.6 then "below"
+        elseif focus and interior(call,focus.h) then "inside" else nil
+    local clue=(if focus then "Defender " else "Last seen ")..bearing(dx,dy).." "..math.round(math.sqrt(dx*dx+dy*dy)).." m"
     if floor then clue..=" / "..floor end
-    if u and not floor then clue..=" / door "..bearing(u-rt.x,v-rt.y) end
+    s.tracked=focus
     s.where=clue
+end
+-- Claim membership freezes on the leader's death. Index that exact list for
+-- this visit, never persist it or transfer a claim between unrelated handles.
+function raid.reconcile(s,actors,cl,w,S,check)
+    local rows=cl.guards
+    local index=s.frozen
+    local o=w.options
+    local guaranteed=o and (o.sbClaim or (cl.crewAttack and o.sbWin))
+    if not index or index.rows~=rows or index.count~=#rows then
+        index={rows=rows,count=#rows,byId={}}
+        for _,g in ipairs(rows) do
+            if g.uid and not index.byId[g.uid] then index.byId[g.uid]=g end
+        end
+        s.frozen=index
+    end
+    if not index.odds or index.guaranteed~=guaranteed then
+        index.odds=S.odds(cl,w)
+        index.guaranteed=guaranteed
+    end
+    local changed=false
+    for _,p in ipairs(actors) do
+        local uid=p.identity and p.identity.uid
+        if not uid then continue end
+        local g=index.byId[uid]
+        if g then
+            local dead,down=g.dead,g.down
+            check(p,g)
+            if g.dead~=dead or (not g.down)~=(not down) then changed=true end
+        elseif p.killed and p.killCredit and p.unnamed and p.role~="head" and p.role~="raider" and p.owner==s.owner then
+            local bonus={uid=uid,unnamed=true,dead=true,credit=true,bonus=true}
+            index.byId[uid]=bonus
+            table.insert(rows,bonus)
+            index.count+=1
+            changed=true
+        end
+    end
+    if not changed then return false end
+    local before=index.odds
+    index.odds=S.odds(cl,w)
+    return index.odds~=before
 end
 -- Confirmed incapacitations are reversible until resolution. No change to
 -- the campaign death counters, and an absent handle can never win a raid.
@@ -81,14 +119,17 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
     s.search=n+1
     local rad=if n%3==0 then 0 elseif n%3==1 then 19 else math.min(37,radius-10)
     local x,y,z=c.x+math.cos(n*2.4)*rad,c.y+math.sin(n*2.4)*rad,c.z
-    if n%4==0 and (rt.x-c.x)^2+(rt.y-c.y)^2<radius^2 then x,y,z=rt.x,rt.y,rt.z end
+    local origin=if rad==0 then "center" else "outer"
+    if n%4==0 and (rt.x-c.x)^2+(rt.y-c.y)^2<radius^2 then x,y,z,origin=rt.x,rt.y,rt.z,"player" end
     local checked={}
-    local function member(h)
+    local function member(h,pool)
         if not h or checked[h] or h==rt.me or s.roster[h] or duty.byHandle(rt,h)
-            or (rt.outside and rt.outside[h]) or not exists(h) or dead(h)~=false then return end
+            or (rt.outside and rt.outside[h]) then return end
         checked[h]=true
+        if not exists(h) then return end
         local u,v,q=pos(h)
-        if not q or (u-c.x)^2+(v-c.y)^2>radius^2 or math.abs(q-c.z)>12 then return end
+        if not q or (u-c.x)^2+(v-c.y)^2>(if pool then 22^2 else radius^2)
+            or math.abs(q-c.z)>(if pool then 9 else 12) or dead(h)~=false then return end
         if call("PED::IS_PED_HUMAN","h->b",h)~=true or call("PED::_IS_PED_A_COP","h->b",h)~=false
             or call("PED::IS_PED_A_PLAYER","h->b",h)~=false or call("PED::IS_PED_INCAPACITATED","h->b",h)~=false
             or call("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=false then return end
@@ -106,16 +147,26 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
         end
         register(s,h,s.owner,"guard",true,true)
     end
-    local capacity,attack=0,{}
+    local capacity,standing,attack=0,0,{}
     for _,p in ipairs(rt.actors) do
         if p.down then continue end
-        if p.role~="raider" then capacity+=1
+        if p.role~="raider" then
+            capacity+=1
+            if not (p.prone or p.unknown or p.killed) then standing+=1 end
         elseif not p.prone then table.insert(attack,p.h) end
     end
-    local function sweep(u,v,q,flank)
+    local fallback=false
+    -- Keep separate cursors. A shared stride skips whole pages when the
+    -- population count is a multiple of the rotation period.
+    s.pages=s.pages or {}
+    local function sweep(u,v,q,key,flank)
         if not q or capacity>=18 or #rt.actors>=48 then return end
-        local nearby=rt.candidates and rt.candidates(u,v,q,16)
+        local nearby,page
+        local offset=s.pages[key] or 0
+        if rt.candidates then nearby,page=rt.candidates(u,v,q,16,offset,8) end
+        if nearby then s.pages[key]=page or (offset+8)%math.max(1,#nearby) end
         if not nearby or #nearby==0 then
+            fallback=true
             if not closest then return end
             -- A closest-ped probe on the raider's own feet returns himself.
             if flank then u+=6*math.cos(n*2.4) v+=6*math.sin(n*2.4) end
@@ -124,8 +175,9 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
         for i=1,math.min(#nearby,8) do
             if capacity>=18 or #rt.actors>=48 then break end
             local before=#rt.actors
-            member(nearby[(n*7+i-1)%#nearby+1])
+            member(nearby[if page~=nil then i else (offset+i-1)%#nearby+1])
             capacity+=#rt.actors-before
+            standing+=#rt.actors-before
         end
     end
     -- Scan a moving flank alongside the regular site and player sweep.
@@ -133,25 +185,25 @@ function raid.discover(w,s,rt,call,exists,dead,pos,closest,ownerOf,register,radi
         local h=attack[n%#attack+1]
         if exists(h) then
             local u,v,q=pos(h)
-            sweep(u,v,q,true)
+            sweep(u,v,q,h,true)
         end
     end
-    sweep(x,y,z,false)
-    -- Rotate a small slice of VISE's ped snapshot when a battle stalls.
-    -- Pool membership alone never establishes allegiance or clears a post.
-    if s.engaged and capacity<=2 and w.t>=(s.poolAt or 0) then
-        s.poolAt=w.t+2
+    sweep(x,y,z,origin,false)
+    -- The rotating local sweeps already cover the center and flanks.
+    -- A valid but incomplete index must not strand the final defender.
+    local delay=if fallback or s.unseen or s.unconfirmed or standing==0 then 2 else 4
+    if s.engaged and standing<=2 and capacity<18 and w.t>=(s.poolAt or 0) then
+        s.poolAt=w.t+delay
         local size=call("VISE::_POOL_SNAPSHOT","i32->i32",0)
         if type(size)=="number" and size>0 and size<65536 then
             for j=1,math.min(size,10) do
-                if #rt.actors>=48 then break end
+                if #rt.actors>=48 or capacity>=18 then break end
                 local k=(s.poolIndex or 0)%size
                 s.poolIndex=k+1
                 local h=call("VISE::_POOL_SNAPSHOT_AT","i32,i32->h",0,k)
-                if type(h)~="string" or #h~=16 or s.roster[h] or not exists(h) then continue end
-                local u,v,q=pos(h)
-                if not q or (u-c.x)^2+(v-c.y)^2>22^2 or math.abs(q-c.z)>9 then continue end
-                member(h)
+                local before=#rt.actors
+                if type(h)=="string" and #h==16 then member(h,true) end
+                capacity+=#rt.actors-before
             end
         end
     end
@@ -223,8 +275,13 @@ function raid.advance(w,s,rt,call,pos,engage)
         local pressing=push and (blocked or dist>16 and w.t-p.progressAt>3.8)
         if p.closeAt and w.t<p.closeAt and (blocked or dist>13) then return end
         if pressing and not p.closeAt and w.t>=(p.pushAfter or 0) then
-            local indoor=blocked and (math.abs(row.z-best.z)>2.6 or dist<9
-                or doorway(call,best.x,best.y,best.z)~=nil)
+            -- Each row lives for one order pass. Raiders converging on the
+            -- same defender share one room read, including an outdoor result.
+            local indoor=blocked and (math.abs(row.z-best.z)>2.6 or dist<9)
+            if blocked and not indoor then
+                if best.inside==nil then best.inside=interior(call,foe) end
+                indoor=best.inside
+            end
             local duration=if indoor then 7 else 4.5
             p.closeAt=w.t+duration p.pushAfter=p.closeAt+1.5
             p.against=nil p.nextTask=nil

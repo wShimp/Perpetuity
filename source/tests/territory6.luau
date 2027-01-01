@@ -37,8 +37,7 @@ local function pos(h)
 end
 local limit,aim
 local function call(key,sig,h,...)
-    if key=="VISE::_DOOR_FIND_NEAREST" then return "0x1000000000001234" end
-    if key=="VISE::_DOOR_GET_POS" then return true,6,0,0 end
+    assert(not key:find("VISE::_DOOR_",1,true),"combat should never search for doors")
     if key=="ENTITY::GET_ENTITY_MODEL" then return "M" end
     if key=="TASK::TASK_GO_TO_ENTITY" then limit=select(3,...) return end
     if key=="PED::GET_PED_ACCURACY" then return 36 end
@@ -53,9 +52,15 @@ local function card()
 end
 assert(card().hint:find("above") and card().remaining==1)
 height=0
-assert(card().hint:find("door E"))
+assert(card().hint=="Defender E 7 m")
 p.unknown=true
-assert(card().hint:find("Last seen") and card().remaining==1 and card().timing=="1 out of sight")
+assert(card().hint=="Last seen E 7 m" and card().remaining==1 and card().timing=="1 out of sight")
+rt.x=20
+assert(card().hint=="Last seen W 13 m" and card().remaining==1)
+p.unknown=nil
+height=-5
+assert(card().hint=="Defender W 13 m / below" and not card().timing)
+height=0 rt.x=0
 p.unknown=nil
 p.down=true
 assert(card().remaining==1 and S.odds(w.claim)<100)
@@ -66,7 +71,7 @@ g.down=false p.prone=false
 assert(card().remaining==1 and S.odds(w.claim)<100)
 g.dead=true p.killed=true
 assert(card().remaining==0 and S.odds(w.claim)==100 and w.claim.roll==roll)
-print("PASS claim, last area, vertical clue, door, incapacitation, recovery, finishing shot, warning and field promotion")
+print("PASS claim, last area, vertical clue, compass bearing, incapacitation, recovery, finishing shot, warning and field promotion")
 
 w.claim=nil
 p.killed=nil
@@ -87,6 +92,17 @@ p.unknown=true
 s.raiders=1 s.priorLosses=2
 local enemy,standing,incoming=UI.raidCounts(a,s,rt.actors)
 assert(enemy==1 and standing==0 and incoming==nil)
+do
+    a.site=i w.war=a s.unseen=true
+    local info=card()
+    assert(info.hint=="Last seen E 7 m" and info.remaining==0 and info.attackers==1)
+    p.unknown=false s.unseen=nil s.resting=1
+    local normal=cfg.countIncapacitated
+    cfg.countIncapacitated=false
+    assert(card().hint=="Defender E 7 m")
+    cfg.countIncapacitated=normal
+    w.war=nil s.resting=nil a.site=nil
+end
 p.unknown=nil
 assert(not aim and not A.train,"Raid movement must not independently train ordinary officers")
 print("PASS two-way raid settlement, arrivals, unresolved actors, indoor stop distance and non-stacking rank aim")
@@ -185,6 +201,10 @@ local function hud(game)
 end
 do
     local game,base=vacancy(400)
+    local alert={i=i,uid=base.head.uid,owner=base.owner,center=C.sites[i],alert=true,where="Defender NW 23 m / above"}
+    local last={owner=base.owner,identity={uid=123},role="guard"}
+    local card=UI.card(game,{scene=alert,actors={last}},C,S,cfg,10,countdown)
+    assert(card.action=="Clear defenders" and card.hint==alert.where and card.timing=="Leader in 3h")
     local vacancyId=base.head.uid
     local function attempt(g)
         assert(not S.takedown(game,i,vacancyId,g) and not game.claim)

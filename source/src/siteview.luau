@@ -116,7 +116,7 @@ function M.operation(w,C,S,map,rt,i,dist,timeLeft)
         leader=if kind=="Objectives" then "Finish GTA objectives ("..(b.tasks or w.claim.tasks)..") before the 24h handoff."
             elseif b.vacantUntil then timeLeft(b.vacantUntil) elseif b.head.due then "Vacant   /   "..timeLeft(b.head.due)
             elseif S.located(w,i) then S.rank(w,i).."   /   "..S.displayName(b.head) else "Officer unidentified",
-        rate=S.crew.rate(w,i),distance=dist(i),status=if w.hq==i and status=="" then "Home" else status}
+        rate=if b.owner==C.player then S.crew.rate(w,i) else p.rate,distance=dist(i),status=if w.hq==i and status=="" then "Home" else status}
 end
 
 -- Sort the public pins geographically, independently of the intelligence list.
@@ -260,13 +260,13 @@ function M.card(w,rt,C,S,cfg,d,timeLeft)
     s.hudInside=true
     local info={title=s.center.label,id=s.owner,owner=C.groups[s.owner].label}
     if claim then
-        local odds,n,total=S.odds(claim)
+        local odds,n,total=S.odds(claim,w)
         info.remaining=total-n
         info.action=if claim.tasks and not claim.vacant then "Objectives "..claim.tasks else "Takeover "..odds.."%"
         info.status=if claim.tasks then "Finish objectives" else "Exit in "..math.max(1,math.ceil(cfg.exitRange-d)).." m"
-        info.hint=if claim.vacant then "No leader. Lower takeover chance."
+        info.hint=if claim.vacant and odds<100 then "No leader. Lower takeover chance."
             elseif claim.tasks then "Complete GTA objectives before handoff"
-            elseif info.remaining>0 then s.where or "Clear defenders to improve your odds"
+            elseif info.remaining>0 and odds<100 then s.where or "Clear defenders to improve your odds"
             else "Leave the area to start the 24h handoff"
         if s.unconfirmed and s.unconfirmed==info.remaining then info.timing=s.unconfirmed.." out of sight" end
         return info
@@ -304,9 +304,9 @@ function M.card(w,rt,C,S,cfg,d,timeLeft)
         info.attackers,info.remaining=M.raidCounts(war,s,rt.actors)
         info.hint=if s.entryBlocked then "Approach blocked. Retrying deployment"
             elseif info.home and info.attackers>0 then "Repel the attackers"
+            elseif not info.home and s.where and (info.remaining>0 or s.unseen) then s.where
             elseif s.resting and s.resting>0 and not cfg.countIncapacitated then s.resting.." wounded / still defending"
             elseif s.pendingPost then "Defender deploying"
-            elseif not info.home and s.where then s.where
             elseif info.offense and info.remaining>0 then "Clear the defenders"
             elseif s.unseen then "Defenders out of sight"
             elseif not war.wave then "Checking both sides"
@@ -320,6 +320,7 @@ function M.card(w,rt,C,S,cfg,d,timeLeft)
         info.hint="New leader in "..timeLeft(b.head.due)
         if S.vacantPost and S.vacantPost(w,i) and S.enabled(w,"claims") and standing>0 then
             info.action="Clear defenders"
+            if s.alert and s.where then info.timing="Leader in "..timeLeft(b.head.due) info.hint=s.where end
         end
     elseif S.enabled and not S.enabled(w,"claims") then info.hint="Site takeovers disabled"
     elseif not leader then

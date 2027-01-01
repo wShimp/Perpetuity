@@ -562,7 +562,7 @@ function Team.view(v,t,w,S,C,journal)
                     row.tag=if i>0 then "MANAGER" else "RESERVE"
                     if i==0 then row.detail=p.trait end
                 end
-                row.flow=(if i>0 then extra else 0)-a.budget.wage
+                row.flow=(if i>0 then extra*M.multiplier(w) else 0)-a.budget.wage
             end
             row.note=if t.tab==1 then (if p.originCrew=="Civilian" then "Local" else C.groups[p.originCrew].label)
                 elseif i>0 then C.sites[i].label..(if i==w.hq then "   /   Home" else "")
@@ -599,10 +599,12 @@ function Team.view(v,t,w,S,C,journal)
     if p then
         a.title=name(S,p)
         a.trait,a.income,a.defense=M.role(p)
+        a.income*=M.multiplier(w)
         a.defense+=M.personal(w,p,true)
         a.trust=p.trust a.perk=perks[p.trait] a.managing=i>0 and not t.posting
         a.health=M.guardHealth(p)
-        a.cycles=math.ceil((4-(p.trustProgress or 0))/(if i>0 and i==w.hq then 2 else 1))
+        a.guardGod=w.options and w.options.sbGod
+        a.cycles=math.ceil((4-(p.trustProgress or 0))/M.trustStep(w,i))
         a.owner=if t.tab==1 and not t.posting then p.originCrew else C.player
         a.source=if a.owner=="Civilian" then "Local" else C.groups[a.owner].label
     end

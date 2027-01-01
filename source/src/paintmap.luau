@@ -9,6 +9,14 @@ function M.survey(f,call,geo,player,open,adaptive)
     local cells=f.cells
     local x,y=geo.project(player)
     local cx,cy=math.floor(x/4),math.floor(y/4)
+    local moved=f.cx~=cx or f.cy~=cy
+    -- A stationary player in a firefight should not resurvey the entire
+    -- fog grid at the rendering rate after the first pass. Wake on travel,
+    -- opening the map, time reversal, or a changed local reveal.
+    local now=player.hudTime
+    local quiet=not open and now and f.scanned and f.active==0 and not moved
+    if quiet and f.checked and now>=f.checked and now-f.checked<200 then f.slept=true return f end
+    f.checked=if quiet then now else nil
     local function sample(i,j)
         if i<0 or j<0 or i>=cols or j>=rows then return end
         local k=j*cols+i
@@ -25,8 +33,10 @@ function M.survey(f,call,geo,player,open,adaptive)
             f.active=30
         end
     end
-    if f.cx~=cx or f.cy~=cy then
-        f.cx,f.cy,f.active=cx,cy,30
+    if moved or (open and f.slept) then
+        f.slept=nil
+        f.cx,f.cy=cx,cy
+        if moved then f.active=30 end
         for i=cx-1,cx+1 do for j=cy-1,cy+1 do sample(i,j) end end
     end
     if not f.unsupported then
@@ -34,13 +44,13 @@ function M.survey(f,call,geo,player,open,adaptive)
         -- An idle Experimental menu only needs a background sweep plus a
         -- rotating local probe. A new reveal wakes the fast sweep immediately.
         local idle=adaptive and open and f.scanned and f.active==0
-        if idle then
+        if idle or quiet then
             local n=f.near or 0
             sample(cx+n%3-1,cy+math.floor(n/3)-1)
             f.near=(n+1)%9
         end
         if (f.active or 0)>0 then f.active-=1 end
-        for _=1,if open and not idle then 36 else 5 do
+        for _=1,if open and not idle then 36 elseif quiet then 4 else 5 do
             local k=f.at
             sample(k%cols,math.floor(k/cols))
             f.at=(k+1)%(cols*rows)

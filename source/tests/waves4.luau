@@ -44,6 +44,7 @@ local function expected(i)
     return 6,3
 end
 
+local probes,arrivals,peak=0,0,0
 local function visit(i,residents,crew,saved,now,attacker,posts,independent)
     local w=S.new(164)
     w.t=now or 0
@@ -94,7 +95,7 @@ local function visit(i,residents,crew,saved,now,attacker,posts,independent)
                 for _,q in ipairs(positions) do
                     assert((q.x-p.x)^2+(q.y-p.y)^2>p.search_radius^2,"overlapping arrival points")
                 end
-                issued+=1
+                issued+=1 arrivals+=1
                 p.t=w.t positions[issued]=p
                 pending=arrive
             end,
@@ -107,6 +108,7 @@ local function visit(i,residents,crew,saved,now,attacker,posts,independent)
         }
     end
     local function ground(x,y,z)
+        probes+=1
         if posts then
             -- The real walkable() rejects occupied points, including a
             -- flank chosen earlier by somebody facing a different post.
@@ -145,7 +147,9 @@ local function visit(i,residents,crew,saved,now,attacker,posts,independent)
     local function advance(ticks)
         for _=1,ticks do
             w.t+=.125
+            local before=probes
             raid(w,scene,war,.125,#rt.actors-scene.raiders-war.lost)
+            peak=math.max(peak,probes-before)
         end
         for _,p in ipairs(rt.actors) do
             if p.resident then assert(not equipped[p.h] and not ready[p.h],"modified a real resident")
@@ -221,6 +225,7 @@ do
     assert(s.raiders==6 and w.war.ends==180 and not w.war.extended)
 end
 
+probes,arrivals,peak=0,0,0
 local tested=0
 local first={[3]=2,[4]=2,[5]=3,[6]=3,[7]=4,[8]=4,[10]=4,[12]=4}
 for i,site in ipairs(C.sites) do
@@ -236,6 +241,8 @@ for i,site in ipairs(C.sites) do
     tested+=1
 end
 assert(tested==C.siteCount)
+assert(peak<=4 and probes<2*arrivals,"unbounded wave arrival search")
+print("PASS 38 raids / accepted, ground probes, peak in one tick",arrivals,probes,peak)
 -- Three losses add three ordinary guards to the player's ordered raid.
 -- Stream out after one confirmed loss. The return restores only survivors.
 do

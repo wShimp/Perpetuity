@@ -1,4 +1,4 @@
-# Building Perpetuity 0.7.2 Experimental
+# Building Perpetuity 0.7.3 Experimental
 
 Setup uses the VISE paths in `installer/Payload.cs` to detect a complete installation for Perpetuity-only mode. This check permits writing only Perpetuity files. Keep the normal loader verification and replacement rules separate.
 
@@ -22,7 +22,7 @@ Include `luau source/tests/paging70.luau` in regression runs. Test large People 
 
 After packaging, run `luau source/tests/vault70.luau` and `luau source/tests/archive70.luau` for migration, transaction failures, long histories and browsing the archive. These tests use disposable in-memory stores. The native build also exercises real SQLite files. Keep `luau source/tests/savebudget.luau` and `luau source/tests/progress60.luau` in regression runs for legacy storage pressure, partial journal blocks, independent ledgers, sharing backups and interrupted payments.
 
-Use the matching 0.7.2 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
+Use the matching 0.7.3 installer. Package `plugins/PerpetuityStorage.asi` together with all eleven Perpetuity scripts. WinSQLite comes from Windows. The entry point is `scripts/InPerpetuity.luau`. The ten libraries in `scripts/lib` use the `inperpetuity_` prefix and the names `content`, `crew`, `people`, `world`, `words`, `stories`, `letters`, `handwriting`, `gameplay` and `extended`. All are required even when playing in English. After editing either Patrick Hand font, regenerate the glyphs and ink masks with `node source/lettering.cjs` and `node source/handwriting.cjs` using `@napi-rs/canvas`.
 
 Edit translations in [source/i18n](source/i18n), then run the normal packager. **Options → System → Language** switches between English, French and Spanish per campaign. Untranslated strings fall back to English. Offline checks exercise the scripts and installer. They cannot confirm rendering, physical input, live character visibility, vehicle behavior or access to native storage menus in the game.
 
@@ -38,7 +38,7 @@ Follow [the installation guide](INSTALL.txt). Back up saves and campaign data be
 
 ## GitHub updates
 
-The player-facing label is **0.7.2 Experimental**. Existing installers recognize the tag `v0.7.2-alpha` and archive `Perpetuity-0.7.2-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
+The player-facing label is **0.7.3 Experimental**. Existing installers recognize the tag `v0.7.3-alpha` and archive `Perpetuity-0.7.3-Alpha-Windows.zip`. Keep those names for compatibility. Earlier installers need the automatic Setup update first. Setup pins the storage plugin hash to the binary staged at build time for both direct and downloaded installs.
 
 The build runs the offline installer tests in `installer/UpdateTests.cs`. These include uninstall, rollback and reinstall in disposable runner and LocalAppData directories. Keep the campaign filename list in installer/Uninstall.cs synchronized with native/storage.hpp and storage-wire.hpp. Check the three recorder filenames against native/diagnostics.hpp. Verify keep-saves retains them, full uninstall removes them and both leave exported ZIPs intact. A new database layout needs new removal tests.
 

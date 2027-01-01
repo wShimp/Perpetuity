@@ -108,9 +108,9 @@ local function fixture()
         rows[r.h].fighting=h
         table.insert(orders,{"foot",r.h,h})
     end
-    local function tick(dt)
+    local function tick(dt,site)
         w.t+=dt or .3
-        P.protect(nil,engage)
+        P.protect(site,engage)
     end
     local function seat(r,index)
         rt.car=car
@@ -521,6 +521,81 @@ do
     table.insert(f.near,f.foe)
     f.tick()
     expect(#f.orders==0,"issued an order after same-scan handle or health change")
+end
+-- Confirmed site actors, a separate 24-entry crowd and two active hires.
+-- The first shooter takes priority. Cooldowns must not block an urgent
+-- attack on the guarding hire, and police still get classified on cooldown.
+do
+    local f=fixture()
+    local site={i=1,owner="M7",roster={}}
+    for i=1,12 do
+        local h="armed"..i
+        local n=f.npc(h,"ENEMY")
+        n.aim,n.firing=f.me,true
+        local actor={h=h,owner="M7",model=n.model,identity=f.S.identity(f.w,"M7")}
+        site.roster[h]=actor
+        table.insert(f.rt.actors,actor)
+    end
+    local offset=0
+    f.rt.candidates=function(_,_,_,_,first,limit)
+        assert(first==offset and limit==6,"defense expanded a full nearby set")
+        local page={}
+        for i=1,limit do
+            local h="crowd"..(offset+i)
+            if not f.rows[h] then f.npc(h) end
+            table.insert(page,h)
+        end
+        offset=(offset+limit)%24
+        return page,offset,24
+    end
+    local peak=0
+    for i=1,100 do
+        local start=f.calls.direct
+        f.tick(.25,site)
+        peak=math.max(peak,f.calls.direct-start)
+    end
+    assert(#f.orders==20 and f.orders[1][3]=="armed1" and f.orders[2][3]=="armed1","lost cover under repeated fire")
+    assert(peak<=275 and f.calls.direct<=22000,"repeated full dispatch on assigned threats")
+    print("Two hires and 12 armed actors, peak and mean direct checks",peak,f.calls.direct/100)
+    f.rows.armed2.aim=f.right.h
+    f.tick(1,site) -- support delay elapsed, previous task still active
+    assert(f.right.guardFight=="armed2" and f.left.guardFight=="armed1","ignored immediate threat to a guarding hire")
+end
+do
+    local f=fixture()
+    f.visitor.firing,f.visitor.aim=true,f.me
+    local officer=f.npc("officer","ENEMY")
+    officer.cop=true
+    table.insert(f.near,f.foe)
+    table.insert(f.near,"officer")
+    f.tick()
+    assert(#f.orders==2)
+    officer.cop=false
+    f.visitor.dead=true
+    f.tick(3)
+    assert(#f.orders==2,"lost officer classification under dispatch cooldown")
+end
+do
+    local f=fixture()
+    f.rows[f.left.h].x=21 f.rows[f.right.h].x=-21
+    local visited={[0]={},[21]={},[-21]={}}
+    f.rt.candidates=function(x,_,_,_,first,limit)
+        local seen=visited[x]
+        assert(seen and limit==6 and first~=nil)
+        local page={}
+        for i=1,6 do
+            local index=1+(first+i-1)%24
+            seen[index]=true
+            local h=tostring(x).."/"..index
+            if not f.rows[h] then f.npc(h).vehicle=true end
+            table.insert(page,h)
+        end
+        return page,(first+limit)%24,24
+    end
+    for i=1,16 do f.tick() end
+    for x,seen in pairs(visited) do
+        for i=1,24 do assert(seen[i],"skipped threat sample at "..x.." / "..i) end
+    end
 end
 assert(#failures==0,table.concat(failures," | "))
 print("PASS dual escort labels, defense, orders, bounded traffic, verified carjack and police response, dismount memory and reserve reuse")

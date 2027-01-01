@@ -34,7 +34,7 @@ string readLog(const fs::path& file) {
 // file order is chronological once the writer wraps.
 std::vector<unsigned> events(const fs::path& file) {
     const auto bytes=readLog(file);
-    test(bytes.starts_with("PPT1 0.7.2\n") && bytes.size()<=1803 && (bytes.size()-11)%28==0);
+    test(bytes.starts_with("PPT1 0.7.3\n") && bytes.size()<=1803 && (bytes.size()-11)%28==0);
     std::vector<std::pair<unsigned,unsigned>> parsed;
     for (size_t i=11;i<bytes.size();i+=28) {
         const auto row=bytes.substr(i,28);

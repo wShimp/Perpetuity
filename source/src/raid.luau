@@ -159,8 +159,9 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call,factory)
                 model=models[if slot==2 then 3 else 2]
                 if call("STREAMING::HAS_MODEL_LOADED","u64->b",model)~=true then nextTry=w.t+.25 return end
             end
+            local p,searching=deployment.pick(s,true,"escort",{x=x,y=y,z=z,interior=interior,relax=not staffing and tries>=3},w.t)
+            if searching then return end
             tries+=1
-            local p=deployment.pick(s,true,"escort",{x=x,y=y,z=z,interior=interior,relax=not staffing and tries>3})
             if not p then nextTry=w.t+math.min(1,.25*tries) return end
             request=p
             existing=table.clone(s.roster)
@@ -366,7 +367,8 @@ local function new(C,NPC,rt,walkable,register,exists,dead,log,call,factory)
             release(w,s,war,posts)
         end
         lead=lead and defending
-        local p=deployment.pick(s,defending)
+        local p,searching=deployment.pick(s,defending,nil,nil,w.t)
+        if searching then return end
         if not p then
             if defending then s.sendNext=true else s.entryBlocked=true end
             if defending and war.extra and sent>=war.wave then s.guardFailures=(s.guardFailures or 0)+1 end

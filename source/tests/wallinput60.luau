@@ -106,7 +106,7 @@ do
         assert(O.draw(pane,line,label,function(n) return n end,noop,function() return true end,noop))
         return hits,text,lines
     end
-    for category,title in ipairs({"Gameplay","Display","Alerts & jobs","System"}) do
+    for category,title in ipairs({"Gameplay","Display","Alerts & jobs","System","Sandbox"}) do
         local old=q.category
         q.pointer.hover="cat:"..category
         O.input(q,0,0,false)
@@ -117,7 +117,7 @@ do
         q.pointer.hover="opt:"..(q.features or q.option)
         O.input(q,0,0,false)
         local rows,copy,bars=inspect()
-        assert(not q.atTab and #bars==({18,10,10,7})[category])
+        assert(not q.atTab and #bars==({18,10,10,7,12})[category])
         if category==2 then
             assert(rows["opt:23"] and rows["opt:23"].y<rows["opt:2"].y)
             assert(rows["opt:21"] and rows["opt:21"].y>rows["opt:8"].y)
@@ -149,10 +149,12 @@ do
             assert(activate and q.option==21)
         end
     end
+    q.pointer.hover="cat:4"
+    O.input(q,0,0,true)
     q.setting={}
     local targets=inspect()
     assert(targets["opt:15"] and targets["opt:16"] and not targets.dec and not targets.inc and not targets.apply)
-print("PASS Options / four tab hover colors / 45 row strokes, tighter value alignment and edit targets")
+print("PASS Options / five tab hover colors / 57 row strokes, tighter value alignment and edit targets")
 end
 
 -- Reading the offer or zooming during completion cannot consume a stamp.

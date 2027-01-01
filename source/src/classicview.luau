@@ -1303,7 +1303,7 @@ return function(a,rect,dot,line,label,paragraph,face,heading,colors,night,rule,w
         ruleAt(y+49)
         field(y+62,"Guard perk",a.perk,white,true)
         if a.guardChoice then
-            field(y+101,"Health",a.health.."x normal",mint,true)
+            field(y+101,"Health",if a.guardGod then "Invincible" else a.health.."x normal",mint,true)
             field(y+139,"Accuracy",(a.aim or 60).." / 100",pink,true)
             paragraph("Each Trust level adds 25% base health on the next call.",724,y+199,664,muted,sm,26,2)
         elseif a.budget then
@@ -1447,7 +1447,7 @@ local categories={"All","Gang members","Civilians","Animals","Dead","Rivals"}
 local categoryWidths={65,161,109,107,81,122}
 Display.order={1,3,4,5,6,7}
 -- Same setting IDs as the wall. Put the layout switch next to Gameplay.
-Display.optionOrder={1,23,2,3,4,5,6,7,8,13,21,9,25,10,11,12,24,26,27,20,14,15,16,17,28,22,18,19}
+Display.optionOrder={1,23,29,2,3,4,5,6,7,8,13,21,9,25,10,11,12,24,26,27,20,14,15,16,17,28,22,18,19}
 Display.tabCount=#Display.order
 Display.noticeCount=4
 local portrait,font=shared.classicPortrait,shared.classicFont
@@ -2336,12 +2336,12 @@ function Display.draw(ui,v,angle)
             local value=opt[2]
             if (v.featureGroups or i>=9) and (value=="On" or value=="Off") then
                 local target=if value=="On" then 1 else 0
-                local channel=if v.featureGroups then -i else i
+                local channel=if v.sandbox then -100-i elseif v.featureGroups then -i else i
                 local p=if onBlue then target+((switches[channel] or target)-target)*.68 else target
                 switches[channel]=p
                 rect(708,y+4,52,26,{.29-.1*p,.3+.49*p,.33+.05*p},13)
                 dot(721+26*p,y+17,10,white)
-            elseif i==1 or i==15 then
+            elseif i==1 or i==15 or i==29 then
                 local ink=if i==k then white else muted
                 line(748,y+12,754,y+18,ink,2)
                 line(754,y+18,748,y+24,ink,2)

@@ -44,7 +44,7 @@ local function new(rt,walkable,call,exists)
     end
     function D.accept(s,p,h)
         if not p or not p.lane or p.accepted then return end
-        p.accepted=true
+        p.accepted=true s.laneScan=nil
         local side=D.plan(s)[p.home]
         side.next=p.lane%3+1
         side.last={x=p.x,y=p.y}
@@ -54,31 +54,62 @@ local function new(rt,walkable,call,exists)
     end
     function D.retry(s,p)
         if not p or not p.lane then return end
+        s.laneScan=nil
         s.blocked=s.blocked or {}
         s.blocked[p.home]={x=p.x,y=p.y}
     end
-    function D.pick(s,home,kind,lead)
+    -- Share four ground probes between all arrivals at a site in one update.
+    -- Resume by index only. Never retain a floor, an actor or an accepted
+    -- spawn coordinate while the world can change between probes.
+    function D.pick(s,home,kind,lead,tick)
         local site=s.center
         local wave=kind==nil or kind=="kennel"
-        -- A barricaded compound may have no usable floor near the pin.
-        -- Only extend the foreman's search after a full local pass fails.
         local exterior=kind=="officer" and s.exterior
         local side=D.plan(s)[home]
-        local occupied={}
-        local post
-        for _,actor in ipairs(rt.actors or {}) do
-            if actor.down or actor.killed or actor.unknown or not exists(actor.h) then continue end
-            local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",actor.h,true)
-            if type(z)~="number" then continue end
-            local q={x=x,y=y,z=z,home=actor.role~="raider"}
-            table.insert(occupied,q)
-            if not post and q.home and not actor.prone and gap(q,site)<=38^2 then post=q end
+        local turn=s.searchLanes or 0
+        local slot=kind or home
+        local at=0
+        local scan
+        if tick then
+            scan=s.laneScan
+            if not scan or scan.battle~=s.battle then
+                scan={battle=s.battle}
+                s.laneScan=scan
+            end
+            if s.probeTime~=tick then s.probeTime=tick s.probes=0 end
+            -- Completing one search must not rewind a second blocked role.
+            local cursor=scan[slot]
+            if cursor then at=cursor.at turn=cursor.turn end
+            scan[slot]=nil
+        end
+        local occupied,post,index={},nil,0
+        local function readActors(first)
+            local actors=rt.actors or {}
+            while index<#actors and not (first and post) do
+                index+=1
+                local actor=actors[index]
+                if actor.down or actor.killed or actor.unknown or not exists(actor.h) then continue end
+                local x,y,z=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",actor.h,true)
+                if type(z)~="number" then continue end
+                local q={x=x,y=y,z=z,home=actor.role~="raider"}
+                table.insert(occupied,q)
+                if not post and q.home and not actor.prone and gap(q,site)<=38^2 then post=q end
+            end
         end
         local previous=s.positions or {}
         local attempt=s.blocked and s.blocked[home]
         local other=s.blocked and s.blocked[not home]
-        local turn=s.searchLanes or 0
+        -- Previous waves fill the same lane anchors and inner rings. Try
+        -- clear coordinates first. Retain obstructed coordinates as fallbacks
+        -- because navigation may still snap up to four metres sideways.
+        local reorder=tick and not kind and #previous>0
+        local fallback
         local function probe(k,u,v,z,mode)
+            if reorder then
+                local blocked=not safe(previous,{x=u,y=v},home)
+                if blocked~=fallback then return end
+            end
+            if tick then s.probes+=1 end
             local p=walkable(u,v,z,site,mode)
             if not p or type(p.z)~="number" or math.abs(p.z-z)>2.5
                 or (p.x-u)^2+(p.y-v)^2>4^2 or gap(site,p)>52^2 then return end
@@ -88,48 +119,51 @@ local function new(rt,walkable,call,exists)
                 if gap(p,lead)<4^2 or gap(p,lead)>14^2 or (p.interior~=lead.interior and not lead.relax) then return end
             elseif gap(site,p)>32^2 and (not exterior or p.interior or not rt.x or not rt.y or gap(p,rt)<12^2) then return end
             if side.last and gap(p,side.last)<3.5^2 or attempt and gap(p,attempt)<3.5^2
-                or other and gap(p,other)<10^2 then return end
-            if not safe(previous,p,home) or not safe(occupied,p,home) then return end
+                or other and gap(p,other)<10^2 or not safe(previous,p,home) then return end
+            readActors()
+            if not safe(occupied,p,home) then return end
             p.home=home p.lane=k
             return p
         end
         local origin=lead or site
-        -- The next slot always gets first refusal. Alternate surfaces are
-        -- also checked after navmesh snapping and cannot cross an occupied post.
-        for j=0,2 do
-            local k=(side.next+j-1)%3+1
+        local rings=if wave and not home then 9 else 3
+        local limit=rings+(if lead then 9 else 15)
+        while at<(if reorder then 2*limit else limit) do
+            if tick and s.probes>=4 then scan[slot]={at=at,turn=turn} return nil,true end
+            fallback=at>=limit
+            local n=at%limit
+            local k=(side.next+n-1)%3+1
             local a=side[k]
-            local x=if lead then lead.x+6*math.cos(a.angle) else a.x
-            local y=if lead then lead.y+6*math.sin(a.angle) else a.y
-            local p=probe(k,x,y,origin.z,nil)
-            if p then return p end
-        end
-        -- Docks can be several metres below the map pin. A verified post
-        -- supplies the floor and a reference for a dry flanking approach.
-        if wave and not home and post then
-            for j=0,5 do
-                local k=(side.next+j-1)%3+1
-                local angle=side[k].angle+turn*.47+(if j<3 then 0 else .48)
+            local p
+            if n<3 then
+                -- Each side's next lane gets first refusal.
+                local x=if lead then lead.x+6*math.cos(a.angle) else a.x
+                local y=if lead then lead.y+6*math.sin(a.angle) else a.y
+                p=probe(k,x,y,origin.z)
+            elseif n<rings then
+                -- Dock fronts can sit several metres below the map pin.
+                readActors(true)
+                if not post then at+=rings-n continue end
+                local j=n-3
+                local angle=a.angle+turn*.47+(if j<3 then 0 else .48)
                 local r=if j<3 then 14 else 11
-                local p=probe(k,post.x+r*math.cos(angle),post.y+r*math.sin(angle),post.z,
+                p=probe(k,post.x+r*math.cos(angle),post.y+r*math.sin(angle),post.z,
                     if j<2 then nil elseif j<4 then "terrain" else "mesh")
-                if p and gap(post,p)<=19^2 then return p end
+                if p and gap(post,p)>19^2 then p=nil end
+            else
+                -- Try alternate surfaces, including the exterior of a sealed site.
+                local ring=math.floor((n-rings)/3)
+                local angle=a.angle+(turn%7-3)*.08+(if ring%2==0 then .29 else -.33)
+                local radius=if lead then 5+ring*3 elseif (wave or exterior) and ring>=2 then 37+5*(ring-2)
+                    elseif home then 7+ring*5 else 21+ring*8
+                p=probe(k,origin.x+radius*math.cos(angle),origin.y+radius*math.sin(angle),origin.z,
+                    if ring==0 then "mesh" elseif ring==1 or ring==3 then "auto" elseif ring==2 then nil else "terrain")
             end
-        end
-        -- Probe the same three directions for alternate ground. On sealed
-        -- apartment blocks, both sides can reach distinct exterior sidewalks.
-        for j=0,(if lead then 8 else 14) do
-            local k=(side.next+j-1)%3+1
-            local ring=math.floor(j/3)
-            local a=side[k].angle+(turn%7-3)*.08+(if ring%2==0 then .29 else -.33)
-            local radius=if lead then 5+ring*3 elseif (wave or exterior) and ring>=2 then 37+5*(ring-2)
-                elseif home then 7+ring*5 else 21+ring*8
-            local p=probe(k,origin.x+radius*math.cos(a),origin.y+radius*math.sin(a),origin.z,
-                if ring==0 then "mesh" elseif ring==1 or ring==3 then "auto" elseif ring==2 then nil else "terrain")
             if p then return p end
+            at+=1
         end
         if kind=="officer" then s.exterior=not exterior end
-        s.searchLanes=turn+1
+        s.searchLanes=(s.searchLanes or 0)+1
         if s.blocked then s.blocked[home]=nil end
     end
     return D

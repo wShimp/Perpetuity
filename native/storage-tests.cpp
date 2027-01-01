@@ -75,7 +75,7 @@ struct Host {
         stop=std::bit_cast<vise_plugin_shutdown_fn>(GetProcAddress(plugin,"vise_plugin_shutdown"));
         test(init && stop);
         vise_plugin_info_v1 info{};
-        test(init(&api,&info)==VISE_OK && receive && vise::view(info.version)=="0.7.2");
+        test(init(&api,&info)==VISE_OK && receive && vise::view(info.version)=="0.7.3");
     }
     ~Host(){
         stop(&api);assert(!receive && !observe && sync);

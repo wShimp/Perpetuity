@@ -75,17 +75,21 @@ end
 -- ped class id, and do not use a failed query as evidence that a post is empty.
 function service.population(rt,call,exists,closest,log)
     local kind,tries,check=nil,0,0
-    local function nearby(k,x,y,z,r)
+    local function nearby(k,x,y,z,r,offset,limit)
         local set=call("ITEMSETS::CREATE_ITEMSET","b->i32",true)
         if not integer(set) then return nil end
-        local ok,list=pcall(function()
+        local ok,list,page,total=pcall(function()
             local size=call("ENTITY::_GET_ENTITIES_NEAR_POINT","v3,f32,i32,i32->i32",x,y,z,r,set,k)
             if not integer(size) then return nil end
             local n=call("ITEMSETS::GET_ITEMSET_SIZE","i32->i32",set)
             if not integer(n) or n>24 then return nil end
             local rows,seen={},{}
-            for i=0,n-1 do
-                local item=call("ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET","i32,i32->i32",i,set)
+            -- For rotating probes, convert only the requested raw entries. Keep
+            -- gaps in the cursor even when handles are stale or duplicated.
+            local count=if limit then math.min(limit,n) else n
+            for i=0,count-1 do
+                local slot=if limit then (offset+i)%n else i
+                local item=call("ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET","i32,i32->i32",slot,set)
                 if type(item)~="number" then return nil end
                 local h=call("MISC::_GET_PED_FROM_INDEXED_ITEM","i32->h",item)
                 if h and not seen[h] and exists(h) then
@@ -93,14 +97,19 @@ function service.population(rt,call,exists,closest,log)
                     table.insert(rows,h)
                 end
             end
+            if limit then return rows,if n>0 then (offset+count)%n else 0,n end
             return rows
         end)
         call("ITEMSETS::DESTROY_ITEMSET","i32->",set)
-        if ok then return list end
+        if ok and list then
+            if limit then return list,page,total end
+            return list
+        end
     end
-    local function candidates(x,y,z,r)
+    local function candidates(x,y,z,r,offset,limit)
         if not kind or not rt.ready or r<=0 or r>16 then return nil end
-        return nearby(kind,x,y,z,r)
+        if limit and (not integer(offset) or not integer(limit) or limit<1 or limit>24) then return nil end
+        return nearby(kind,x,y,z,r,offset,limit)
     end
     local function collect(x,y,z,r)
         local rows=candidates(x,y,z,r)
@@ -305,5 +314,46 @@ function service.streetSpots(rt,w,field,nearSite,walkable,clear,outing,block)
     end
     if best>1 then spots[1],spots[best]=spots[best],spots[1] end
     return spots,plan
+end
+-- Positions are a read-only sample of this game tick. Use raw calls
+-- outside the update. Never memoize life, damage, ownership or eligibility.
+service.moves={
+    ["ENTITY::SET_ENTITY_COORDS_NO_OFFSET"]=true,["PED::SET_PED_INTO_VEHICLE"]=true,
+    ["TASK::TASK_ENTER_VEHICLE"]=true,["TASK::TASK_LEAVE_ANY_VEHICLE"]=true,
+    ["TASK::TASK_GO_TO_ENTITY"]=true,["TASK::TASK_GO_TO_COORD_ANY_MEANS"]=true,
+    ["PED::REVIVE_INJURED_PED"]=true,["ENTITY::DELETE_ENTITY"]=true,
+    ["ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED"]=true,["OBJECT::DELETE_OBJECT"]=true
+}
+function service.positions()
+    local xs,ys,zs={},{},{}
+    local active=false
+    local p={}
+    function p.open() active=true end
+    function p.clear()
+        table.clear(xs) table.clear(ys) table.clear(zs)
+        active=false
+    end
+    function p.forget(h)
+        if type(h)=="string" then
+            zs[h]=nil
+        elseif active then
+            -- Buffer-based deletion provides no stable key.
+            table.clear(zs)
+        end
+    end
+    function p.bind(call)
+        return function(h)
+            local z=zs[h]
+            if z~=nil then return xs[h],ys[h],z end
+            local x,y,v=call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
+            if type(x)~="number" or type(y)~="number" or type(v)~="number"
+                or not (math.abs(x)+math.abs(y)+math.abs(v)<math.huge) then return nil end
+            if active and type(h)=="string" then
+                xs[h],ys[h],zs[h]=x,y,v
+            end
+            return x,y,v
+        end
+    end
+    return p
 end
 return service

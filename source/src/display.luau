@@ -184,6 +184,7 @@ end
 -- Custom handles are asynchronous. Retry the initial measure on the next
 -- dispatch, then reuse successful metrics for this exact face and text.
 local strikes,strikeCount,dispatch={},0,0
+local plateW,plateH,plateSize
 local function strikeWidth(ui,key,id,s)
     local cache=strikes[key]
     if not cache or cache.id~=id or cache.host~=ui.measure_text then
@@ -772,12 +773,23 @@ local function drawPage(ui,v,angle,region)
             if pixels and ui.measure_text_px("M",px*z,style)>0 then return {size=px*z,style=style} end
             return font(ui,zoomFont(px*z/hudScale,style,hudScale),style)
         end
-        local function measure(s,f)
-            if type(f)=="table" and f.style then return ui.measure_text_px(s,f.size,f.style) end
-            return ui.measure_text(s,f)
-        end
         local title=strike(math.max(13,18*hudScale),1)
         local caption=strike(math.max(11,14*hudScale),0)
+        -- Use the bounded width cache on the live HUD only. Preview
+        -- strikes can change every frame while zooming on the wall.
+        local live=not (region or v.open or v.talk)
+        if live then
+            dispatch+=1
+            if sw~=plateW or sh~=plateH or size~=plateSize then
+                plateW,plateH,plateSize=sw,sh,size
+                strikes.name,strikes.caption=nil,nil
+            end
+        end
+        local function measure(s,f)
+            if type(f)=="table" and f.style then return ui.measure_text_px(s,f.size,f.style) end
+            if live and f then return strikeWidth(ui,if f==title then "name" else "caption",f,s) end
+            return ui.measure_text(s,f)
+        end
         local row=math.ceil(math.max(12,math.ceil(math.max(16,21*hudScale)*size))*z)
         local height=row*2+3
         local used={}
@@ -800,7 +812,8 @@ local function drawPage(ui,v,angle,region)
             local attitudeText=translate(t.disposition)
             local wa=measure(name,title)
             local wb=measure(if status then info..status else info,caption)
-            local wc=if attitudeText then measure(attitudeText,caption)+math.ceil(14*hudScale*size*z) else 0
+            local attitudeWidth=if attitudeText then measure(attitudeText,caption) else 0
+            local wc=if attitudeText then attitudeWidth+math.ceil(14*hudScale*size*z) else 0
             local half=math.min((sw-16)/2,math.ceil(math.max(wa,wb+wc)/2)+6)
             local x,y=t.x*sw,t.y*sh-lift
             if region and (x-half<4 or x+half>sw-4 or y-height-5<4 or y>sh-4) then continue end
@@ -838,7 +851,7 @@ local function drawPage(ui,v,angle,region)
             if status then
                 tagText(status,px+(wb-wc)/2-measure(status,caption),py+row,woundedYellow,caption)
             end
-            if attitudeText then tagText(attitudeText,px+(wb+wc)/2-measure(attitudeText,caption),py+row,attitude(t.disposition),caption) end
+            if attitudeText then tagText(attitudeText,px+(wb+wc)/2-attitudeWidth,py+row,attitude(t.disposition),caption) end
             if t.job and t.focus and x>15 and x<sw-15 and y>2 and y<sh-10 then
                 for _,d in ipairs({-1,1}) do ui.draw_line(x+7*d*size,y,x,y+5*size,gold[1],gold[2],gold[3],alpha,2*size) end
             end

@@ -2,7 +2,7 @@
 -- focus and navigation are local to this layout.
 local M={}
 function M.open(ui)
-    ui.classic=true ui.open=true ui.canvas=nil ui.explore=nil
+    ui.sandbox=nil ui.classic=true ui.open=true ui.canvas=nil ui.explore=nil
     ui.tab=1 ui.tabs=true ui.ops=1 ui.option=1 ui.person=1 ui.feed=1
     ui.mail=1 ui.choice=0 ui.angle=.38 ui.fam=nil
     ui.chronicle=nil ui.memoryAt=nil ui.motorLog=nil
@@ -11,7 +11,7 @@ end
 
 local function focusTab(ui,id,w,S,C,journal)
     personnel.wallOptions.cancel(ui)
-    ui.restartError=nil ui.features=nil
+    ui.restartError=nil ui.features=nil ui.sandbox=nil
     ui.raidOrder=nil ui.team=nil ui.naming=nil ui.atlas=nil ui.legend=nil ui.siteAction=nil
     ui.inspect=nil ui.selectHit=nil ui.peekAt=nil ui.angle=.38
     ui.findCol=nil ui.pick=nil ui.filterCursor=nil ui.filterFrom=nil ui.filterSlide=1
@@ -475,6 +475,7 @@ local function back(ui,w,rt,operations)
     if ui.tabs then ui.open=false
     elseif ui.chronicle then ui.chronicle=nil
     elseif ui.memoryAt then ui.memoryAt=nil
+    elseif ui.sandbox then ui.sandbox=nil ui.optionError=nil
     elseif ui.features then ui.features=nil ui.featureError=nil
     elseif ui.setting or ui.restartConfirm then personnel.wallOptions.cancel(ui)
     elseif ui.inspect then
@@ -598,6 +599,11 @@ function M.controls(ui,w,S,C,rt,journal,padInput,dt,pressed,deps)
     if ui.tabs then
         if dx~=0 then cycleTab(ui,dx,w,S,C,journal)
         elseif dy>0 or enter then enterTab(ui,w,dy>0) padInput.gate() end
+    elseif ui.sandbox then
+        if dy~=0 then
+            ui.sandbox=math.clamp(ui.sandbox+dy,1,components.options.sandboxCount)
+            ui.optionError=nil
+        elseif enter then deps.action(true) end
     elseif ui.features then gameplay(ui,w,S,C,rt,dy,enter,deps)
     elseif ui.legend then
         if enter then ui.legend=nil end
@@ -615,6 +621,7 @@ function M.controls(ui,w,S,C,rt,journal,padInput,dt,pressed,deps)
                 ui.option=order[math.clamp(table.find(order,ui.option)+dy,1,#order)]
             end
         elseif enter and ui.option==1 then ui.features=1
+        elseif enter and ui.option==29 then ui.sandbox=1
         else components.options.input(ui,dy,dx,enter,padInput,C,deps.action) end
     end
 end

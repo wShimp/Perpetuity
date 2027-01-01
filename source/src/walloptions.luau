@@ -1,7 +1,9 @@
 -- One row of categories, with the live settings painted directly underneath.
 local O={}
-local tabs={"Gameplay","Display","Alerts & jobs","System"}
-local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20,24,25,26,27},{15,16,17,18,19,22,28}}
+local sandbox=if Extended then Extended.sandbox else require("./sandbox")
+local tabs={"Gameplay","Display","Alerts & jobs","System","Sandbox"}
+local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20,24,25,26,27},{15,16,17,18,19,22,28},{}}
+for i=1,sandbox.count do groups[5][i]=i end
 for i=1,18 do groups[1][i]=i end
 function O.cancel(ui)
     ui.setting=nil ui.binding=nil ui.bindError=nil ui.direct=nil ui.optionError=nil
@@ -74,22 +76,22 @@ function O.draw(v,line,label,face,paragraph,image,control,dot,preview)
     if not image("tag5",21,38,255,106,1,mint) then label("Options",15,68,250,mint,face(46,3)) end
     local hover=v.pointer and v.pointer.hover
     for i,title in ipairs(tabs) do
-        local x=289+(i-1)*278
+        local x=277+(i-1)*229
         local id="cat:"..i
-        v.hit(id,x,59,267,85)
+        v.hit(id,x,59,224,85)
         local active=i==v.category
-        local size=if i==3 then 31 else 39
-        label(title,x,78+(39-size)*.5,267,if hover==id then amber elseif active then mint else white,face(size,3),.5)
-        if active then line(x+25,132,x+235,124,mint,5) end
-        if hover==id then line(x+53,136,x+216,131,amber,3) end
+        local size=if i==3 then 26 else 32
+        label(title,x,78+(39-size)*.5,224,if hover==id then amber elseif active then mint else white,face(size,3),.5)
+        if active then line(x+25,132,x+200,124,mint,5) end
+        if hover==id then line(x+53,136,x+183,131,amber,3) end
     end
     local group=groups[v.category]
     local step=math.min(64,621/#group)
     -- Left-align values beside their labels. Allow room for translated
     -- names in Alerts and longer status text in Display and System.
-    local value=({415,441,485,427})[v.category]
-    local edge=({556,749,703,736})[v.category]
-    local keyFont=face(if v.category==2 or v.category==3 then 24 else 26,true)
+    local value=({415,441,485,427,488})[v.category]
+    local edge=({556,749,703,736,731})[v.category]
+    local keyFont=face(if v.category==2 or v.category==3 or v.category==5 then 24 else 26,true)
     for j,i in ipairs(group) do
         local y=178+(j-1)*step
         local item=v.settings[i]
@@ -107,7 +109,7 @@ function O.draw(v,line,label,face,paragraph,image,control,dot,preview)
             line(60,bottom-1,edge-10,bottom-2,if over then amber else pale,1.4,if over then 1 else .34)
         end
         label(item[1],62,y,value-80,if active or over then shade else white,keyFont)
-        local toggle=v.category==1 or (v.category==3 and i~=25) or v.category==2 and (i==2 or i==13 or i==21)
+        local toggle=(v.sandbox and i<sandbox.count) or v.category==1 or (v.category==3 and i~=25) or v.category==2 and (i==2 or i==13 or i==21)
         if dot and toggle then
             local on=item[2]=="On" or item[2]=="All locations" or item[2]=="Discovered only"
             local ink=if over then amber elseif on then mint else pale

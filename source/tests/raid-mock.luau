@@ -3339,6 +3339,38 @@ for _,i in ipairs({28,29,27}) do
         elseif n<3 then assert(chance==cfg.takeoverFloor+3*(n-1)) end
         assert(table.find(drawn,"Takeover "..chance.."%"),"HUD disagrees with the takeover roll")
         advance(4)
+        if i==28 and n==2 then
+            sees("Defender N 43 m")
+            local final=entities[post[3]]
+            final.x,final.y,final.z=player.x-16,player.y+16,player.z+5
+            advance(9)
+            sees("Defender NW 23 m / above")
+            local actual=fake.native.call
+            fake.native.call=function(name,sig,h,...)
+                if name=="ENTITY::DOES_ENTITY_EXIST" and h==post[3] then return nil end
+                return actual(name,sig,h,...)
+            end
+            advance(2)
+            sees("Last seen NW 23 m / above")
+            assert(S.odds(w.claim)==chance)
+            local wasLog,slow,delayed=fake.log,nil,false
+            fake.log=function(msg)
+                if msg:find("World slow update",1,true) then slow=msg end
+                wasLog(msg)
+            end
+            fake.native.call=function(name,sig,h,...)
+                if not delayed and name=="ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY" and h==post[3] then
+                    realTime+=12 delayed=true
+                end
+                return actual(name,sig,h,...)
+            end
+            advance(9)
+            fake.native.call=actual fake.log=wasLog
+            assert(delayed and slow and slow:find("stream 12.0",1,true) and slow:find("autosave 0.0",1,true),tostring(slow))
+            print("PASS defender signal loss and timed recovery",slow)
+            sees("Defender NW 23 m / above")
+            dots(alive,1)
+        end
         assert(S.odds(w.claim)==chance,"one death credited twice")
     end
     if due then w.claim.roll=100 end
@@ -3366,6 +3398,34 @@ assert(S.change(w,27,"Crew",w.bases[27].head.uid,"Takeover"))
 advance(3) dots()
 player.x+=500 advance(8)
 livePost(32,string.rep("t",16))
+do
+    local prev,wasLog,delay,slow=fake.native.call,fake.log,false,nil
+    local views=0
+    w.options.names=3
+    fake.native.call=function(name,sig,...)
+        if name=="PLAYER::IS_SPECIAL_ABILITY_ACTIVE" then views+=1 end
+        if name=="PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT" and delay then
+            delay=false realTime+=11
+        end
+        return prev(name,sig,...)
+    end
+    fake.log=function(msg)
+        if msg:find("Combat frame ms",1,true) then slow=msg end
+        wasLog(msg)
+    end
+    advance(2)
+    assert(views>0)
+    views=0 repeated=true
+    advance(12)
+    assert(views==0,"same-frame labels queried repeatedly")
+    realTime+=5 advance(1)
+    assert(views==1,"frozen timer blocked camera refresh")
+    time+=16 delay=true advance(1)
+    assert(not delay and slow and slow:find("target 11.0",1,true),tostring(slow))
+    assert(views==2,"missed new frame")
+    print("PASS duplicate timer, fresh camera and impact",slow)
+    repeated=false fake.native.call=prev fake.log=wasLog
+end
 unload("removed")
 dots()
 print("PASS active site dots removed on reassignment and script unload")

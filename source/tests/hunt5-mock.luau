@@ -3109,7 +3109,12 @@ if ...=="layouts" then
         if id==7 then
             assert(view.settings[23][2]=="Classic")
             tap("DOWN") assert(view.selected==23)
+            tap("DOWN") assert(view.selected==29 and view.settings[29][1]=="Sandbox")
+            tap("ENTER") assert(view.sandbox and view.selected==1 and #view.settings==12)
             tap("DOWN") assert(view.selected==2)
+            tap("BACKSPACE") assert(view.selected==29 and not view.sandbox)
+            tap("DOWN") assert(view.selected==2)
+            tap("UP") assert(view.selected==29)
             tap("UP") assert(view.selected==23)
             tap(9) layout("wall")
             assert(view.tab==7 and view.selected==23 and view.settings[23][2]=="Experimental",tostring(view.tab).." / "..tostring(view.selected).." / "..tostring(view.pointer.hover))

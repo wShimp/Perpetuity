@@ -54,7 +54,7 @@ local function station(c,s,k)
         if z then return {x=x,y=y,z=z,h=h} end
     else
         local p=s.homeProps and s.homeProps[k]
-        if p and c.exists(p.h) and (not props.valid or props.valid(c,p)) then return p end
+        if p and (if props.valid then props.valid(c,p) else c.exists(p.h)) then return p end
     end
 end
 local function sight(c,p)
@@ -167,6 +167,10 @@ function H.update(c,s)
     r.homeNear=nil
     local best=2.85
     for _,k in ipairs({"locker","coffee","snack","bed","manager"}) do
+        -- Fixed stations have known interaction points. Only validate a
+        -- prop if it can beat the nearest visible interaction. The manager
+        -- can move and still needs a current position.
+        if k~="manager" and dist(r,s.homeProps and s.homeProps[k])>=best then continue end
         local p=station(c,s,k)
         local d=dist(r,p)
         if d<best and sight(c,p) then

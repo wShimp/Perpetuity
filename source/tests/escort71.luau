@@ -66,7 +66,12 @@ local people={
 S.stillHere=function(uid,ignore)
     return assigned==uid or transient and transient.identity.uid==uid and transient~=ignore
 end
+local profile
 local function call(k,sig,h,b,c,d,e,f)
+    if profile then
+        if k=="PED::GET_CLOSEST_PED" then profile.near+=1 return profile.blocked end
+        if k=="VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS" then profile.capacity+=1 end
+    end
     local p=world[h]
     if k=="ENTITY::DOES_ENTITY_EXIST" then return exists(h)
     elseif k=="ENTITY::GET_ENTITY_MODEL" then return if p and not p.unreadable then p.model else nil
@@ -94,9 +99,13 @@ local function call(k,sig,h,b,c,d,e,f)
     elseif k=="PED::_GET_BLOCKING_OF_NON_TEMPORARY_EVENTS" then return if p.noBlockRead then nil else p.block==true
     elseif k=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return p.mission==true
     elseif k=="PED::SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH" then p.defaultRel=b
-    elseif k=="PED::SET_PED_ACCURACY" then p.accuracy=b
+    elseif k=="ENTITY::GET_ENTITY_CAN_BE_DAMAGED" then return p.damage~=false
+    elseif k=="ENTITY::SET_ENTITY_CAN_BE_DAMAGED" then assert(not p.player and sig=="h,b->") p.damage=b p.writes=(p.writes or 0)+1
+    elseif k=="PED::GET_PED_ACCURACY" then return p.accuracy
+    elseif k=="PED::SET_PED_ACCURACY" then assert(not p.player) p.accuracy=b
     elseif k=="PED::SET_PED_CONFIG_FLAG" then p.config=true
-    elseif k=="WEAPON::_SET_PED_INFINITE_AMMO_ALL" then p.freeAmmo=true
+    elseif k=="WEAPON::_SET_PED_INFINITE_AMMO_ALL" then assert(not p.player) p.freeAmmo=b
+    elseif k=="WEAPON::_SET_PED_INFINITE_AMMO_CLIP" then assert(not p.player) p.clip=b
     elseif k=="PED::_SET_ROBBERY_IGNORES_PED" then p.robbery=b
     elseif k=="PED::GET_PED_GROUP_INDEX" then return p.group
     elseif k=="PED::IS_PED_GROUP_MEMBER" then return p.group==b and b~=zero
@@ -163,16 +172,22 @@ local function tick(n)
     end
 end
 local function actor(p) return assert(g.actor(p.uid)) end
+local boost={sbGod=true,sbAmmo=true,sbAim=true}
+w.options=boost
 -- Equal models, independent asynchronous calls, first guard down. No cross-aid.
 delay=3
 assert(g.request(first))
 tick(3)
 local a=actor(first)
 local u=world[a.h]
+assert(u.damage==false and u.accuracy==100 and u.freeAmmo and u.clip)
+w.options={} tick()
+assert(u.damage and u.accuracy==60 and not u.freeAmmo and not u.clip)
 first.guardReturn=true
 u.down,u.hp=true,23
 tick()
 assert(not first.guardReturn and g.condition(first.uid)=="down")
+second.trait="Resourceful"
 assert(g.request(second) and g.pending(second.uid) and g.polling())
 assert(not g.request(third) and g.count()==2 and #g.ids()==2)
 assert(not g.request(second,true))
@@ -196,6 +211,14 @@ u.missing=true
 assert(not g.request(first) and not g.request(first,true) and g.active(first.uid))
 u.missing=nil
 u.down=false tick()
+w.options=boost g.assists()
+assert(u.damage==false and v.damage==false and u.freeAmmo and v.freeAmmo and u.clip and v.clip)
+assert(u.accuracy==100 and v.accuracy==100 and u.hp==50 and v.hp==100)
+local writes=u.writes tick(4) assert(u.writes==writes,"no redundant native writes")
+w.options={} g.assists()
+assert(u.damage and v.damage and u.accuracy==60 and v.accuracy==60)
+assert(not u.freeAmmo and v.freeAmmo and not u.clip and v.clip,"Resourceful perk survives reset")
+print("PASS two active guards, immediate join, independent health, ammo, aim and reversal")
 w.jobs+=1 g.onContract() g.onContract()
 assert(first.trust==2 and second.trust==2,"each nearby healthy guard earns Trust once")
 print("PASS second call while first needs aid, shared cap, independent first aid, Trust and duty flags")
@@ -376,11 +399,15 @@ assert(h.rel==48 and not h.buddy,"canceled before adoption")
 assert(g.request(third))
 tick(12)
 assert(not transient and actor(third).h==person and calls==before and h.hp==54 and h.hops==1)
+w.options=boost tick()
+assert(h.accuracy==100 and h.damage==false and h.freeAmmo and h.clip,"borrowed guards without a native perk also get the assist")
 assert(h.link==rt.me and h.buddy and not h.block)
 assert(g.command(third.uid,"wait") and not h.buddy and h.block)
 assert(g.command(third.uid,"hold") and h.block)
 assert(g.command(third.uid,"follow") and h.block and h.buddy)
 assert(g.request(third) and not h.link and not h.block)
+assert(h.damage and h.accuracy==37 and not h.freeAmmo,"restore borrowed hire on dismissal")
+w.options={}
 assert(world[person]==h and transient==original and h.group==zero and calls==before)
 assert(h.rel==48 and h.defaultRel==84 and not h.buddy and not h.block and not h.config and not h.robbery)
 assert(h.hp==54 and h.accuracy==37 and not h.attributes and not h.freeAmmo,"borrowed actors keep native stats")
@@ -490,3 +517,41 @@ rt.car=nil
 world[car].model=models.car
 table.clear(seats)
 print("PASS no stale window or cleanup mutation after actor and car handle reuse")
+
+-- Two far guards must not combine ten full collision sweeps in one update.
+-- Never use a stale position. Once nearby foot traffic clears, both join.
+do
+    assert(g.request(first) and g.request(second))
+    tick(3)
+    local x,y=actor(first),actor(second)
+    local l,r=world[x.h],world[y.h]
+    l.x,r.x=70,-70
+    profile={blocked=true,near=0,capacity=0}
+    local rounds=0
+    for _=1,30 do
+        profile.near=0
+        tick()
+        if profile.near>0 then
+            assert(profile.near==5,"combined or truncated guard placement probes")
+            rounds+=1
+        end
+    end
+    assert(rounds>=8 and not l.hops and not r.hops,"guard skipped a retry or moved through traffic")
+    profile.blocked=false
+    tick(6)
+    assert(l.hops==1 and r.hops==1,"one guard lost the recall slot")
+    rt.car=car
+    tick(2)
+    l.car,r.car=car,car
+    seats[0],seats[1]=x.h,y.h
+    tick(2)
+    profile.capacity=0
+    tick(12)
+    assert(profile.capacity==0,"rescanned all passenger seats for stable riders")
+    seats[0],seats[1]=y.h,x.h
+    tick(5)
+    assert(profile.capacity>=2 and x.ride.seat==1 and y.ride.seat==0,"did not verify a passenger seat swap")
+    profile=nil
+    g.clear()
+end
+print("PASS staggered blocked recalls, fresh placements, stable seat and passenger swaps")

@@ -60,19 +60,21 @@ return function(w,journal,rt,call,pos,hit)
         state.postureAt=w.t
         local flag=call("PED::IS_PED_INCAPACITATED","h->b",h)
         local was=state.prone and last and w.t-last<.8
-        local function up()
-            state.proneAt=nil state.prone=false state.recheck=nil
-            return false
-        end
         -- A rival can go down in crossfire without a hit from the player.
         -- Require live native evidence to start the hold, whichever side hit them.
         local writhe=call("TASK::IS_PED_IN_WRITHE","h->b",h)==true
+        local moving
+        local function up()
+            state.proneAt=nil state.prone=false state.recheck=nil
+            return false,flag or writhe,moving
+        end
         if not flag and not writhe and not was then return up() end
-        if active(h) then state.rest=nil return up() end
+        moving=active(h)
+        if moving then state.rest=nil return up() end
         local x,y,z=pos(h)
         if not z then return up() end
         if not writhe and call("PED::IS_PED_IN_COMBAT","h,h->b",h,rt.me)==true then return up() end
-        local lying=Figure.lying(call,h,x,y,z)
+        local lying=Figure.lying(call,h,x,y,z,false,a)
         if lying==false or (not flag and not writhe and not lying) then return up() end
         -- A ragdoll tumbling down a staircase can hold the injured animation.
         -- Confirm it at one location. Moving or a long sampling gap restarts
@@ -91,17 +93,22 @@ return function(w,journal,rt,call,pos,hit)
     -- Never use this evidence to clear a takeover defender.
     local settling="Stay close. Questioning starts when they settle."
     function R.canTalk(h,a,hurt)
-        if R.downed(h,a) then return true,true end
+        -- Share fresh probes within this call only. A cached posture from
+        -- an earlier hint must not skip fresh checks on interaction.
+        local prone,down,moving=R.downed(h,a)
+        if prone then return true,true end
         if not a then return false end
         if a.proneAt then return false,false,settling end
         -- A hit from another gang is enough for the conversation hold.
         -- Never attribute that injury to the player.
-        local down=call("PED::IS_PED_INCAPACITATED","h->b",h)==true or call("TASK::IS_PED_IN_WRITHE","h->b",h)==true
+        if down==nil then
+            down=call("PED::IS_PED_INCAPACITATED","h->b",h)==true or call("TASK::IS_PED_IN_WRITHE","h->b",h)==true
+        end
         if not (down or hurt or a.injured or a.lastState=="Wounded" or (a.observation and a.observation.hurt)
             or call("ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED","h->b",h)==true) then a.rest=nil return false end
         local x,y,z=pos(h)
-        if not z or active(h) then a.rest=nil return false end
-        local lying=Figure.lying(call,h,x,y,z,true)
+        if not z or moving or (moving==nil and active(h)) then a.rest=nil return false end
+        local lying=Figure.lying(call,h,x,y,z,true,a)
         -- Some injured rigs have no readable foot joints. A sustained,
         -- stationary ragdoll can stand in for missing bones, never an upright pose.
         if lying==false or (not lying and not down and call("PED::IS_PED_RAGDOLL","h->b",h)~=true) then
@@ -121,6 +128,7 @@ return function(w,journal,rt,call,pos,hit)
     function R.observe(h,a,killed,hurt,knownDown)
         if not a.identity then return end
         local animal=a.owner=="Animal"
+        local health,source
         local uid=a.identity.uid
         local o=a.observation
         if not o or o.uid~=uid then
@@ -155,6 +163,7 @@ return function(w,journal,rt,call,pos,hit)
                 local from,personal
                 if tag and (hurt or (animal and killed)) and rt.me then
                     local who=call("ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY","h->h",h)
+                    source=who
                     local empty=string.rep("\0",16)
                     if killed and (animal or who~=rt.me) then
                         local final=call("PED::GET_PED_SOURCE_OF_DEATH","h->h",h)
@@ -185,7 +194,7 @@ return function(w,journal,rt,call,pos,hit)
                 local pose
                 if not rt.lightReports and (rt.poseTick~=w.t or rt.poseActor==h) then
                     rt.poseTick,rt.poseActor=w.t,h
-                    pose=Figure.capture(call,h,animal,from,bx,by,bz,tag and bone)
+                    pose=Figure.capture(call,h,animal,from,bx,by,bz,tag and bone,a)
                 end
                 if tag or pose then
                     -- A fresh observation is the only time we sample severity.
@@ -193,6 +202,7 @@ return function(w,journal,rt,call,pos,hit)
                     local severity
                     if tag then
                         local hp=call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)
+                        health=hp
                         local max=call("PED::GET_PED_MAX_HEALTH","h->i32",h)
                         local prior=o.hp or a.hitHP
                         if type(hp)=="number" and type(max)=="number" and max>0 then
@@ -218,6 +228,7 @@ return function(w,journal,rt,call,pos,hit)
         -- Only retry that missing sample. Never append the same impact twice.
         if killed and animal and not tag then o.retry=o.retry or w.t+.6 end
         o.final=killed and (not o.retry or tag~=nil or w.t>=o.retry)
+        return health,source
     end
     return R
 end

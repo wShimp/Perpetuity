@@ -72,7 +72,7 @@ internal static class SupportReportTests {
         string script=Path.Combine(runner,@"scripts\InPerpetuity.luau");
         string plugin=Path.Combine(runner,@"plugins\PerpetuityStorage.asi");
         Write(exe,Secret);
-        Write(script,"-- Perpetuity 0.7.2 | "+Secret);
+        Write(script,"-- Perpetuity 0.7.3 | "+Secret);
         Write(plugin,Secret);
         Write(dump,Secret);
         Write(Path.Combine(runner,@"scripts\.data\secret.dat"),Secret);
@@ -82,7 +82,7 @@ internal static class SupportReportTests {
         Check(!Directory.Exists(data),"no database folder created");
         Check(result["sessions.txt"].Contains("No diagnostic sessions"),"absent recorder");
         Check(result["activity.txt"].Contains("No readable"),"missing VISE log");
-        Check(result["summary.txt"].Contains("header: 0.7.2")&&result["summary.txt"].Contains("vodka")
+        Check(result["summary.txt"].Contains("header: 0.7.3")&&result["summary.txt"].Contains("vodka")
             &&result["summary.txt"].Contains("different build")&&result["summary.txt"].Contains("unknown or unverified"),"runner family without suffix, trusted vs unverified builds");
         string initial=Setup.Hash(File.ReadAllBytes(zip));
         Refused(runner,zip);
@@ -109,7 +109,7 @@ internal static class SupportReportTests {
         }catch(IOException){outputRace=true;}
         Check(outputRace&&File.ReadAllText(zip)==Secret&&!Directory.GetFiles(temp,"*.tmp").Any(),"atomic export and partial cleanup");
         File.Delete(zip);
-        const string header="PPT1 0.7.2\n";
+        const string header="PPT1 0.7.3\n";
         Write(now,header+Record(1,30)+Record(2,12)+Record(3,23)+Record(4,4).Substring(0,17));
         // Slot 1 has wrapped. Retain start and order subsequent events by sequence.
         var ring=new StringBuilder(header+Record(1,30)+Record(65,31));
@@ -134,7 +134,7 @@ internal static class SupportReportTests {
             "[INFO] [Perpetuity] Menu toggle / "+malicious+"\n"+
             "[INFO] [Perpetuity] Menu toggle / pad / false\n"+
             "[WARN] Perpetuity local diagnostics unavailable\n"+
-            "[INFO] Perpetuity storage 0.7.2 ready\n"+
+            "[INFO] Perpetuity storage 0.7.3 ready\n"+
             "[INFO] [Perpetuity] [Perpetuity] Trace InPerpetuity.luau:11111\n"+
             "[INFO] [Untrusted] [Perpetuity] Trace InPerpetuity.luau:22222\n"+
             "[INFO] [Untrusted] "+malicious+"\n");
@@ -149,7 +149,7 @@ internal static class SupportReportTests {
         Check(sessions.Contains("Crew")&&sessions.Contains("Gameplay recovery")&&!sessions.Contains("World stopped"),"per-runner session scope");
         Check(sessions.Contains("earlier events rotated")&&sessions.Contains("incomplete or unknown"),"unknown or torn records");
         Check(sessions.IndexOf("HUD draw failed",StringComparison.Ordinal)<sessions.IndexOf("Plugin shut down",StringComparison.Ordinal),"chronological ring");
-        Check(sessions.Contains("2026-01-01 00:00:00.001")&&sessions.Contains("Recorder version 0.7.2"),"time and recorder version");
+        Check(sessions.Contains("2026-01-01 00:00:00.001")&&sessions.Contains("Recorder version 0.7.3"),"time and recorder version");
         Check(result["summary.txt"].Contains("max_memory_bytes = 32 MiB")&&result["summary.txt"].Contains("max_storage_bytes = 1 MiB")&&
             result["summary.txt"].Contains("max_source_bytes = 256 KiB")&&result["summary.txt"].Contains("frame_gen_compat = safe"),"closed configuration buckets");
         Check(activity.Contains("Local recorder unavailable")&&activity.Contains("Storage plugin loaded"),"unavailable recorder hint");

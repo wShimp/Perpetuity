@@ -379,6 +379,15 @@ do
     end
     r.step(220)
     local p=s.homeProps
+    local reads=0
+    local position=c.pos
+    c.pos=function(h)
+        reads+=1
+        return position(h)
+    end
+    walk({x=s.center.x+42,y=s.center.y,z=s.center.z})
+    assert(not rt.homeHint and reads<=1,"distant furniture incurred proximity reads")
+    c.pos=position
     for _,key in ipairs({"clothes","guns"}) do
         walk(p[key])
         assert(not rt.homeHint,"competing prompt on native fixture "..key)

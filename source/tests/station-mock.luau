@@ -3024,7 +3024,14 @@ advance(15)
 assert(orders>0 and reads==0,"defenders must respond without polling themselves: "..orders.." / "..reads)
 print("Private guards, passive arrival, dedicated group, no target polling, active defense passed")
 entities[foe]=nil advance(30)
+-- Re-enter in quiet mode. A raid on an already-loaded quiet home must
+-- immediately bring the defense back, even if the option remains on.
+player.x=15000 player.y=15000 advance(10)
 local before=ids
+w.options.sbEmpty=true
+player.x,player.y,player.z=op.x+2,op.y,op.z
+advance(100)
+assert(ids==before,"new guards on a quiet arrival")
 local raidOrders=0
 local previous=fake.native.call
 fake.native.call=function(name,sig,...)
@@ -3076,6 +3083,15 @@ w.war=nil
 player.x+=400 advance(12)
 local garage=World.sites[11]
 assert(garage.label=="Slator Towing Inc" and garage.owner=="Independent")
+do
+    local prior,leader=ids,w.bases[11].head.uid
+    w.options.sbEmpty=true
+    player.x,player.y,player.z=garage.x,garage.y,garage.z
+    advance(70)
+    assert(prior==ids and leader==w.bases[11].head.uid and not w.claim,"empty rival visit")
+    player.x=15000 player.y=15000 advance(12)
+    w.options.sbEmpty=nil
+end
 assert(S.change(w,11,"Crew",w.bases[11].head.uid,"Takeover"))
 game+=86400 advance(6)
 local head=w.bases[11].head
@@ -3287,8 +3303,15 @@ dog.animal=true dog.warning=.4
 do
     local prev=fake.native.call
     local soft,bites=0,0
+    local posts,cover,overlap,scan=0,0,0,nil
     fake.native.call=function(name,sig,...)
         local a,b=...
+        if name=="PED::GET_CLOSEST_PED" and select(4,...)==45 then
+            posts+=1 scan=time
+        elseif name=="ENTITY::GET_LAST_ENTITY_TO_DAMAGE_ENTITY" and a==p then
+            cover+=1
+            if scan==time then overlap+=1 end
+        end
         if a==dogHandle then
             if name=="PED::GET_CURRENT_TARGET_FOR_PED" then return dog.target
             elseif name=="PED::GET_MELEE_TARGET_FOR_PED" then return dog.melee
@@ -3308,6 +3331,10 @@ do
         return prev(name,sig,...)
     end
     advance(40)
+    -- At an 8 Hz simulation step, the 220 ms post sweep and 250 ms
+    -- defense census can otherwise lock to the same frame indefinitely.
+    assert(posts>=19 and cover>=19 and overlap<=1,"Slator post and defense scans synchronized or starved")
+    print("PASS Slator scans / posts, defense, simultaneous",posts,cover,overlap)
     assert(dog.team==id and dog.base==id and dog.posted,"missed the home kennel")
     assert(soft==1 and bites==0,"warning failed to blend out once")
     dog.warning=nil dog.melee=p
@@ -3515,6 +3542,7 @@ do
     local b=w.bases[11]
     local breed="0x3CD15BC7AE86F886"
     b.watchDog=breed b.watchName="Maple" b.postCount=5
+    local furniture=0
     local pet,spoken,orders,walks,bad,settled,spawns=nil,0,0,0,false,0,0
     local customer=resident(30,6.6,-4.5,-2.5,guard,breed)
     entities[customer].scripted=true entities[customer].animal=true
@@ -3526,6 +3554,7 @@ do
     fake.native.call=function(name,sig,...)
         local a,c=...
         local row=entities[a]
+        if name=="STREAMING::IS_MODEL_VALID" and a=="0x95758A55E86A7159" then furniture+=1 end
         if name=="VISE::_CREATE_PED" then
             local answer=scope(name,sig,...)
             local h=string.format("%016d",ids)
@@ -3556,6 +3585,16 @@ do
             or name=="PED::IS_PED_RAGDOLL" or name=="PED::_IS_PED_TARGETTING_ENTITY" then return false end
         return scope(name,sig,...)
     end
+    -- Empty sites leave the customer's pet, the payroll and the guard roster intact.
+    local leader=b.head.uid
+    w.options.sbEmpty=true
+    player.x,player.y,player.z=garage.x+1,garage.y,garage.z
+    advance(132)
+    assert(ownedCount()==0 and spawns==0 and entities[customer].team==guard,"quiet visit staffed the garage")
+    assert(b.watchDog==breed and b.postCount==5 and b.head.uid==leader,"quiet visit changed assignments")
+    assert(furniture>0,"quiet visit skipped home fixtures")
+    player.x=15000 player.y=15000 advance(8)
+    w.options.sbEmpty=nil
     player.x,player.y,player.z=garage.x+1,garage.y,garage.z
     advance(132)
     assert(pet and entities[pet] and entities[pet].team==id and walks==1 and spawns==1,"paid arrival "..tostring(pet).." / "..walks.." / "..tostring(logs))

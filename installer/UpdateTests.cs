@@ -244,7 +244,7 @@ internal static class UpdateTests {
                 "Initialized","Writer.lock","Diagnostics-Current.log","Diagnostics-Previous.log","Diagnostics-Older.log",
                 "Backup1.db","Backup2.db","Backup3.db","Backup3.db-journal",
                 "Pending-123-456.db","Pending-123-456.db-wal"};
-            Func<string,string> fixtureText=name=>name.StartsWith("Diagnostics-")?"PPT1 0.7.2\n0000000001 1767225600000 30\n":"saved "+name;
+            Func<string,string> fixtureText=name=>name.StartsWith("Diagnostics-")?"PPT1 0.7.3\n0000000001 1767225600000 30\n":"saved "+name;
             foreach(string name in saves)Fixture(db,name,fixtureText(name));
             byte[] zip=Archive(Setup.Bundled.ToString());
             var files=Update.Latest("["+Release(Setup.Bundled.ToString(),zip)+"]").Verify(zip);

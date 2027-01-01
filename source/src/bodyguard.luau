@@ -1,8 +1,9 @@
 -- Each reserve gets its own call, director and health state. Only active peds
 -- enter the compact runtime list. A canceled director drains before reuse.
 return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambient)
+    local sandbox=if Extended then Extended.sandbox else require("./sandbox")
     local team,slots,byId={},{},{}
-    local created,playerModel
+    local created,playerModel,placing
     local guards={}
     rt.guards=guards
     rt.guard=nil
@@ -194,6 +195,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 notify("Bodyguard",item.label.." unavailable. Using the standard kit for this call.")
             end
         end
+        local function baseAim() return S.crew.guardAim(who,w,true) end
         local function bonuses(h)
             local t=who.trait
             local item=S.crew.upgrades.issued(w,S.crew,who)
@@ -204,7 +206,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 supply(actor)
             else standard(h) end
             ped("SET_PED_COMBAT_ABILITY","h,i32->",h,2)
-            ped("SET_PED_ACCURACY","h,i32->",h,S.crew.guardAim(who,w))
+            ped("SET_PED_ACCURACY","h,i32->",h,baseAim())
             local max=ped("GET_PED_MAX_HEALTH","h->i32",h)
             if not borrowed and max and max>0 and call("ENTITY::GET_ENTITY_HEALTH","h->i32",h)==max then
                 local goal=math.round(max*S.crew.guardHealth(who))
@@ -218,6 +220,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 -- Outgoing is per damage type. The total modifier above is incoming.
                 for i=0,18 do ped("_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE","h,i32,f32->",h,i,2) end
             elseif t=="Resourceful" then
+                actor.ammoPerk=true
                 call("WEAPON::_SET_PED_INFINITE_AMMO_ALL","h,b->",h,true)
                 call("WEAPON::_SET_PED_INFINITE_AMMO_CLIP","h,b->",h,true)
             end
@@ -408,6 +411,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             if valid then
                 local h=a.h
                 killed=dead(h)
+                sandbox.guard(a,nil,call,baseAim)
                 ped("_SET_ENABLE_BUDDY_MODE","h,b->",h,false)
                 local owner=a.buddyOwner or me
                 if exists(owner) and (owner==me or currentModel(owner)==playerModel) then
@@ -520,6 +524,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             return floor
         end
         local function spot(round)
+            placing=true
             local x,y,z=pos(me)
             if not z or call("ENTITY::IS_ENTITY_IN_WATER","h->b",me)~=false
                 or call("ENTITY::IS_ENTITY_IN_AIR","h->b",me)~=false then return nil,nil,nil,"player" end
@@ -601,13 +606,16 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             me=new
         end
         local function repair(a)
-            if w.t<(a.checkAt or 0) or not ready(a.h) then return end
-            a.checkAt=w.t+.9
+            if w.t<(a.checkAt or 0) then return end
             local h=a.h
             local rel=ped("GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",me)
             local own=ped("GET_PED_RELATIONSHIP_GROUP_HASH","h->u32",h)
-            if not validRelationship(rel) or not validRelationship(own) then return end
-            if not a.rebound and a.rel==rel and own==rel then return end
+            -- Most checks observe unchanged groups. Only probe for a safe
+            -- repair when there is something to fix or a player rebind.
+            if not validRelationship(rel) or not validRelationship(own)
+                or (not a.rebound and a.rel==rel and own==rel) then a.checkAt=w.t+.9 return end
+            if not ready(h) then return end
+            a.checkAt=w.t+.9
             if offended(a) or not playerModel or currentModel(me)~=playerModel then return end
             -- Avoid writes for a transient, unreadable or mixed identity.
             if not same(h) or not reserve(who) then return end
@@ -885,7 +893,12 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                     a.moving=nil
                 elseif w.t>=(r.seatAt or 0) then
                     r.seatAt=w.t+1
-                    r.seat=seatOf(h,car)
+                    -- Reconfirm the occupied seat directly in a known car.
+                    -- A swap or missing read still needs the full seat scan.
+                    if not r.seat or not r.carModel or r.carModel~=currentModel(car)
+                        or call("VEHICLE::GET_PED_IN_VEHICLE_SEAT","h,i32->h",car,r.seat)~=h then
+                        r.seat=seatOf(h,car)
+                    end
                 end
                 return
             end
@@ -959,7 +972,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
             end
             a.stride=nil
             a.far=a.far or w.t+2
-            if w.t<a.far then return end
+            if w.t<a.far or placing then return end
             a.far=w.t+1 a.moving=nil
             if not ready(h) or inVehicle(h,true)~=false or inVehicle(me,true)~=false or offended(a) then return end
             x,y,z=spot(a.search or 0)
@@ -968,6 +981,11 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 -- The no-offset native places the ped's root above its feet.
                 call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET","h,v3,b,b,b,f32->",h,x,y,z+.85,false,false,false,0)
                 a.moving=true
+            end
+        end
+        function g.assists()
+            if actor and me==rt.me and reserve(who) and owned(actor.h) and dead(actor.h)==false then
+                sandbox.guard(actor,w.options,call,baseAim)
             end
         end
         function g.tick(dt)
@@ -1007,6 +1025,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 local gone=dead(h)
                 if gone then g.clear() return end
                 if gone~=false then return end
+                sandbox.guard(a,w.options,call,baseAim)
                 local was=a.needsAid
                 a.needsAid=people.downed(h,a) and ped("IS_PED_INCAPACITATED","h->b",h)==true
                 local retired=a.needsAid and not was and who.guardReturn
@@ -1073,7 +1092,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                     return
                 end
                 retry-=dt
-                if retry>0 then return end
+                if retry>0 or placing then return end
                 local x,y,z,reason=spot(pass)
                 if not z then
                     pass+=1
@@ -1137,6 +1156,7 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
                 actor.usedAid,actor.warned,actor.lastJob=rejoin.usedAid,rejoin.warned,rejoin.lastJob
                 rejoin=nil
             end
+            sandbox.guard(actor,w.options,call,baseAim)
             people.guard(actor,false)
             notify("Bodyguard",name(who).." joined you.")
         end
@@ -1236,8 +1256,14 @@ return function(C,S,w,rt,call,exists,dead,pos,NPC,people,notify,log,closest,Ambi
         for _,g in ipairs(slots) do if g.id then g.clear() end end
         sync()
     end
+    function team.assists()
+        for _,g in ipairs(slots) do g.assists() end
+    end
     function team.tick(dt)
         if not next(byId) then return end
+        -- Offset simultaneous recalls by one update. Each slot still gets
+        -- its complete set of five placements with fresh ground checks.
+        placing=false
         -- Only one director can be waiting for an async ped at a time.
         -- A delayed response cannot be claimed by both same-model calls.
         local busy

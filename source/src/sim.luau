@@ -1117,7 +1117,7 @@ local function campaign(C, cfg)
 
     -- Fresh members earn a fixed three points for a credited kill. Keep
     -- named defenders' proportional progress and existing saved guarantees.
-    function S.odds(cl)
+    function S.odds(cl,w)
         local seen={}
         local cleared,total,named,knownDown,slots,kills=0,0,0,0,0,0
         for _,g in ipairs(cl.guards or {}) do
@@ -1135,15 +1135,18 @@ local function campaign(C, cfg)
             end
         end
         if cl.vacant and cleared==0 then return 0,0,total end
-        if not cl.vacant and total==cleared then return 100,cleared+1,total+1 end
         local leader=if cl.vacant then 0 else 1
+        local o=w and w.options
+        if (not cl.vacant and total==cleared) or (o and (o.sbClaim or (cl.crewAttack and o.sbWin))) then
+            return 100,cleared+leader,total+leader
+        end
         local floor=if cl.vacant then cfg.takeoverFloor/2 else cfg.takeoverFloor
         local pool=if cl.vacant then floor else math.max(0,100-floor-3*slots)
         local odds=math.round(floor+pool*knownDown/math.max(1,named))+3*kills
         return math.min(99,odds),cleared+leader,total+leader
     end
-    function S.progress(cl)
-        local odds,n,total=S.odds(cl)
+    function S.progress(cl,w)
+        local odds,n,total=S.odds(cl,w)
         return "Takeover "..odds..(if odds==100 then "% guaranteed" else "% likely").."   /   "..n.." of "..total.." cleared"
     end
     function S.takedown(w,i,uid,guards,tasks)
@@ -1162,14 +1165,15 @@ local function campaign(C, cfg)
             if not credited then return false end
         end
         S.warnPosts(w,i)
+        local attacking=w.war and w.war.site==i and w.war.attacker==CREW
         if w.war and w.war.site==i then w.war=nil w.warAt=w.t+cfg.warGap end
-        w.claim={site=i,uid=uid,tasks=tasks,vacant=vacant or nil}
+        w.claim={site=i,uid=uid,tasks=tasks,vacant=vacant or nil,crewAttack=attacking or nil}
         if guards and #guards>0 then
             w.claim.guards=guards
             -- Retain one roll through saves and later changes in clearance.
             w.claim.roll=pick(w,100)
         end
-        S.say(w,if vacant then "Takeover" else "Leader down",if tasks then "Site objectives "..tasks..". Finish them before your crew can move in." else S.progress(w.claim)..". Leave the area to resolve it.")
+        S.say(w,if vacant then "Takeover" else "Leader down",if tasks then "Site objectives "..tasks..". Finish them before your crew can move in." else S.progress(w.claim,w)..". Leave the area to resolve it.")
         if not vacant then targetDown(w,i,uid,false) end
         return true
     end
@@ -1265,7 +1269,7 @@ local function campaign(C, cfg)
         local b=w.bases[i]
         if b.head.uid~=cl.uid or b.vacantUntil or b.owner==CREW then return end
         if cl.vacant and (not S.vacantPost(w,i) or not cl.roll) then return end
-        local odds=S.odds(cl)
+        local odds=S.odds(cl,w)
         local won=(cl.roll or 1)<=odds
         saveDefenders(w,i,cl,won)
         if won and cl.tasks then
@@ -1283,7 +1287,7 @@ local function campaign(C, cfg)
             if not cl.vacant then S.successor(w,i,cl.uid) end
             S.say(w,"Takeover failed",C.groups[b.owner].label.." kept "..C.sites[i].label..". Leadership is vacant.",i)
         end
-        S.news(w,"Takeover",C.sites[i].label.."   /   "..S.progress(cl)..(if won then "   /   Secured" else "   /   Repelled"))
+        S.news(w,"Takeover",C.sites[i].label.."   /   "..S.progress(cl,w)..(if won then "   /   Secured" else "   /   Repelled"))
         return true,won
     end
 
@@ -1648,6 +1652,9 @@ local function campaign(C, cfg)
             local odds=math.clamp(50+attack-defense+18*(a.lost-a.defeated)+S.territoryEdge(w,a),5,92)
             result=pick(w,100)<=odds
         end
+        -- Apply the assist to the outcome only. Preserve losses and the normal handoff.
+        local guaranteed=w.options and w.options.sbWin and (a.attacker==CREW or b.owner==CREW)
+        if guaranteed then result=a.attacker==CREW end
         if a.support==nil then bank.post(f,-140,"Raid") end -- Older saves paid at resolution.
         f.supply=math.max(0,f.supply-8)
         other.supply=math.max(0,other.supply-6)
@@ -1661,7 +1668,7 @@ local function campaign(C, cfg)
             local capture=cfg.raidCapture
             if capture==50 and b.owner==CREW and not (a.involved or a.wave or a.extended)
                 and a.absent==nil and a.lost==0 and a.defeated==0 then capture=65 end
-            if remote and not a.leaderDown and pick(w,100)>capture then
+            if remote and not guaranteed and not a.leaderDown and pick(w,100)>capture then
                 other.men=math.max(0,other.men-2)
                 other.loss+=1
                 other.revenge=a.site
@@ -2119,7 +2126,7 @@ local function campaign(C, cfg)
                     w.takes+=1
                     w.families[CREW].wins+=1
                     S.news(w,"Crew arrival","",i)
-                    S.say(w,"Crew",C.sites[i].label.." is yours. $"..C.sites[i].rate.." per cycle.")
+                    S.say(w,"Crew",C.sites[i].label.." is yours. $"..crew.rate(w,i).." per cycle.")
                 end
                 continue
             end

@@ -11,6 +11,7 @@ return function(C,S)
     -- Payroll is for named hires only. A posted recruit still earns a wage.
     -- Local scripted guards and the automatic relief manager are not hires.
     local wage,signing=8,50
+    local function cycleWage(w) return if w.options and w.options.sbWages then 0 else wage end
     local crew=C.player
     local function name(p)
         return if S.displayName then S.displayName(p) else p.name
@@ -301,7 +302,7 @@ return function(C,S)
         p.oldRank,p.rankAt=nil,nil
         reserve(w,p,"Joined")
         w.signingFees=(w.signingFees or 0)+signing
-        return say(w,name(p).." joined. $"..signing.." from operation income, then $"..wage.." per cycle.")
+        return say(w,name(p).." joined. $"..signing.." from operation income, then $"..cycleWage(w).." per cycle.")
     end
     function M.release(w,id)
         if S.runs and S.runs.busy(w,id) then return false,"On a delivery. Wait for the courier to return." end
@@ -319,6 +320,7 @@ return function(C,S)
         return w.hq==i and w.bases[i]~=nil and w.bases[i].owner==crew
     end
     function M.homeWait(w)
+        if w.options and w.options.sbHome then return nil end
         local minutes=math.ceil(((w.homeMoveAt or 0)-w.world)/60)
         if minutes>0 then return string.format("%dh %02dm",math.floor(minutes/60),minutes%60) end
         return nil
@@ -467,7 +469,8 @@ return function(C,S)
         local base=if p.trait=="Loyal" then 3 else 2
         return base+(math.clamp(p.trust or 1,1,5)-1)*.25
     end
-    function M.guardAim(p,w)
+    function M.guardAim(p,w,normal)
+        if not normal and w and w.options and w.options.sbAim then return 100 end
         local base=if p.trait=="Bold" then 100 else 60+7*(math.clamp(p.trust or 1,1,5)-1)
         return upgrade.aim(w,base)
     end
@@ -490,13 +493,14 @@ return function(C,S)
         if p.hurtAt and not p.lastWin and w.t-p.hurtAt<300 then n-=4 end
         return n
     end
+    function M.multiplier(w) return if w.options and w.options.sbIncome then 2 else 1 end
     function M.output(w,i,p)
         local extra,points=0,0
         if p and p.originCrew and not p.fallen then
             local _,money,defense=M.role(p)
             extra,points=money,defense
         end
-        return C.sites[i].rate+extra,points+(if M.protected(w,i) then 4 else 0)
+        return (C.sites[i].rate+extra)*M.multiplier(w),points+(if M.protected(w,i) then 4 else 0)
     end
     function M.rate(w,i)
         local rate=M.output(w,i,manager(w.bases[i]))
@@ -511,11 +515,11 @@ return function(C,S)
             if manager(b) then count+=1 end
             if not b.vacantUntil and not b.tasks then gross+=M.rate(w,i) end
         end
-        local wages=count*wage
+        local wages=count*cycleWage(w)
         local net=math.max(0,gross-wages)
         local fees=(w.signingFees or 0)+(if preview then signing else 0)
         return {gross=gross,count=count,reserves=idle,wages=wages,net=net,fees=fees,
-            next=math.max(0,net-fees),wage=wage,signing=signing}
+            next=math.max(0,net-fees),wage=cycleWage(w),signing=signing}
     end
     -- Different sites pay at different offsets. Charge one roster per
     -- ten-minute campaign window, sharing the deduction across its receipts.
@@ -550,10 +554,13 @@ return function(C,S)
         local _,points=M.output(w,i,manager(b))
         return points
     end
+    function M.trustStep(w,i)
+        return (if w.hq==i then 2 else 1)*(if w.options and w.options.sbTrust then 4 else 1)
+    end
     function M.paid(w,i,elapsed)
         local p=manager(w.bases[i])
         if not p then return end
-        local progress=(p.trustProgress or 0)+elapsed*(if w.hq==i then 2 else 1)
+        local progress=(p.trustProgress or 0)+elapsed*M.trustStep(w,i)
         p.trust=math.min(5,p.trust+math.floor(progress/4))
         p.trustProgress=if p.trust<5 and progress%4>0 then progress%4 else nil
         if p.trust>=3 and not p.nickname and S.trusted then S.trusted(p) end
@@ -566,7 +573,7 @@ return function(C,S)
         for phase=1,5 do
             local span=elapsed
             if phase<5 and p and p.trust<5 then
-                local step=if w.hq==i then 2 else 1
+                local step=M.trustStep(w,i)
                 span=math.clamp(math.ceil((4-(p.trustProgress or 0))/step),1,elapsed)
             end
             local rate=M.rate(w,i)

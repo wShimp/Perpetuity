@@ -1,4 +1,4 @@
-# Perpetuity 0.7.2 Experimental
+# Perpetuity 0.7.3 Experimental
 
 GTA VI Story Mode · Windows x64 · VISE 1.2.2
 
@@ -145,6 +145,19 @@ For a custom setup, leave Contracts only off and choose individual features.
 
 Turning off a parent setting keeps the choices beneath it. Switching off wars, disabling operations or enabling Contracts only cancels scheduled attacks. Switching off raids on your crew cancels only scheduled attacks against you. Finish an active battle or resolve a takeover claim before pausing operations or enabling Contracts only.
 
+## Play in Sandbox
+
+Open **F3 → Options → Sandbox**. In Classic, choose Sandbox below Menu layout. In Experimental, choose the Sandbox tab. Every switch starts off. Each campaign remembers its own settings, so Story saves linked to the same campaign share them.
+
+- **Bodyguards** — Make both active hires invincible, give them unlimited ammunition without reloads, or set accuracy to 100. Each switch works independently. Invincibility prevents new damage and leaves existing injuries alone. Hold fire still works.
+- **Crew wins turf wars** — Your crew wins when a raid resolves, on attack or defense, including off-screen battles. Raid costs and casualties still count.
+- **Empty gang sites** — Leave the area and return to skip regular staff and guard dogs. Your roster and home furniture stay intact. Battles, active claims, outstanding objectives, contract characters and bystanders can still appear. Turn this off and revisit to meet a leader for a takeover.
+- **Guaranteed takeovers** — Eligible claims get a 100% roll. Defeat the leader or clear a genuinely vacant post, complete any site objectives and leave the area. The usual handoff still applies.
+- **Crew and income** — Double future gross site income, waive future wages, earn manager Trust four times as fast or move home without waiting 24 hours. Existing debts, signing fees, pending payments and contract rewards stay unchanged.
+- **Instant identification** — With names enabled, center a visible person in binoculars, a DSLR or a rifle scope to identify them immediately.
+
+**Reset sandbox** turns off all eleven assists. Money earned, territory gained, casualties and other campaign changes remain. Use a separate campaign if you want to keep a regular playthrough untouched.
+
 ## Read the map
 
 Move over the map to zoom in around the cursor. Your position and known operations share a north-up view. The terrain follows GTA’s fog of war where available. Otherwise, only ground explored during this session is painted. Hover over a family above the key to see its holdings. Point at a site and move to the nearby actions for GPS or site history. Browsing leaves your route alone.
@@ -274,7 +287,7 @@ Your crew can respond to a nearby attacker while your weapon is holstered. Your 
 
 If a family keeps a site after losing its leader, it takes **48 to 72 in-game hours** to appoint a replacement. A truly vacant post allows a lower-chance takeover once you clear the defenders. A leader who hasn’t loaded still holds the job. Each distinct unnamed defender you kill at the site adds three percentage points to **Takeover**. Clearing every defender at a vacant post still leaves a chance of failure. Check the displayed odds, then leave the area to resolve the claim. A successful roll with GTA objectives outstanding stays pending until the game reports completion.
 
-With **Brief alerts** on, the site display shows your role and the fighters actually standing on each side. A blocked approach means deployment is retrying. The minimap marks opposing defenders at a rival site or attackers at yours. Real crew members protect the site when attacked.
+With **Brief alerts** on, the site display shows your role and the fighters actually standing on each side. A blocked approach means deployment is retrying. The minimap marks opposing defenders at a rival site or attackers at yours. Real crew members protect the site when attacked. When the fight is down to one or two defenders, look for a compass direction, distance and, when available, a floor or interior hint. **Last seen** marks the last confirmed location until contact returns.
 
 A former ally who takes charge of a rival site used your friendship to rise through the ranks. Their promotion ends the alliance. Check People and News for the story.
 

@@ -24,7 +24,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
     local studio=if type(appearance)=="function" then Display.newPortrait(vise.ui) else nil
     local function handle(h) return type(h)=="string" and #h==16 and h~=string.rep("\0",16) end
     local errors={}
+    local spatial=services.positions()
     local function call(name,sig,...)
+        if services.moves[name] then spatial.forget(...) end
         if name=="PED::GET_CURRENT_TARGET_FOR_PED" or name=="PED::GET_MELEE_TARGET_FOR_PED" then
             if errors[name] or not services.targetReady(call,errors,...) then return nil end
         end
@@ -35,7 +37,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
     end
     local function exists(h) return handle(h) and call("ENTITY::DOES_ENTITY_EXIST","h->b",h)==true end
     local function dead(h) return call("ENTITY::IS_ENTITY_DEAD","h->b",h) end
-    local function pos(h) return call("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true) end
+    local pos=spatial.bind(call)
     local function hit(h,by)
         return handle(h) and handle(by) and call("ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY","h,h,b,b->b",h,by,true,true)==true
     end
@@ -623,6 +625,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if not spec or original~=norm(q.model) then return end
         local sites=enabled(w,"sites")
         local placed=sites and outside.locate(original,q.x,q.y,q.z)
+        if placed and Extended.sandbox.empty(w,placed,rt.scene) then
+            -- locate matched the complete model and authored XYZ of this exterior post.
+            if C.sites[placed].owner==spec.owner then return "block" end
+            return
+        end
         if placed and C.sites[placed].owner==spec.owner and w.bases[placed].owner~=spec.owner then
             -- A street placement is never registered as a defender or target.
             return outside.swap(w,q,placed,spec)
@@ -640,6 +647,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         if not sites then return end
         local b=w.bases[i]
+        if Extended.sandbox.empty(w,i,rt.scene) then
+            if outside.post(q,i,original) then return "block" end
+            return
+        end
         if b.vacantUntil or (spec.slot==1 and ((b.head.due and not b.tasks) or Transit.away(w,i))) then return "block" end
         if outside.independent and b.owner==CREW then
             if not (w.war and w.war.site==i and w.war.attacker==spec.owner) and outside.post(q,i,original) then return "block" end
@@ -724,7 +735,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         for i,b in ipairs(w.bases) do
             if not enabled(w,"sites") then break end
             local origin=C.sites[i]
-            if origin.retired or b.vacantUntil or b.owner=="Vacant" then continue end
+            if origin.retired or b.vacantUntil or b.owner=="Vacant" or Extended.sandbox.empty(w,i,rt.scene) then continue end
             local near=distance(rt.x,rt.y,rt.z,origin)
             if origin.owner~=b.owner and near<850 then
                 -- Preload common sentries before a fast approach.
@@ -894,9 +905,17 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         -- Catch an operation already populated when the script was enabled.
         -- Probes only find existing actors. No NPC is created, moved or deleted.
-        if s.probePosts and w.t>=(s.postAt or 0) then
-            s.postAt=w.t+.22
-            s.probePosts()
+        -- Offset repeat post discovery by one update if a defense scan
+        -- is also due. Never delay first contact or existing staff checks.
+        local due=s.postAt
+        if s.probePosts and w.t>=(due or 0) then
+            if due and w.t-due<.08 and s.coverScan and w.t>=s.coverScan and w.t-s.coverScan<.08
+                and w.t>=(s.shiftPost or 0) then
+                s.shiftPost=w.t+1
+            else
+                s.postAt=w.t+.22
+                s.probePosts()
+            end
             for h,row in pairs(s.hold or {}) do
                 if outside.checkPost(s,row,rt.me,w.t,rt.guard,duty.at(rt,2)) then
                     people.site(s,row,false,hit(h,rt.me) or hit(h,rt.car))
@@ -1102,6 +1121,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             rt.labelMode=nil
             return
         end
+        rt.labelAt=rt.hudTime
         local o=w.options
         local focus=false
         if o.names~=1 then
@@ -1150,7 +1170,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             local all=mode==1 or mode==2
             if focus and all and not lens then people.focusContact() end
             if lens then
-                survey(people,w.t,reach,fov,leader,not all)
+                survey(people,w.t,reach,fov,leader,not all,o.sbOptics)
                 if leader and (people.identified[leader.h]~=leader.uid or not people.subject(leader.h)) then leader=nil end
             end
             rt.tags=if all then people.tags(leader,mode==2,retained) elseif leader then {leader} else nil
@@ -1461,7 +1481,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         -- so compare the returned positions before accepting a distant one.
         local phase=s.probePhase or 1
         local p,best,rejected=nil,math.huge,s.rejected or {}
-        local building=call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",site.x,site.y,site.z)
+        local building=job and call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",site.x,site.y,site.z)
         local indoors=building and building>0 and call("INTERIOR::IS_INTERIOR_READY","i32->b",building)==true
             and (not staffing or call("INTERIOR::GET_INTERIOR_AT_COORDS","v3->i32",rt.x,rt.y,rt.z)==building)
         local function consider(q,why)
@@ -1475,7 +1495,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if d<best then p,best=q,d end
             return best<=12
         end
-        if phase==1 then s.search=(s.search or 0)+1 end
+        if job and phase==1 then s.search=(s.search or 0)+1 end
         if w.t>=(s.streamAt or 0) then
             call("STREAMING::REQUEST_COLLISION_AT_COORD","v3->",site.x,site.y,site.z)
             s.streamAt=w.t+2
@@ -1494,7 +1514,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         -- At most twelve locations per update. Every batch revalidates live
         -- conditions and queues a successful creation in this same tick.
         if not job then
-            p=rt.deployment.pick(s,true,"officer")
+            local pending
+            p,pending=rt.deployment.pick(s,true,"officer",nil,w.t)
+            if pending then return end
             if not p then s.retryAt=w.t+.6 return end
         elseif phase==1 then
             if not consider(walkable(site.x,site.y,site.z,site)) then
@@ -2319,7 +2341,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if hostile and S.onWatch(w,i) then rangeOfSight+=4 end
         for _,p in ipairs(rt.actors) do
             if p.down then continue end
-            local valid=exists(p.h)
+            local valid=handle(p.h) and call("ENTITY::DOES_ENTITY_EXIST","h->b",p.h)
+            -- A missed read isn't a despawn. Keep the actor eligible for a
+            -- fresh identity check before trusting the next damage result.
+            if type(valid)~="boolean" then p.unknown=true p.verifyAt=nil continue end
             local killed=if valid then dead(p.h) else nil
             if valid and p.postModel and p.postModel~="" and (killed or w.t>=(p.verifyAt or 0)) then
                 p.verifyAt=w.t+.5
@@ -2412,22 +2437,10 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         local cl=w.claim
         if cl and cl.site==i and cl.guards then
-            local before=S.odds(cl)
-            for _,p in ipairs(rt.actors) do
-                if not p.identity then continue end
-                local found=false
-                for _,g in ipairs(cl.guards) do
-                    if g.uid==p.identity.uid then checkGuard(p,g) found=true break end
-                end
-                if not found and p.killed and p.killCredit and p.unnamed and p.role~="head" and p.role~="raider" and p.owner==s.owner then
-                    table.insert(cl.guards,{uid=p.identity.uid,unnamed=true,dead=true,credit=true,bonus=true})
-                end
-            end
-            local odds=S.odds(cl)
-            if odds~=before then
+            if content.assault.reconcile(s,rt.actors,cl,w,S,checkGuard) then
                 s.surveyAt=nil
                 rt.dirtyAt=math.min(rt.dirtyAt,w.t+1)
-                if w.options.alerts then notify("Takeover",S.progress(cl),3) end
+                if w.options.alerts then notify("Takeover",S.progress(cl,w),3) end
             end
         end
         if not leaving and (a or hostile) then
@@ -2463,8 +2476,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if result~=nil then
                 if a.playerClaim and enabled(w,"claims") then claimSite(s)
                 else
-                    S.resolve(w,result)
-                    if result==false and not w.war and s.owner==CREW then
+                    local outcome=S.resolve(w,result)
+                    if outcome=="held" and not w.war and s.owner==CREW then
                         content.assault.remember(s,a,w.bases[s.i],CREW,exists,dead,people.memory.defended)
                     end
                 end
@@ -3615,7 +3628,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if cl and cl.site==site then
                 local p=C.sites[site]
                 local away=math.max(0,math.ceil(cfg.exitRange-distance(rt.x,rt.y,rt.z,p)))
-                v.progress=S.progress(cl)
+                v.progress=S.progress(cl,w)
                 v.exit=if cl.tasks then "Finish site objectives ("..cl.tasks..")" else "Move "..away.." m farther away"
             end
             if ui.raidOrder then
@@ -3791,6 +3804,11 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             end
         end
         local s=rt.scene
+        -- A quiet home keeps its props. Yield immediately to a raid or a contract.
+        if s and s.quiet and (not Extended.sandbox.empty(w,s.i) or search.near(w)) then
+            flush()
+            s=nil
+        end
         if s and s.i then
             local b=w.bases[s.i]
             local a=w.war and w.war.site==s.i and not Transit.moving(w) and w.war.attacker or nil
@@ -3836,6 +3854,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                 flush()
             end
         end
+        if rt.scene and rt.scene.quiet then return end
+        local empty=not rt.scene and Extended.sandbox.empty(w,i)
         local hunt
         local visit=rt.visit
         if visit and visit.hunt then visit=visit.roaming end
@@ -3844,7 +3864,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         -- Entry, an active war and a claim still take precedence.
         local passingHunt=rt.visit and rt.visit.hunt and (rt.visit.seated or rt.visit.alert)
             and d>cfg.radius and not w.claim and not (w.war and w.war.site==i)
-        if not rt.scene and (d>cfg.spawnRange or passingHunt) and search.near(w) then
+        if not rt.scene and (empty or d>cfg.spawnRange or passingHunt) and search.near(w) then
             search.tick(w,people,dt,ui.open or ui.talk)
             hunt=rt.visit
             rt.visit=visit
@@ -3886,6 +3906,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if Transit.watch(context(dt),map,walkable,stageClear,closest,clearArea,services.calm,dry) then return end
         end
         if not rt.scene and d<=cfg.spawnRange then
+            if empty then
+                rt.street=nil
+                if hunt then rt.visit=services.combine(hunt,rt.visit)
+                elseif w.bases[i].owner==CREW and not w.bases[i].vacantUntil then
+                    openSite(i)
+                    rt.scene.quiet=true
+                end
+                return
+            end
             if w.job and w.job.active and w.job.site==i and not w.job.scouted then w.job.outing=nil end
             map.encounter(w,nil)
             rt.enc=nil rt.street=nil
@@ -4217,7 +4246,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             local prev=rt.tick
             rt.tick=tick
             errors.clock=tick
-            if prev and tick==prev then updateLabels(false) return end
+            if prev and tick==prev then
+                -- Even the same GTA frame can have multiple VISE callbacks.
+                -- Keep controls live. Reproject a frozen clock for a moving camera.
+                local gap=rt.labelAt and rt.hudTime-rt.labelAt
+                if not gap or gap<0 or gap>=4 or ui.open or ui.talk or not rt.labelMode then updateLabels(false) end
+                return
+            end
             if prev then dt=math.clamp((tick-prev)/1000,0,0.5) end
         end
         if w and rt.ready and not ui.open then advanceNotices(math.clamp(dt,0,.25)) end
@@ -4230,8 +4265,19 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if rt.ready then stop() end
             return
         end
+        local now=vise.perf.now_ms
+        local hitAt=now()
         if rt.ready and people and me==rt.me and not ui.open and not ui.talk then people.sampleTarget() end
-        if rt.elapsed<0.1 then updateLabels(false) return end
+        local hitMs=now()-hitAt
+        if rt.elapsed<0.1 then
+            updateLabels(false)
+            local cost=now()-hitAt
+            if cost>=6 and w and w.t>=(rt.frameLogAt or 0) then
+                rt.frameLogAt=w.t+3
+                log(string.format("Combat frame ms / target %.1f / labels %.1f",hitMs,cost-hitMs))
+            end
+            return
+        end
         local delta=rt.elapsed
         rt.elapsed=0
         if dead(me)==true then
@@ -4311,6 +4357,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         local car=call("PED::GET_VEHICLE_PED_IS_USING","h,b->h",me,false)
         rt.car=if exists(car) then car else nil
+        local pre=now()
         if enabled(w,"street") then Incident.pace(w,rt,delta,cfg) end
         if S.guard then
             if not ui.open and not ui.talk then duty.resume(w,rt,S,notify,call,people.deferGuard) end
@@ -4321,6 +4368,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if a and a.h~=rt.me then S.crew.muffle(w,a,call,exists,dead,notify) end
             map.bodyguard(w,a,pos,slot)
         end
+        local escorted=now()
         if rt.driveCleanup then Incident.sweep(context(delta)) end
         if rt.huntVehicles then rt.huntVehicles.sweep(delta) end
         if rt.ownershipCleanup then Ownership.sweep(context(delta)) end
@@ -4352,14 +4400,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if enabled(w,"news") then rt.localNews.sample(cal) end
         enableFilter()
         local job=w.job
-        local now=vise.perf.now_ms
         local t0=now and now()
         local hadLead=rt.focus
         requestModels()
         local t1=now and now()
         if sites then outside.update(w,rt,NPC,people.namedResident) end
+        local streamAt=now()
         stream(delta)
-        if sites and not ui.open and not ui.talk then outside.kennel(w,rt,NPC,delta) end
+        local streamMs=now()-streamAt
+        if sites and rt.scene and not rt.scene.quiet and not ui.open and not ui.talk then outside.kennel(w,rt,NPC,delta) end
         if sites and rt.scene and rt.scene.owner==CREW then Home.update(context(delta),rt.scene) end
         if not ui.open and not ui.talk and not ui.releasing and not rt.homeUse then outside.welcome(w,rt) end
         if not w.event or w.event.field or w.event.approached then map.encounter(w,nil) end
@@ -4382,7 +4431,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         local phase=rt.bootPhase or (if cfg.startupSeconds>0 then 1 else 3)
         rt.bootPhase=math.min(phase+1,3)
-        if phase>=2 then people.scan(raised(rt.me,vise.perf.now_ms())) end
+        local scanAt=now()
+        if phase>=2 then people.scan(raised(rt.me,scanAt)) end
+        local scanMs=now()-scanAt
         if rt.guard then people.protect(rt.scene,engage,rt.scene and rt.scene.watchVisitor) end
         rt.askVerb=not ui.open and not ui.talk and enabled(w,"questions") and people.hint()
         rt.lure=not rt.askVerb and not ui.open and not ui.talk and not rt.pendingAsk and search.canLure(w)
@@ -4433,9 +4484,15 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         guide.tick(w,rt,ui)
         Notices.tick(vise,w,rt,ui,notify)
         transfer()
-        if w.t>=rt.dirtyAt or (not rt.noSave and w.seq~=rt.savedSeq) then save(true) end
+        local savedMs=0
+        if w.t>=rt.dirtyAt or (not rt.noSave and w.seq~=rt.savedSeq) then
+            local start=now()
+            save(true)
+            savedMs=now()-start
+        end
         rt.view=buildView()
         if not ui.open then modules.paperWall.view(rt.view,ui,w,rt) end
+        local labelAt=now()
         updateLabels(true)
         if not rt.started then
             rt.started=true
@@ -4449,11 +4506,13 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if now then
             local t5=now()
             local arrival=job and not job.hunt and job.active and scene and scene.i==job.site and rt.focus and rt.focus~=hadLead
-            if arrival or (t5-t0>=6 and w.t>=(rt.profileAt or 0)) then
+            local total=t5-rt.hudTime
+            if arrival or (total>=6 and w.t>=(rt.profileAt or 0)) then
                 rt.profileAt=w.t+3
                 local queue=if arrival and scene.queuedAt then string.format(" / queue to detection %.1f",t2-scene.queuedAt) else ""
-                log(string.format("World %s ms / models %.1f / scene %.1f / people %.1f / map %.1f / UI and save %.1f%s",
-                    if arrival then "arrival" else "slow update",t1-t0,t2-t1,t3-t2,t4-t3,t5-t4,queue))
+                -- Subtimes in parentheses are included in each phase's total.
+                log(string.format("World %s ms / total %.1f / pre %.1f (target %.1f escort %.1f) / models %.1f / scene %.1f (stream %.1f) / people %.1f (scan %.1f) / map %.1f / UI and save %.1f (autosave %.1f labels %.1f)%s",
+                    if arrival then "arrival" else "slow update",total,t0-rt.hudTime,hitMs,escorted-pre,t1-t0,t2-t1,streamMs,t3-t2,scanMs,t4-t3,t5-t4,savedMs,t5-labelAt,queue))
             end
         end
     end
@@ -4467,7 +4526,9 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             rt.hudRestart=nil
         end
         rt.phoneLaunch=launcher.poll(t,(rt.ready and rt.started) or rt.canResume)
+        spatial.open()
         local ok,reason=xpcall(update,diag.gameFault,dt)
+        spatial.clear()
         if ok then pcall(diag.observe,rt,ui,w,t) end
         guide.menu(ok and rt.ready and (ui.open or ui.talk))
         launcher.finish(ok and rt.ready and not rt.hidden and ui.open)
