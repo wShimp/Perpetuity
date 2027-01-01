@@ -15,7 +15,7 @@ return function(call,rt,closest,exists,dead,pos,game,log)
             and type(yaw)=="number" and (x-rt.x)^2+(y-rt.y)^2+(z-rt.z)^2<15^2
             and math.abs(pitch)<=180 and math.abs(yaw)<=720
     end
-    local function look(people,now,reach,fov,leader,onlyLeader,instant)
+    local function look(people,now,reach,fov,leader,onlyLeader)
         if not now then
             subject=nil
             turn,side,nextLog,checked,visible,clear=0,0,0,0,0,0
@@ -78,7 +78,7 @@ return function(call,rt,closest,exists,dead,pos,game,log)
             if not best then subject=nil return end
             if best~=subject or now<last or now-last>.26 then subject,since=best,now end
             last=now
-            if instant or now-since>=.65 then
+            if now-since>=.65 then
                 people.sight(best,bx,by,bz)
             end
         end

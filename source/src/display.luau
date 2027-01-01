@@ -31,8 +31,8 @@ function Display.useGroups(groups)
         if id~="Vacant" and colors[id] and g.label~="" then names[g.label:lower()]=colors[id] end
     end
 end
-local function mentions(s,wall)
-    if wall and tagged[s]~=nil then return tagged[s] end
+local function mentions(s)
+    if tagged[s]~=nil then return tagged[s] end
     local lower=s:lower()
     local hits
     for name,color in pairs(names) do
@@ -48,7 +48,7 @@ local function mentions(s,wall)
         end
     end
     if hits and #hits>1 then table.sort(hits,function(a,b) return a[1]<b[1] end) end
-    if wall and #s<=384 then
+    if #s<=384 then
         if tagCount>=512 then table.clear(tagged) tagCount=0 end
         tagged[s]=hits or false tagCount+=1
     end
@@ -73,7 +73,18 @@ do
 end
 local sites=components.siteView
 local shore,landColor,coastline,landBands=sites.shore,sites.land,sites.coastline,sites.bands
-local fontCache={}
+local fontCache,probes={},{}
+local fontHost,dispatch=nil,0
+-- A site card and two alerts can ask for the same strike many times in
+-- one pass. A font can still finish loading between consecutive frames.
+function Display.beginText(ui)
+    dispatch+=1
+    table.clear(probes)
+    if ui.load_font~=fontHost then
+        table.clear(fontCache)
+        fontHost=ui.load_font
+    end
+end
 -- Bound custom font requests on hosts with 32 slots. Common fixed section
 -- sizes draw as a single native line. Other sizes use the shared atlas.
 -- Share 30 sizes between the HUD, live wall and overview. Leave two for
@@ -121,7 +132,11 @@ local function font(ui,px,bold)
             if h and i*key>0 and d<128 and (not best or d<best) then id=h best=d end
         end
     end
-    if id and ui.measure_text("M",id)>0 then return id end
+    if id then
+        local m=probes[id]
+        if not m then m=ui.measure_text("M",id) probes[id]=m end
+        if m>0 then return id end
+    end
     return nil
 end
 
@@ -168,38 +183,70 @@ local measures={}
 -- Built-in weights are measured at a fixed reference size on the wall.
 -- Never memoize a missed font or a pixel size tied to a previous viewport.
 local pixelsByStyle={[0]={},[1]={},[2]={}}
-local measureHost,pixelCount
+local measureHost
+-- Retire a single measurement on insertion. Clearing all 512 at once
+-- made one new name force every other visible label through the host.
+local function stored(ring,widths,text)
+    local i=widths[text]
+    if i then ring.used[i]=true return ring.values[i] end
+end
+local function remember(ring,limit,widths,text,w)
+    local i=ring.at
+    -- Give hot labels a second chance. Bound the walk even when all entries
+    -- have been read since the last insertion.
+    for _=1,24 do
+        if not ring.used[i] then break end
+        ring.used[i]=nil
+        i=if i<limit then i+1 else 1
+    end
+    local old=ring.maps[i]
+    if old then old[ring.keys[i]]=nil end
+    widths[text]=i
+    ring.used[i],ring.values[i]=nil,w
+    ring.maps[i],ring.keys[i]=widths,text
+    ring.at=if i<limit then i+1 else 1
+end
+local pixelRing={at=1,maps={},keys={},used={},values={}}
 local function pixelWidth(measure,s,style)
-    if measureHost~=measure or pixelCount>=640 then
+    if measureHost~=measure then
         for _,cache in pairs(pixelsByStyle) do table.clear(cache) end
-        measureHost=measure pixelCount=0
+        measureHost=measure
+        pixelRing={at=1,maps={},keys={},used={},values={}}
     end
     local cache=pixelsByStyle[style]
-    local w=cache[s]
+    local w=stored(pixelRing,cache,s)
     if w then return w end
     w=measure(s,32,style)
-    if w and w>0 and #s<=384 then cache[s]=w pixelCount+=1 end
+    if w and w>0 and #s<=384 then remember(pixelRing,640,cache,s,w) end
     return w
 end
 -- Custom handles are asynchronous. Retry the initial measure on the next
 -- dispatch, then reuse successful metrics for this exact face and text.
-local strikes,strikeCount,dispatch={},0,0
+local strikes,widthRing={},{at=1,maps={},keys={},used={},values={}}
 local plateW,plateH,plateSize
-local function strikeWidth(ui,key,id,s)
+local function strikeWidth(ui,key,id,s,probe)
     local cache=strikes[key]
-    if not cache or cache.id~=id or cache.host~=ui.measure_text then
-        cache={id=id,host=ui.measure_text,first=dispatch,widths={}}
+    if not cache or cache.id~=id or cache.host~=ui.measure_text or cache.probe~=probe then
+        cache={id=id,host=ui.measure_text,probe=probe,first=dispatch,widths={}}
         strikes[key]=cache
     end
-    local w=cache.widths[s]
+    local w=stored(widthRing,cache.widths,s)
     if w then return w end
     w=ui.measure_text(s,id)
     if dispatch~=cache.first and w and w>0 and #s<=384 then
-        if strikeCount>=512 then table.clear(strikes) strikeCount=0 end
-        cache.widths[s]=w strikeCount+=1
+        remember(widthRing,512,cache.widths,s,w)
     end
     return w
 end
+-- Negative handles separate HUD and Classic widths from the positive
+-- atlas-size keys. A missing custom face uses the current overlay font,
+-- whose measurements must never be reused as the requested face.
+local function surfaceWidth(ui,s,id)
+    if s=="" then return 0 end
+    if not id then return ui.measure_text(s,id) end
+    return strikeWidth(ui,if type(id)=="number" then -id else id,id,s,probes[id])
+end
+Display.surfaceWidth=surfaceWidth
 local function length(s,f)
     local cache=measures[f.style]
     if not cache or cache[1]>=640 then cache={0} measures[f.style]=cache end
@@ -371,7 +418,7 @@ local function drawPage(ui,v,angle,region)
     end
     local function width(s,f,literal)
         if not literal then s=translate(s) end
-        if not wallText or not f then return ui.measure_text(s,f)/scale end
+        if not wallText or not f then return surfaceWidth(ui,s,f)/scale end
         if textured and f.style>=2 then
             local w=length(s,f)
             if w then return w end
@@ -446,7 +493,7 @@ local function drawPage(ui,v,angle,region)
         if region and not f then f=face(22) end
         if not literal then s=translate(s) end
         -- Keep family-colored names legible on white selections in both palettes.
-        local hits=if printing or c==ink or c==night or (c[1]<.19 and c[2]<.16) then nil else mentions(s,wallText)
+        local hits=if printing or c==ink or c==night or (c[1]<.19 and c[2]<.16) then nil else mentions(s)
         local measured
         s,measured=fit(s,w,f)
         local fixed=if wallText then measured or width(s,f,true) else nil
@@ -559,7 +606,7 @@ local function drawPage(ui,v,angle,region)
     local function paragraph(s,x,y,w,c,f,row,limit,align)
         s=translate(s)
         local n,part=1,""
-        local hits=mentions(s,wallText)
+        local hits=mentions(s)
         if hits then
             for _,h in ipairs(hits) do
                 s=s:sub(1,h[1]-1)..s:sub(h[1],h[2]):gsub(" ","\1")..s:sub(h[2]+1)
@@ -779,7 +826,6 @@ local function drawPage(ui,v,angle,region)
         -- strikes can change every frame while zooming on the wall.
         local live=not (region or v.open or v.talk)
         if live then
-            dispatch+=1
             if sw~=plateW or sh~=plateH or size~=plateSize then
                 plateW,plateH,plateSize=sw,sh,size
                 strikes.name,strikes.caption=nil,nil
@@ -861,10 +907,12 @@ local function drawPage(ui,v,angle,region)
         local p=v.contact
         local x,y=.86*sw,.953*sh
         local f=face(20,true)
-        reserve(x-math.max(ui.measure_text(p.name,f),ui.measure_text(p.disposition or "",face(18))),y-24*scale,44*scale)
-        tagText(p.name,x-ui.measure_text(p.name,f),y-24*scale,white,f)
-        f=face(18)
-        if p.disposition then tagText(p.disposition,x-ui.measure_text(p.disposition,f),y,attitude(p.disposition),f) end
+        local g=p.disposition and face(18)
+        local wa=surfaceWidth(ui,p.name,f)
+        local wb=if p.disposition then surfaceWidth(ui,p.disposition,g) else 0
+        reserve(x-math.max(wa,wb),y-24*scale,44*scale)
+        tagText(p.name,x-wa,y-24*scale,white,f)
+        if p.disposition then tagText(p.disposition,x-wb,y,attitude(p.disposition),g) end
     end
     local function alerts()
         if v.specialHealth then
@@ -1491,18 +1539,19 @@ function Display.prepareInk(view)
             if not n then valid=false return 0 end
             return n
         end
-        local q=modules.paperWall.typeset(v,lettering,advance,Locale.text,1)
+        local q=modules.paperWall.typeset(v,lettering,advance,Locale.text,1,true)
         if not valid then
             if v.scroll then v.scroll.layout=nil end
             return
         end
         v.typeset=q
     end
-    return v.typeset.layout
+    local stack=v.stack
+    return v.typeset.layout,stack and stack.previous and stack.flip==v.wallTime
 end
 
 function Display.draw(ui,v,angle)
-    if v.canvas then dispatch+=1 end
+    Display.beginText(ui)
     if v.open or v.talk then personnel.pointer.register(v) end
     if v.canvas then drawPage(ui,v,angle)
     else personnel.yard.transition(ui,v,angle,drawPage) end

@@ -1,5 +1,5 @@
 local duty=(Extended and Extended.duty) or require("./duty")
--- Perpetuity | VISE 1.2.2 runtime. Keep every native on the game tick.
+-- Perpetuity | VISE 1.2.6 runtime. Keep every native on the game tick.
 local nativeHost=type(vise)=="table"
 local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,testBridge)
     local CREW=C.player
@@ -76,13 +76,14 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         local changed=not ui.sorted
         for _,i in ipairs(allSites) do
             local owner=w.bases[i].owner
-            local visible=S.mapKnown(w,i) or nil
+            local visible=S.mapVisible(w,i) or nil
             if owners[i]~=owner or known[i]~=visible then
                 changed=true
                 owners[i],known[i]=owner,visible
             end
         end
         if changed then
+            ui.cachedAtlas=nil
             table.clear(operations)
             for _,i in ipairs(allSites) do
                 if known[i] then table.insert(operations,i) end
@@ -96,6 +97,20 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         if ui.classic then ui.ops=math.clamp(ui.ops or 1,1,math.max(1,#operations)) end
         ui.sorted=true
+    end
+    -- groupSites invalidates visibility and ownership on every change. Panning
+    -- or moving a pointer must not decode all transfers and rebuild counts.
+    -- The selected fields belong to the view, never the shared snapshot.
+    local function currentAtlas()
+        local c=ui.cachedAtlas
+        if not c or c.bases~=w.bases or c.transfers~=w.turf or c.counts~=w.turfCounts
+            or c.seq~=w.turfSeq or c.start~=w.turfStart or c.data.labels[CREW]~=C.groups[CREW].label
+            or (not w.turf and (c.p1~=w.sites1 or c.p2~=w.sites2 or c.p3~=w.sites3 or c.from~=w.recordFrom)) then
+            c={bases=w.bases,transfers=w.turf,counts=w.turfCounts,seq=w.turfSeq,start=w.turfStart,
+                p1=w.sites1,p2=w.sites2,p3=w.sites3,from=w.recordFrom,data=S.city.overview(w,known)}
+            ui.cachedAtlas=c
+        end
+        return table.clone(c.data)
     end
     GameKit.install({hooks={},busy=function() return ui.open end})
     local map=MapMarkers(vise,Nav,C,log,S,cfg)
@@ -270,7 +285,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             end
         end
         S.upgradeMembers(w,journal.index)
-        components.options.load(w,padInput,C)
+        components.options.load(w,padInput,C,vise)
         ui.progress=storage
         ui.localize=function(language)
             ui.scroll=nil
@@ -1170,7 +1185,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             local all=mode==1 or mode==2
             if focus and all and not lens then people.focusContact() end
             if lens then
-                survey(people,w.t,reach,fov,leader,not all,o.sbOptics)
+                survey(people,w.t,reach,fov,leader,not all)
                 if leader and (people.identified[leader.h]~=leader.uid or not people.subject(leader.h)) then leader=nil end
             end
             rt.tags=if all then people.tags(leader,mode==2,retained) elseif leader then {leader} else nil
@@ -2790,7 +2805,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if ui.classic then
             return layout.api.input.controls(ui,w,S,C,rt,journal,padInput,dt,pressed,{
                 input=input,cfg=cfg,save=save,action=action,crewLabel=crewLabel,search=search,
-                flush=flush,outside=outside,map=map,operations=operations,groupSites=groupSites,filters=filters,known=known})
+                flush=flush,outside=outside,map=map,operations=operations,groupSites=groupSites,currentAtlas=currentAtlas,filters=filters,known=known})
         end
         local dx,dy,enter,back=wallInput(dt,pressed)
         if dx==nil then return end
@@ -3252,7 +3267,8 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         v.pointer=if ui.open then ui.pointer else nil
         v.wall=true v.aimed=ui.aimed v.wallTime=ui.wallTime or 0
         if ui.open and not ui.tabs and (ui.tab==4 or ui.tab==3 or ui.team) and rt.x and rt.y then
-            v.mapPlayer={x=rt.x,y=rt.y} v.fog=rt.fog
+            v.mapPlayer={x=rt.x,y=rt.y}
+            if w.options.mapFog~=false then v.fog=rt.fog end
         end
         v.previous=ui.previous v.slide=ui.slide
         v.pad=pad
@@ -3498,21 +3514,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             v.filterStep=ui.filterStep v.filterSlide=ui.filterSlide
             v.nav="Person" v.foot=if journal.locked then "Journal unavailable" elseif loading then "Sorting..." elseif total==0 then "No encounters" else "Person   "..q.person.." / "..total
             end
-            for _,p in ipairs(rows) do
-                -- Only decorate the decoded page. Crew records can outlive
-                -- their entry in the recent relationship history.
-                local hire=p.owner==CREW and S.crew.find(w,p.uid)
-                if p.role=="Contract target" then p.life=S.hunts.life(p.name) end
-                p.name=S.displayName(hire or p)
-                p.report=Figure.details(journal:detail(p.uid),Figure.subject(p))
-                if not p.report and people.poses[p.uid] then p.report={pose=people.poses[p.uid]} end
-                p.waiting=people.injury(p.uid)
-                p.sighting=rt.localNews and rt.localNews.notes(p.uid)
-                p.where=if C.sites[p.site] then (if S.mapKnown(w,p.site) then C.sites[p.site].label else "Location unknown")
-                    elseif p.sighting and p.status=="Seen" then p.sighting.where else "Street"
-                p.group=if C.groups[p.owner] then C.groups[p.owner].label else p.owner
-                p.age=if w.t-p.t<60 then "Just now" else math.floor((w.t-p.t)/60).." min ago"
-            end
+            services.decoratePeople(v,w,S,C,CREW,journal,people,rt.localNews,Figure,ui.classic)
             local p=rows[v.selected]
             if p then
                 -- Anatomy is a derived view of one recorded pose. Never
@@ -3587,7 +3589,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             if ui.findCol then v.nav="Sort & filter" v.primary="Done" end
         elseif v.tab==7 then
             if ui.legend then
-                groupSites() v.legend=S.city.overview(w,known)
+                groupSites() v.legend=currentAtlas()
                 v.tabs=false v.back="Options" v.primary="Done"
                 return v
             end
@@ -3597,7 +3599,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
             groupSites()
             local layer,geo=personnel.paintMap,components.siteView
             local cam=ui.explore
-            local atlas=S.city.overview(w,known)
+            local atlas=currentAtlas()
             v.known=known v.sites=C.sites v.atlas=atlas
             if w.seek then
                 for i,b in ipairs(w.bases) do
@@ -3744,7 +3746,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if ui.open and ui.classic and rt.ready and w and not rt.blocked and not ui.talk then
             local v=layout.api.model(ui,w,S,C,rt,journal,padInput,{
                 buildRegion=buildRegion,CREW=CREW,cfg=cfg,distance=distance,range=range,
-                timeLeft=timeLeft,people=people,map=map,groupSites=groupSites,operations=operations,
+                timeLeft=timeLeft,people=people,map=map,groupSites=groupSites,currentAtlas=currentAtlas,operations=operations,
                 owners=owners,known=known,clock=clock,storage=storage,slot=slot,search=search,allSites=allSites,enabled=enabled})
             return layout.decorate(v,ui,padInput)
         end
@@ -4086,7 +4088,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         if siteRequest then
             local ok,msg=map.siteGPS(w,siteRequest)
             if ok then
-                if not w.options.sites then rt.pin=siteRequest rt.leadPin=nil end
+                if not w.options.sites or not S.mapKnown(w,siteRequest) then rt.pin=siteRequest rt.leadPin=nil end
                 ui.open=false ui.releasing=true releaseWall()
                 if w.options.alerts then notify("GPS requested",C.sites[siteRequest].label,4) end
             else ui.routeWarning=msg end
@@ -4103,10 +4105,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
                 layout.start(true)
             end
         end
-        for index,owner in ipairs(C.rivals) do
-            local memorial,place=S.memorial(w,owner,nil,nil,true)
-            map.memorial(w,memorial,place,index)
-        end
+        map.memorials(w)
         local request=rt.gpsJob
         rt.gpsJob=nil
         if request and not (ui.open and ui.tab==1 and ui.mail==1 and not ui.tabs and ui.choice==0) then request=nil end
@@ -4321,7 +4320,7 @@ local function launch(vise,C,cfg,S,Display,Nav,NPC,Input,GameKit,appearance,test
         end
         if rt.me and rt.me~=me and not (S.guard and S.guard.rebind and S.guard.rebind(me)) then stop() end
         rt.me,rt.x,rt.y,rt.z=me,x,y,z
-        if not ui.open or (not ui.tabs and (ui.tab==4 or ui.tab==3)) then
+        if w.options.mapFog~=false and (not ui.open or (not ui.tabs and (ui.tab==4 or ui.tab==3))) then
             rt.fog=personnel.paintMap.survey(rt.fog,call,components.siteView,rt,ui.open,ui.open and not ui.classic)
         end
         if not rt.ready then radio.start() radio.sync(rt) end

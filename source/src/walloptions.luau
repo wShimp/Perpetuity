@@ -2,7 +2,7 @@
 local O={}
 local sandbox=if Extended then Extended.sandbox else require("./sandbox")
 local tabs={"Gameplay","Display","Alerts & jobs","System","Sandbox"}
-local groups={{},{23,2,3,4,5,6,7,8,13,21},{9,10,11,12,14,20,24,25,26,27},{15,16,17,18,19,22,28},{}}
+local groups={{},{23,2,30,31,3,4,5,6,7,8,13,21},{9,10,11,12,14,20,24,25,26,27},{15,16,17,18,19,22,28},{}}
 for i=1,sandbox.count do groups[5][i]=i end
 for i=1,18 do groups[1][i]=i end
 function O.cancel(ui)
@@ -109,9 +109,9 @@ function O.draw(v,line,label,face,paragraph,image,control,dot,preview)
             line(60,bottom-1,edge-10,bottom-2,if over then amber else pale,1.4,if over then 1 else .34)
         end
         label(item[1],62,y,value-80,if active or over then shade else white,keyFont)
-        local toggle=(v.sandbox and i<sandbox.count) or v.category==1 or (v.category==3 and i~=25) or v.category==2 and (i==2 or i==13 or i==21)
+        local toggle=(v.sandbox and i<sandbox.count) or v.category==1 or (v.category==3 and i~=25) or v.category==2 and (i==2 or i==13 or i==21 or i==30 or i==31)
         if dot and toggle then
-            local on=item[2]=="On" or item[2]=="All locations" or item[2]=="Discovered only"
+            local on=item[2]=="On" or item[2]=="Known sites" or item[2]=="Discovered only"
             local ink=if over then amber elseif on then mint else pale
             line(value+10,y+15,value+37,y+15,ink,6,.65)
             dot(value+(if on then 37 else 10),y+15,10,ink)

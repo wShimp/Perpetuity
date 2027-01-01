@@ -3,7 +3,11 @@
 local L=require("../lib/inperpetuity_world").locale
 local words=require("../lib/inperpetuity_words")
 local stories=require("../lib/inperpetuity_stories")
-local letters=require("../lib/inperpetuity_letters")
+local phrases=require("../lib/inperpetuity_letters")
+local letters=phrases.entries
+for _,sizes in pairs(phrases.lengths) do
+    for i,n in ipairs(sizes) do assert(n<=300 and (i==1 or sizes[i-1]>n),"longest phrase first") end
+end
 local catalogs={words,stories,letters}
 local original,count={},0
 local function valid(s)
@@ -14,12 +18,15 @@ for _,dictionary in ipairs(catalogs) do
     for k,pair in pairs(dictionary) do
         assert(valid(k) and #pair==2 and valid(pair[1]) and valid(pair[2]),"invalid translation "..tostring(k))
         assert(not original[k],"duplicate catalog source "..k)
+        local start=k:match("^([%a][%w']*)")
+        if start and #k<=300 then assert(table.find(phrases.lengths[start],#k),"phrase missing "..k) end
         original[k]=pair
         count+=1
     end
 end
 assert(words.Crew and words.Language and words["Per save"] and letters["Kind regards, John Dog"])
 assert(words.Classic and words.Experimental and words["Menu layout"] and words["Switch to Experimental"])
+assert(words["Fog of war"] and words["Show all gang sites"])
 assert(stories["Return to the target's last known location."])
 assert(stories["Choose the language for menus, alerts, conversations, news and John Dog's letters. This preference follows your campaign."])
 for slot,lang in ipairs({"fr","es"}) do

@@ -1,4 +1,4 @@
--- Perpetuity | Offline Story Mode | GTA VI 1.0.2.1 + VISE 1.2.2
+-- Perpetuity | Offline Story Mode | GTA VI 1.0.2.1 + VISE 1.2.6
 -- Vacancies, offers and scheduled raids use the game calendar. Random disputes use playable seconds.
 local Config = {
     startupSeconds = 2,

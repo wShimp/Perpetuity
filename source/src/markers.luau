@@ -234,8 +234,11 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         local id=query("PLAYER::GET_PLAYER_INDEX","->i32")
         return if type(id)=="number" and id>=0 then id else 0
     end
+    local function stored(row,index)
+        return query("MAP::_IS_STORED_ROUTE_TO_BLIP","i32,i32,b,b->b",index or player(),row.id,true,true)==true
+    end
     local function selected(row)
-        return present(row) and query("MAP::_IS_STORED_ROUTE_TO_BLIP","i32,i32,b,b->b",player(),row.id,true,true)==true
+        return present(row) and stored(row)
     end
     -- The blip native returns void. Allow the game time to calculate a path,
     -- then try VISE's mission-style route once if it has no GPS line.
@@ -274,9 +277,9 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             return
         end
         local found=query("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")
-        local stored=selected(row)
-        log("GPS check / "..row.title.." / stored="..tostring(stored).." / line="..tostring(found).." / waypoint="..tostring(active).." / matches="..tostring(same))
-        if found==false and (active==false or same) and (not watch.stored or stored)
+        local onRoute=stored(row)
+        log("GPS check / "..row.title.." / stored="..tostring(onRoute).." / line="..tostring(found).." / waypoint="..tostring(active).." / matches="..tostring(same))
+        if found==false and (active==false or same) and (not watch.stored or onRoute)
             and query("PATH::_HAS_ROUTE_IN_GPS_SLOT","i32->b",slot)==false
             and query("PATH::_IS_PENDING_ROUTE_IN_GPS_SLOT","i32->b",slot)==false
             and tracker:start_gps_route(slot,row.x,row.y,row.z,{entity=row.handle}) then
@@ -396,12 +399,14 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         return string.format("Crew arrives within %dh %02dm",math.floor(m15/60),m15%60)
     end
     local arrivals={}
-    local focusX,focusY
+    local focusX,focusY,focusPlayer,focusRoute
     local hidden={}
     local function site(w,i,highlight,refresh,gps)
         local p,b=C.sites[i],w.bases[i]
         if p.retired then return end
-        if known and not known(w,i) then
+        -- An explicit F3 route may target an unvisited site. Never expand the
+        -- passive GTA blip set just because the F3 map is showing all sites.
+        if known and not known(w,i) and not ((gps or highlight) and w.options.showAllSites) then
             remove(sites[i]) sites[i]=nil arrivals[i]=nil hidden[i]=nil
             return
         end
@@ -421,7 +426,14 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         if focusX and show and not highlight and not gps and not (w.claim and w.claim.site==i)
             and (kind=="Operation" or kind=="Intel" or kind=="Takeover")
             and (p.x-focusX)^2+(p.y-focusY)^2>1609.344^2 then
-            if old and ((watch and watch.row==old) or selected(old)) then return end
+            -- The expanded radar can touch the entire city in one tick.
+            -- Resolve the player once and verify coordinates only for a
+            -- matching GPS handle. Never drop a user-selected destination.
+            if old and old.id then
+                if focusRoute==old or (watch and watch.row==old) then return end
+                focusPlayer=focusPlayer or player()
+                if stored(old,focusPlayer) and present(old) then focusRoute=old return end
+            end
             remove(old)
             sites[i]=nil
             hidden[i]=true
@@ -440,16 +452,22 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         end
         if timed and not refresh and old and old.id and old.kind==kind and old.show==show
             and old.due==b.vacantUntil and old.owner==b.owner and old.deadline==deadline and old.tick==tick then return end
+        local home=kind=="Operation" and w.hq==i and b.owner==C.player
+        -- Most refreshes are unchanged properties. Check every caption
+        -- input before allocating or spending a legacy text key.
+        local family=kind=="Operation" and show and C.groups[b.owner].label
+        if kind=="Operation" and old and old.kind==kind and old.show==show and old.owner==b.owner
+            and old.home==home and old.place==p.label and old.family==family
+            and (old.id or w.t<(old.retry or 0)) then return end
         local plain="Operation - "..p.label
         local title=if timed then clockTitle(w,i,kind) elseif kind=="Objectives" then "Finish site objectives" else kind.." - "..p.label
-        local home=kind=="Operation" and w.hq==i and b.owner==C.player
         local detail
         if officer then
             local name=if S.displayName then S.displayName(b.head) else b.head.name
             detail=(if highlight then "Pinned lead" else "Intel").." - "..name.." / "..p.label.." / "..C.groups[b.owner].label
             title=intelLabel(detail,plain)
         elseif kind=="Operation" and show then
-            detail=(if home then "Home base - "..p.label else plain).." / "..C.groups[b.owner].label
+            detail=(if home then "Home base - "..p.label else plain).." / "..family
             title=ownerLabel(detail,plain)
         elseif timed and show and fixed and fixed[i]~=false then
             if planned then
@@ -471,9 +489,8 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             return
         end
         if old and old.owner==b.owner and old.kind==kind and old.officer==officer and old.show==show and old.home==home and w.t<(old.retry or math.huge) then
-            if old.id and (old.title~=title or (old.fixed and old.detail~=detail)) then
-                caption(old,title,plain,detail)
-            end
+            local changed=old.id and (old.title~=title or (old.fixed and old.detail~=detail))
+            if not changed or caption(old,title,plain,detail) then old.place,old.family=p.label,family end
             if not job or not old.id or w.t<(old.check or 0) then return end
             old.check=w.t+2
             if present(old) then return end
@@ -502,11 +519,14 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             log("Map icon: "..title.." | labelled="..tostring(row.key~=nil))
         end
         row.officer=officer
+        row.place,row.family=p.label,family
         row.deadline,row.tick=deadline,tick
         row.show=show row.kind=kind row.due=b.vacantUntil row.owner=b.owner row.fallback=fallback row.home=home
         sites[i]=row
     end
-    local function showZone(battle)
+    local function showZone(w)
+        local battle=w and w.war and w.war.site
+        if battle and known and not known(w,battle) then battle=nil end
         -- The red radius belongs only to the active battle. The alert is the site
         -- marker itself, so tracking it never adds a second point marker.
         if zone and zone.site~=battle then
@@ -541,9 +561,24 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         return type(x)=="number" and type(y)=="number" and type(z)=="number"
             and math.abs(x)+math.abs(y)+math.abs(z)<math.huge
     end
-    -- All street events share one anonymous point. Its lifetime is controlled
-    -- by the encounter, independently of sites, route selection and contracts.
+    -- Preserve the approaching party and its announced destination without
+    -- naming a hidden staging site. A new tip can update this same handle.
     local advance
+    local function origin(w,a)
+        if not known or known(w,a.origin) then return C.sites[a.origin].label end
+    end
+    local function approachLabel(a,place)
+        return C.groups[a.attacker].label..(if place then " from "..place else "").." to "..C.sites[a.site].label
+    end
+    local function refreshAdvance(w)
+        local a=w.war
+        if advance.attack~=a then remove(advance) advance=nil return end
+        if not advance.fixed then return end
+        local from=origin(w,a)
+        if advance.from~=from and caption(advance,"Advance party","Turf war",approachLabel(a,from)) then
+            advance.from=from
+        end
+    end
     function m.approach(w,x,y,z)
         local a=w and w.war
         if advance and advance.attack~=a then remove(advance) advance=nil end
@@ -551,13 +586,15 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         if advance and w.t<advance.next then return end
         if advance and not reposition(advance,w.t,x,y,z) then remove(advance) advance=nil end
         if not advance then
-            local detail=C.groups[a.attacker].label.." from "..C.sites[a.origin].label.." to "..C.sites[a.site].label
-            advance=create(x,y,z,"Advance party",badge("War"),"Turf war",#C.sites+32,detail)
+            local from=origin(w,a)
+            advance=create(x,y,z,"Advance party",badge("War"),"Turf war",#C.sites+32,approachLabel(a,from))
             if not advance then return end
-            advance.attack=a advance.check=w.t+1
-        end
+            advance.attack=a advance.from=from advance.check=w.t+1
+        else refreshAdvance(w) end
         advance.next=w.t+.75
     end
+    -- All street events share one anonymous point. Its lifetime is controlled
+    -- by the encounter, independently of sites, route selection and contracts.
     local mystery
     function m.encounter(w,handle,x,y,z)
         if mystery and mystery.handle~=handle then remove(mystery) mystery=nil end
@@ -622,6 +659,26 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         funeral=create(x,y,z,intelLabel(detail,"Funeral"),m.contact(),"Funeral",#C.sites+3+index,detail) or {x=x,y=y,z=z}
         funeral.uid,funeral.checkAt=loss.uid,w.t+2
         funerals[index]=funeral
+    end
+    -- Only a revealed loss can put a service on the map. Reuse the family
+    -- slots and let the simulation check the host, time and feature gates.
+    local tipped={}
+    function m.memorials(w)
+        local losses=w.losses
+        if not (losses and losses[1]) and not next(funerals) then return end
+        table.clear(tipped)
+        if losses then
+            for _,loss in ipairs(losses) do
+                if loss.revealed and loss.owner then tipped[loss.owner]=true end
+            end
+        end
+        if not next(tipped) and not next(funerals) then return end
+        for index,owner in ipairs(C.rivals) do
+            if tipped[owner] then
+                local loss,place=S.memorial(w,owner,nil,nil,true)
+                m.memorial(w,loss,place,index)
+            elseif funerals[index] then m.memorial(w,nil,nil,index) end
+        end
     end
     -- Unlike a site's temporary fighters this marker lives across changes
     -- of territory. Only the actual companion owns it, never a reserve.
@@ -753,16 +810,24 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         end
         contract.source,contract.radius,contract.handle,contract.approximate=source,r,actor,approximate
     end
-    local function restore(w,pin)
-        if not focusX then return end
-        focusX,focusY=nil,nil
-        for i in pairs(hidden) do site(w,i,i==pin) end
+    local function restore(w,pin,full)
+        focusX,focusY,focusRoute=nil,nil,nil
+        -- Only properties beyond a mile are deferred. Release in small
+        -- batches during play, but always fill the entire pause map now.
+        if not next(hidden) then return end
+        local restored=0
+        for i in pairs(hidden) do
+            site(w,i,i==pin)
+            restored+=1
+            if not full and restored>=8 then break end
+        end
     end
     function m.refreshTimers(w,pin)
-        restore(w,pin)
+        restore(w,pin,true)
+        if advance then refreshAdvance(w) end
         -- The player can pause immediately after questioning a source, before
         -- the normal three-site refresh reaches the new or expired lead.
-        showZone(w.war and w.war.site)
+        showZone(w)
         hunt(w,nil,nil,nil,nil,true)
         for i,p in ipairs(C.sites) do
             if p.retired or not w.bases[i] then continue end
@@ -791,10 +856,13 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
             if not waiting then offerAt=w.t+2 return end
             waiting.job,waiting.verify,waiting.look=j,w.t+2,0
         end
-        if w.t>=waiting.verify then waiting.verify=w.t+2 end
+        local verified=w.t>=waiting.verify
+        if verified then waiting.verify=w.t+2 end
         if w.t<waiting.look then return end
         waiting.look=w.t+.25
-        if not selected(waiting) then waiting.pickX=nil waiting.opened=nil return end
+        if not stored(waiting) or (not verified and not present(waiting)) then
+            waiting.pickX=nil waiting.opened=nil return
+        end
         if quiet then waiting.opened=true return end
         if waiting.opened or not x or not y then return end
         if not waiting.pickX then waiting.pickX,waiting.pickY=x,y return end
@@ -804,6 +872,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         end
     end
     function m.update(w,pin,x,y,actor,tx,ty,tz,focus)
+        focusPlayer,focusRoute=nil,nil
         if focus and x and y then
             local started=not focusX
             focusX,focusY=x,y
@@ -817,7 +886,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         local battle=w.war and w.war.site
         local hot=battle or (w.plan and w.plan.site)
         local pending=w.claim and w.claim.site
-        showZone(if battle and known and not known(w,battle) then nil else battle)
+        showZone(w)
         if legacy and legacy~=active then site(w,legacy,legacy==pin) end
         if tracked and tracked~=pin then site(w,tracked,false) end
         if conflict and conflict~=hot then site(w,conflict,conflict==pin) end
@@ -834,13 +903,14 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         -- Spread the initial work over frames and keep a stable reference to each icon.
         for _=1,3 do
             cursor=cursor%#C.sites+1
-            if cursor~=pin and cursor~=active and cursor~=hot and cursor~=pending then site(w,cursor,false) end
+            if cursor~=pin and cursor~=active and cursor~=hot and cursor~=pending
+                and (focusX or not hidden[cursor]) then site(w,cursor,false) end
         end
         tracker:tick()
         checkRoute(w.t,x,y)
     end
     function m.resetSites(keep)
-        focusX,focusY=nil,nil
+        focusX,focusY,focusRoute=nil,nil,nil
         table.clear(hidden)
         for i,row in pairs(sites) do
             if i~=keep then remove(row) sites[i]=nil arrivals[i]=nil end
@@ -910,7 +980,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
         -- a streaming transition. Only the user's explicit GPS action replaces it.
         if active~=false and not manual then return false end
         if active~=true and active~=false then return false,"Could not verify the current waypoint." end
-        if active~=true and selected(row) and query("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")~=false then
+        if active~=true and stored(row) and query("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")~=false then
             if watch and watch.row~=row then releaseRoute() end
             return true
         end
@@ -984,7 +1054,7 @@ local function mapMarkers(vise,Nav,C,log,S,cfg)
     end
     function m.siteGPS(w,i)
         if not C.sites[i] or C.sites[i].retired then return false,"Operation unavailable." end
-        site(w,i,not w.options.sites or tracked==i,nil,true)
+        site(w,i,not w.options.sites or tracked==i or (known and not known(w,i)),nil,true)
         local ok,why=route(sites[i],"Operation",true,w.t)
         if ok then following=nil end
         return ok,why

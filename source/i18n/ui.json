@@ -1,4 +1,8 @@
 {
+ "Fog of war": ["Brouillard de guerre","Niebla de guerra"],
+ "Show all gang sites": ["Voir tous les sites de gangs","Ver todos los sitios de bandas"],
+ "Hide unexplored terrain on the Perpetuity map. Gang site markers are controlled separately.": ["Masquer les zones inexplorées sur la carte de Perpetuity. Les repères des sites de gangs ont leur propre réglage.","Oculta las zonas sin explorar en el mapa de Perpetuity. Los marcadores de bandas se ajustan por separado."],
+ "Show every active site on the Perpetuity map, even in fog. Visits and leader intel still need to be earned.": ["Afficher tous les sites actifs sur la carte de Perpetuity, même dans le brouillard. Il faut toujours visiter les lieux et obtenir des renseignements sur les chefs.","Muestra todos los sitios activos en el mapa de Perpetuity, incluso con niebla. Aún debes visitar los lugares y conseguir información sobre sus líderes."],
  "Sandbox": ["Bac à sable","Modo libre"],
  "Invincible": ["Invincible","Invencible"],
  "Reset": ["Réinitialiser","Restablecer"],
@@ -27,8 +31,6 @@
  "Managers gain Trust four times as fast on paid cycles. Home bonuses still apply. Trust stops at five.": ["Les responsables gagnent quatre fois plus de confiance par cycle payé, jusqu’à cinq. Les bonus du QG restent actifs.","Los encargados ganan confianza cuatro veces más rápido por ciclo pagado, hasta cinco. Se mantienen las bonificaciones de la sede."],
  "Move home anytime": ["Déménagement libre","Mudanza libre"],
  "Skip the 24-hour wait between home moves. Sites in combat or changing hands stay locked.": ["Déplacez le QG sans attendre 24 h. Les sites en combat ou en transition restent indisponibles.","Cambia de sede sin esperar 24 h. Los locales en disputa o en transición siguen bloqueados."],
- "Instant identification": ["Identification rapide","Identificación rápida"],
- "With names enabled, center a visible person in binoculars, a DSLR or a rifle scope to identify them immediately.": ["Avec les noms activés, centrez une personne visible dans les jumelles, le viseur de l’appareil photo ou la lunette pour l’identifier aussitôt.","Con los nombres activados, centra a alguien visible en los prismáticos, la cámara réflex o la mira para identificarlo al instante."],
  "Reset sandbox": ["Réinitialiser les aides","Restablecer ayudas"],
  "Switch off all sandbox assists for this campaign. Earned money, Trust, territory and other progress stay saved.": ["Désactivez toutes ces aides pour cette campagne. Vous conservez argent, confiance, territoires et progrès.","Desactiva todas estas ayudas en esta campaña. Conservas el dinero, la confianza, los territorios y el progreso."],
  "Follow": ["Suivre","Seguir"],
@@ -2555,9 +2557,9 @@
   "Toutes les familles",
   "Todas las familias"
  ],
- "All locations": [
-  "Tous les lieux",
-  "Todos los lugares"
+ "Known sites": [
+  "Sites connus",
+  "Sitios conocidos"
  ],
  "All ranks": [
   "Tous grades",
@@ -8919,9 +8921,9 @@
   "Site suivi",
   "Local marcado"
  ],
- "Tracked sites and disputes always stay on the game map.": [
-  "Les sites suivis et les conflits restent visibles sur la carte.",
-  "Los locales en seguimiento y los conflictos siguen visibles en el mapa."
+ "Controls site icons on GTA's map and radar. Tracked sites and known disputes stay visible.": [
+  "Règle les icônes sur la carte et le radar de GTA. Les sites suivis et les conflits connus restent visibles.",
+  "Controla los iconos en el mapa y el radar de GTA. Los sitios en seguimiento y los conflictos conocidos siguen visibles."
  ],
  "Transfer": [
   "Transfert",

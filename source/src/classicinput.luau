@@ -188,7 +188,7 @@ end
 local function visibleSites(w,S,id)
     local land={}
     for _,i in ipairs(S.command(w,id)) do
-        if S.mapKnown(w,i) then table.insert(land,i) end
+        if S.mapVisible(w,i) then table.insert(land,i) end
     end
     return land
 end
@@ -205,7 +205,7 @@ local function mapInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,deps)
     end
     local function track(site,id)
         local b=site and w.bases[site]
-        if not b or b.owner~=id or not S.mapKnown(w,site) then return end
+        if not b or b.owner~=id or not S.mapVisible(w,site) then return end
         if id~="Vacant" and not b.head.due and not S.located(w,site) then
             local old=w.seek
             w.seek=if old==b.head.uid then nil else b.head.uid
@@ -237,7 +237,7 @@ local function mapInput(ui,w,S,C,journal,rt,dx,dy,enter,padInput,deps)
         return
     end
     if ui.atlas then
-        local a=S.city.overview(w,deps.known)
+        local a=if deps.currentAtlas then deps.currentAtlas() else S.city.overview(w,deps.known)
         if ui.atlas=="sites" then
             if #operations==0 then ui.atlas="owners" return end
             if enter then ui.atlas=nil

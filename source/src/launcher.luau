@@ -4,6 +4,7 @@ return function(vise,log)
     local self={}
     local id,key,owner,clicked
     local retry,reported=0,false
+    local lastPoll,wasReady
     local function invoke(fn,...)
         if type(fn)~="function" then return nil end
         local ok,v,why=pcall(fn,...)
@@ -27,7 +28,15 @@ return function(vise,log)
             key=k
         end
         local n,why=invoke(p.app_add,"InPerpetuity","Perpetuity",key)
-        if type(n)~="number" or n<=0 then pending(why) return end
+        if type(n)~="number" or n<=0 then
+            -- Ordinary tile loss can reuse the icon. Only discard a picture
+            -- rejected by the current registry, never on a full home grid.
+            if why=="not_found" or why=="game ui bridge changed" then
+                invoke(g.picture_release,key)
+                key=nil
+            end
+            pending(why) return
+        end
         id=n reported=false
         log("Phone shortcut registered / "..id)
     end
@@ -37,17 +46,24 @@ return function(vise,log)
         if not p then return end
         if not id and ready and now>=retry then add(g,p,now) end
         if not id then return end
+        -- App launches queue until consumed. Coalesce extra script callbacks
+        -- within 4 ms, but always drain at readiness and clock transitions.
+        if lastPoll and wasReady==ready and now>=lastPoll and now-lastPoll<4 then return end
+        lastPoll,wasReady=now,ready
         local opened,why=invoke(p.app_poll,id)
         if opened==id then
+            lastPoll=nil
             clicked=true
             -- A tile queues its launch. Discard stale launches after the
             -- player leaves the phone or another script occupies the grid.
             local state=invoke(p.screen_state)
             if type(state)=="table" and (state.home_active==false or
-                (state.overlay_token and state.overlay_token~=0 and state.overlay_token~=id)) then return end
+                (state.overlay_token~=id and (state.native_overlay_busy==true or
+                    (state.overlay_token and state.overlay_token~=0)))) then return end
             return true
-        elseif why=="not_found" then
-            id=nil owner=nil retry=now+1000
+        elseif why=="not_found" or why=="game ui bridge changed" then
+            self.finish(false)
+            id=nil lastPoll=nil retry=now+1000
         end
     end
     function self.claim()
@@ -69,7 +85,7 @@ return function(vise,log)
         local g=vise.gameui
         if id and g and g.phone then invoke(g.phone.app_remove,id) end
         if key and g then invoke(g.picture_release,key) end
-        key=nil id=nil
+        key=nil id=nil lastPoll=nil retry=0
     end
     return self
 end

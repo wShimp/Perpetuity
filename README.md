@@ -2,29 +2,36 @@
   <img src="assets/perpetuity.png" alt="Perpetuity" width="360">
 </p>
 
-# Perpetuity 0.7.3 Experimental
+# Perpetuity 0.7.4 Experimental
 
 **An offline Story Mode mod for Grand Theft Auto VI on Windows x64.**
 
 The gunman who escaped your last fight might come back for revenge. He might take his boss’s place. And if you agree to a truce, he could be the one who warns you about a raid.
 Is John Dog the generic NPC behind the e-mails that he seems?
 
-**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.3-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.3-alpha/Perpetuity-0.7.3-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.3-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
+**[Windows installer](https://github.com/wShimp/Perpetuity/releases/download/v0.7.4-alpha/Install-Perpetuity.exe)** | [Offline ZIP](https://github.com/wShimp/Perpetuity/releases/download/v0.7.4-alpha/Perpetuity-0.7.4-Alpha-Windows.zip) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.4-alpha) | [Player guide](GUIDE.md) | [Discord](https://discord.gg/apZ7tyZ4EK)
 
-> **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In your existing Setup, choose **Check for updates**. Let Setup restart before installing the mod update on the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
+> **Experimental build. Expect bugs.** Close the game and runner. Back up your Story saves, the runner’s `scripts\.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` if it exists. In Setup 0.5.14 or later, click **Check for updates**, let Setup restart and install 0.7.4 into the same runner. [Read the migration guide](GUIDE.md#campaign-storage-in-070).
 
-## What’s new in 0.7.3
+## What changed in 0.7.4
+
+- **Menus.** Classic caches its logo. Shuffling contracts spreads the next letter’s handwriting uploads across two frames. People decodes the selected person’s full injury history, keeping each Classic row’s health summary.
+- **Map and radar.** The Perpetuity map has independent settings for fog of war (on by default) and showing all gang sites (off by default). Panning reuses the current territory counts. Distant icons return in batches after expanded radar closes. Opening GTA’s pause map restores the known sites immediately. Battle areas and raid origins respect discovery.
+- **VISE 1.2.6.** The offline kit includes the updated runtime. Setup distinguishes older LMB launcher layouts from newer root installations and recognizes the Bloody native host. Support reports summarize VISE activity and timing samples.
+- **Language and Sandbox.** Campaigns without a saved language can use VISE’s English, French or Spanish setting. Instant identification has been removed. Center a visible person for about two thirds of a second with any supported optic.
+
+## Returning features from 0.7.3
 
 - **Finding the last defenders.** Brief alerts show direction, distance and a floor or interior clue when available. A lost contact switches to **Last seen**. Enemy dots remain on the minimap. Both the hint and attacking NPCs now skip an expensive search through every door in the world.
 - **Combat performance.** Repeated shots reuse bone lookups while reading the current pose at every impact. Guard scans and site arrivals spread work across updates. Offline raid tests saw fewer calls during the busiest updates. In-game frame times still need testing.
-- **[Sandbox](GUIDE.md#play-in-sandbox).** Open F3 → Options → Sandbox in either layout for 11 optional assists covering bodyguards, turf wars, income, Trust, home moves and identification. All start off. Reset switches them off and keeps what happened while they were enabled.
+- **[Sandbox](GUIDE.md#play-in-sandbox).** Open F3 → Options → Sandbox in either layout for 10 optional assists covering bodyguards, turf wars, income, Trust and home moves. All start off. Reset switches them off and keeps what happened while they were enabled.
 
 ## Also in 0.7.2
 
 - **Two bodyguards.** Give each guard separate Wait, Follow, Hold fire or Defensive only orders. They can rejoin after loading, take different passenger seats and respond to carjackings. You can control each passenger’s window and buy suppressors for compatible weapons. [Bodyguard controls](GUIDE.md#bring-a-bodyguard)
 - **Local crash reports.** After a crash or freeze, select the affected runner in Setup and choose **Generate Support Report**. Review the ZIP before sharing it. Nothing uploads automatically. [What the report includes](GUIDE.md#report-a-crash-or-freeze)
 
-## Setup 0.7.3
+## Setup 0.7.4
 
 Select your runner and click **Uninstall**. Setup keeps your Perpetuity saves and local diagnostics by default. **Full uninstall** also deletes that runner’s Perpetuity campaigns, automatic backups and local diagnostics after a second confirmation. Both options leave GTA Story saves, VISE and other mods alone.
 
@@ -87,11 +94,11 @@ Use **Check for updates** in Setup. Existing installations with the optional leg
 
 If you opt into a Setup update from an offline kit, keep using the new copy in `Online Setup`. The offline kit stays intact.
 
-Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.3 offline package includes VISE 1.2.2. **Restore bundled VISE 1.2.2** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
+Standalone Setup downloads the latest official Windows VISE bundle and checks its SHA-256 against GitHub. The 0.7.4 offline package includes VISE 1.2.6. **Restore bundled VISE 1.2.6** returns a verified newer version to the packaged version. Other mods sharing that runner use the same VISE files.
 
 **Already running a trusted copy of VISE?** Select **Perpetuity only (VISE detected)** to leave your loader, VISE files and `vise.ini` untouched. This also works with a custom `xinput1_4.dll`. Setup checks for required files. You’re responsible for verifying the existing loader, compatibility and settings. Choose this option again on future installs.
 
-[Setup, backups and removal](INSTALL.txt) | [SHA-256 checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.3-alpha)
+[Setup, backups and removal](INSTALL.txt) | [Release checksums](SHA256SUMS.txt) | [Release notes](https://github.com/wShimp/Perpetuity/releases/tag/v0.7.4-alpha)
 
 ## Report a bug
 

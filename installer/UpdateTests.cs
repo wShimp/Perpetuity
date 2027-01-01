@@ -160,6 +160,24 @@ internal static class UpdateTests {
             Fixture(darnerDir,"darner-native.exe");
             string lmb=Fixture(local,@"larp-more-better\larp.exe");
             string stale=Fixture(local,@"larp-more-better\bin\larp.exe");
+            var dual=Fixture(local,@"LMB-0.8.1\larp.exe");
+            var gui=Fixture(local,@"LMB-0.8.1\larp-launcher.exe");
+            var actual=Fixture(local,@"LMB-0.8.1\bin\larp.exe");
+            var runtime=Path.GetDirectoryName(actual);
+            var launcher=Path.GetDirectoryName(dual);
+            Assert(Runners.ResolveFile(dual)==launcher,"do not redirect for an unmarked bin");
+            Fixture(runtime,"SDL3.dll");
+            Assert(Runners.ResolveFile(dual)==runtime&&Runners.ResolveFile(gui)==runtime&&
+                Runners.ResolveFile(actual)==runtime,"LMB 0.8.1 picks bin via either launcher");
+            var dualFound=Runners.Detect(local,roam,inner);
+            Assert(dualFound.Contains(runtime)&&!dualFound.Contains(launcher),"show only one live LMB path");
+            Fixture(launcher,"game_scarlett_master.exe");
+            Assert(Runners.ResolveFile(dual)==launcher&&Runners.ResolveFile(actual)==null,"prefer newer LMB root");
+            string bloody=Fixture(local,@"Bloody\files\bin\bloody-game.exe");
+            string bloodyDir=Path.GetDirectoryName(bloody);
+            Assert(Runners.ResolveFile(bloody)==null,"Bloody requires its runtime DLL");
+            Fixture(bloodyDir,"bloody.dll");
+            Assert(Runners.ResolveFile(bloody)==bloodyDir,"resolve Bloody native host");
             string custom=Path.Combine(root,"Custom runners");
             string shared=Fixture(custom,@"foo\source\target\release\victory.exe");
             string release=Fixture(local,@"AmericasLauncher\releases\fork\runtime\bin\JBox.exe");
@@ -184,7 +202,7 @@ internal static class UpdateTests {
                 string dir=Path.GetDirectoryName(file);
                 Assert(found.Contains(dir)&&Runners.ResolveFile(file)==dir,"detect and browse "+file);
             }
-            Assert(found.Count==14,"only expected canonical targets: "+String.Join(", ",found));
+            Assert(found.Count==16&&found.Contains(launcher)&&found.Contains(bloodyDir),"only expected canonical targets: "+String.Join(", ",found));
             Assert(Runners.ResolveFile(unused)==Path.GetDirectoryName(amd),"Macko AMD preference");
             Assert(!found.Contains(outer)&&Runners.ResolveFile(bootstrap)==inner,"Suspect bootstrap redirect");
             Assert(Runners.ResolveFile(alias)==Path.GetDirectoryName(sandwich),"GUI wrapper redirect");

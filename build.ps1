@@ -18,8 +18,8 @@ try {
     # Refresh only our files. The VISE entries stay pinned to official bytes.
     $manifest = Get-Content -Raw installer\Payload.cs
     if($ViseZip){
-        if((Get-FileHash -LiteralPath $ViseZip).Hash -ne '06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd'){
-            throw 'Expected the official VISE 1.2.2 Windows runner bundle.'
+        if((Get-FileHash -LiteralPath $ViseZip).Hash -ne 'c375ef5c80e5476807806f024a486e712086d36af450512ffc001b3a68d5ca62'){
+            throw 'Expected the official VISE 1.2.6 Windows runner bundle.'
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip=[IO.Compression.ZipFile]::OpenRead($ViseZip)
@@ -28,7 +28,7 @@ try {
             if($files.Count -ne 12){throw 'Unexpected VISE manifest.'}
             foreach($file in $files){
                 $rel=$file.Groups[1].Value
-                $entry=$zip.GetEntry('VISE-Runner-Bundle-1.2.2-windows-x64/'+$rel.Replace('\','/'))
+                $entry=$zip.GetEntry('VISE-Runner-Bundle-1.2.6-windows-x64/'+$rel.Replace('\','/'))
                 if(!$entry){throw "Missing VISE component $rel"}
                 $dest=Join-Path "$PSScriptRoot\build\Files\VISE" $rel
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))

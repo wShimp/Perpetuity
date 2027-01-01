@@ -1411,8 +1411,8 @@ local colors={Crew=mint,S4S={1,.46,.73},M7={.99,.62,.26},Kingfishers={.27,.77,1}
 -- Preserve family colors in mixed sentences, including both sides of disputes.
 -- Reuse measured strings and affiliation spans during steady frames.
 -- Bound the caches as names and the campaign clock advance.
-local names,spans,metrics={}, {}, {}
-local parsed,measured=0,0
+local names,spans={}, {}
+local parsed=0
 function Display.useGroups(groups)
     table.clear(spans) parsed=0
     if groups.Crew and groups.Crew.tint then colors.Crew=groups.Crew.tint end
@@ -1447,16 +1447,54 @@ local categories={"All","Gang members","Civilians","Animals","Dead","Rivals"}
 local categoryWidths={65,161,109,107,81,122}
 Display.order={1,3,4,5,6,7}
 -- Same setting IDs as the wall. Put the layout switch next to Gameplay.
-Display.optionOrder={1,23,29,2,3,4,5,6,7,8,13,21,9,25,10,11,12,24,26,27,20,14,15,16,17,28,22,18,19}
+Display.optionOrder={1,23,29,2,30,31,3,4,5,6,7,8,13,21,9,25,10,11,12,24,26,27,20,14,15,16,17,28,22,18,19}
 Display.tabCount=#Display.order
 Display.noticeCount=4
 local portrait,font=shared.classicPortrait,shared.classicFont
 local avatar,avatarScale,sprite={},nil,nil
+-- classicbrand.cjs replays the original pen paths at 2x. Each printable
+-- byte expands to a short run of RGBA pixels. Keep only the canvas after
+-- upload, and use the original paths on hosts without a working canvas.
+local logo
+local function uploadLogo(ui)
+    local data="__CLASSIC_SPANS__"
+    local count=data:byte(1)-33
+    local runs={}
+    for n=0,count-1 do
+        local i=2+n*10
+        local function read(j) return tonumber(data:sub(i+j,i+j+1),16) end
+        runs[string.char(33+n)]=string.rep(string.char(read(0),read(2),read(4),read(6)),read(8))
+    end
+    local pixels=data:sub(count*10+2):gsub(".",runs)
+    if #pixels~=420*212*4 then return false end
+    logo=ui.canvas_create(420,212)
+    return type(logo)=="number" and logo>0 and ui.canvas_update(logo,buffer.fromstring(pixels))
+end
+local function signature(ui,left,top,scale)
+    if logo==false or not (ui.canvas_create and ui.canvas_update and ui.canvas_draw and ui.canvas_destroy) then return false end
+    if logo==nil then
+        local ok,ready=pcall(uploadLogo,ui)
+        if not ok or not ready then
+            if type(logo)=="number" and logo>0 then pcall(ui.canvas_destroy,logo) end
+            logo=false
+            return false
+        end
+    end
+    local ok,shown=pcall(ui.canvas_draw,logo,left,top,210*scale,106*scale)
+    -- A missing draw can be temporary while the overlay switches. A
+    -- rejected handle must not throw again every frame of the session.
+    if not ok then
+        pcall(ui.canvas_destroy,logo)
+        logo=false
+    end
+    return ok and shown
+end
 -- A single RGBA canvas for the original contact silhouette. Reuse it
 -- across tabs and resizes. Older hosts use the same source spans below.
 function Display.release(ui)
     if sprite then pcall(ui.canvas_destroy,sprite) end
-    sprite=nil
+    if logo then pcall(ui.canvas_destroy,logo) end
+    sprite,logo=nil,nil
 end
 local function contactImage(ui,x,y,size)
     if sprite==nil then
@@ -1482,6 +1520,7 @@ local shore,landColor,coastline,landBands=sites.shore,sites.land,sites.coastline
 
 function Display.draw(ui,v,angle)
     if not v.open then return end
+    shared.beginText(ui)
     local sw,sh=ui.viewport_size()
     if sw<320 or sh<200 then return end
     local scale=math.min(sw*.90/1440,sh*.845/900)
@@ -1510,16 +1549,7 @@ function Display.draw(ui,v,angle)
     local function heading(n) return face(n,true) end
     local function width(s,f,literal)
         if not literal then s=translate(s or "") end
-        if not f then return ui.measure_text(s,f)/scale end
-        if measured>=1024 then table.clear(metrics) measured=0 end
-        local row=metrics[f]
-        if not row then row={} metrics[f]=row end
-        local w=row[s]
-        if not w then
-            w=ui.measure_text(s,f)
-            if w>0 then row[s]=w measured+=1 end
-        end
-        return w/scale
+        return shared.surfaceWidth(ui,s,f)/scale
     end
     local function fit(s,span,f)
         if width(s,f,true)<=span then return s end
@@ -1668,7 +1698,7 @@ function Display.draw(ui,v,angle)
     end
     rect(-1,-1,1442,892,rule,32,.78)
     rect(0,0,1440,890,night,31)
-    brand(rect,dot,line,night,white)
+    if not signature(ui,left,top,scale) then brand(rect,dot,line,night,white) end
     local split=if v.naming or v.atlas then nil elseif v.inbox then 490 elseif v.settings then 812 elseif v.inspect then 848
         elseif v.tree then nil else 682
     if split then
@@ -1871,13 +1901,12 @@ function Display.draw(ui,v,angle)
     -- Keep the classic map proportions. Clip shared terrain to the same
     -- revealed runs as Experimental, including the smaller site locator.
     local function terrain(_,x,y,w,h,opacity)
-        if not v.fog then return false end
-        if not ui.draw_image then return true end
-        local runs=personnel.paintMap.runs(v.fog)
+        if not ui.draw_image then return v.fog~=nil end
+        local runs=v.fog and personnel.paintMap.runs(v.fog)
         local ox,oy=left+x*scale,top+y*scale
         local sx,sy=w*scale/304,h*scale/380
         local file="InPerpetuityWalls/terrain.png"
-        if #runs==1 and runs[1][3]==304 and runs[1][4]==380 then
+        if not runs or (#runs==1 and runs[1][3]==304 and runs[1][4]==380) then
             ui.draw_image(file,ox,oy,w*scale,h*scale,1,1,1,opacity)
         elseif ui.push_clip_rect and ui.pop_clip_rect then
             for _,r in ipairs(runs) do

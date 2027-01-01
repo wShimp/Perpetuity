@@ -99,7 +99,7 @@ local Ink={}
 function Ink.bind(ui,front)
     if not (ui.canvas_create and ui.canvas_update and ui.canvas_draw and ui.canvas_destroy) then return end
     local slots={{},{}}
-    local pending,pixels,failed
+    local pending,pixels,failed,covered
     local stamp,wanted,ready
     local function dropStamp()
         if stamp then pcall(ui.canvas_destroy,stamp) end
@@ -125,7 +125,7 @@ function Ink.bind(ui,front)
         end
         dropStamp()
         ready=nil
-        pixels=nil pending=nil
+        pixels=nil pending=nil covered=nil
     end
     local function prepare()
         local item=pending
@@ -142,6 +142,14 @@ function Ink.bind(ui,front)
                 dropStamp()
                 item[k]=ui.canvas_create(W,H)
             end
+            -- A portrait, cursor or other live surface may leave enough
+            -- room for just one sheet. Transfer a compatible spare strip
+            -- instead of giving up on handwriting for the whole visit.
+            local back=slots[2]
+            if not item[k] and #back>0 then
+                item[k]=table.remove(back)
+                back.ready=math.min(back.ready,#back)
+            end
         end
         if not item[k] or not ui.canvas_update(item[k],pixels) then
             failed="upload" pending=nil return
@@ -157,9 +165,11 @@ function Ink.bind(ui,front)
         for k,item in ipairs(slots) do
             local old=item.layout
             if old and old.cache==t.cache and old.height==t.height and old.fontKey==t.fontKey
-                and old.measure==t.measure and item.ready==item.count then
+                and old.measure==t.measure and old.scale==t.scale and not item.unsupported then
                 slots[1],slots[k]=item,slots[1]
-                item.layout=t pending=nil return
+                item.layout=t
+                pending=if item.ready<item.count then item else nil
+                return
             end
         end
         slots[1],slots[2]=slots[2],slots[1]
@@ -175,7 +185,7 @@ function Ink.bind(ui,front)
     -- canvas falls back to the line renderer, without touching gameplay.
     local function stage(part)
         if part==1 and front then
-            local layout=front()
+            local layout,hidden=front()
             -- Keep the line fallback for the rest of this visit. A refused
             -- canvas can recover after leaving Contracts. Drop every stale
             -- handle before arming the next visit, never retry while reading.
@@ -184,6 +194,10 @@ function Ink.bind(ui,front)
                 wanted=nil pending=nil return
             end
             request(layout)
+            -- On the first frame of a shuffle the outgoing page still
+            -- completely covers the incoming ink. Split its four uploads
+            -- over two frames. An open page always gets both jobs in full.
+            covered=hidden and pending and pending.ready==0
         end
         -- Never add a stamp upload to a cold letter. The line version
         -- stays visible until a spare second-stage callback can bake it.
@@ -192,14 +206,14 @@ function Ink.bind(ui,front)
             local ok,value=pcall(prepareStamp)
             if ok and value==true then ready=true else dropStamp() end
         end
-        if pending then prepare() end
+        if pending and not covered then prepare() end
         if pending then prepare() end
     end
     for part=1,2 do
         ui.on_hud(function()
             if not failed or (part==1 and failed=="upload") then
                 local ok=pcall(stage,part)
-                if not ok then failed=true pending=nil end
+                if not ok then failed="upload" pending=nil end
             end
         end)
     end
@@ -209,9 +223,9 @@ function Ink.bind(ui,front)
             if item.layout~=t or item.ready~=item.count then continue end
             local ox,oy=x-W*.5*scale,y-4*scale
             for k=1,item.count do
-                if not ui.canvas_draw(item[k],ox,oy+(k-1)*H*scale,W*scale,H*scale) then
-                    return false
-                end
+                local ok,shown=pcall(ui.canvas_draw,item[k],ox,oy+(k-1)*H*scale,W*scale,H*scale)
+                if not ok then failed="upload" pending=nil return false end
+                if not shown then return false end
             end
             return true
         end

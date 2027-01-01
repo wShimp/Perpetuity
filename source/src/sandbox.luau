@@ -11,7 +11,6 @@ local rows={
     {"sbWages","Waive crew wages","Skip wages on new pay cycles. Signing fees and amounts already due still apply."},
     {"sbTrust","Fast manager Trust","Managers gain Trust four times as fast on paid cycles. Home bonuses still apply. Trust stops at five."},
     {"sbHome","Move home anytime","Skip the 24-hour wait between home moves. Sites in combat or changing hands stay locked."},
-    {"sbOptics","Instant identification","With names enabled, center a visible person in binoculars, a DSLR or a rifle scope to identify them immediately."},
     {false,"Reset sandbox","Switch off all sandbox assists for this campaign. Earned money, Trust, territory and other progress stay saved."},
 }
 B.count=#rows
@@ -29,7 +28,7 @@ function B.view(v,w,ui)
     v.nav="Setting" v.tabs=false v.back="Options"
     v.primary=if v.selected==B.count then "Reset" else "Toggle"
     v.optionError=ui.optionError
-    if ui.sandbox then v.featureGroups={[1]="Bodyguards",[4]="Gang sites",[7]="Crew",[11]="Free roam"} end
+    if ui.sandbox then v.featureGroups={[1]="Bodyguards",[4]="Gang sites",[7]="Crew",[11]="Reset"} end
     v.featureNote="Saved for this campaign. Turning assists off keeps your progress."
     local o=w.options
     for i,r in ipairs(rows) do

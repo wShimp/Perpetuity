@@ -1,6 +1,6 @@
-# Perpetuity 0.7.3 Experimental
+# Perpetuity 0.7.4 Experimental
 
-GTA VI Story Mode · Windows x64 · VISE 1.2.2
+GTA VI Story Mode · Windows x64 · VISE 1.2.6
 
 See INSTALL.txt for setup. This experimental version may have undiscovered bugs. Back up your Story Mode saves, the runner’s `scripts/.data` folder and `%LOCALAPPDATA%\Perpetuity\Runners` together. For testing, use a separate Story slot with **Per save** selected. The game keeps running with the menu open.
 
@@ -36,6 +36,8 @@ In **Options → System → Menu hotkey**, select the binding and press your pre
 
 If VISE stops a menu draw, Perpetuity switches to a standby renderer. If the entire overlay stops, the menu gives controls back within about two seconds while the script is running. Press your menu key to reopen once the overlay is available. Your campaign stays in place.
 
+On first use, a campaign without a saved language follows VISE when it is set to English, French or Spanish. Other languages default to English. Existing choices take priority.
+
 In **Options → System → Language**, press Enter, choose **English**, **Français** or **Español** with Left and Right, then press Enter to apply. Menus, conversations, alerts, news and John Dog’s letters follow the campaign language. Names, older records and text without a translation may still appear in English.
 
 In **Options → System → Check for updates**, press Enter or the controller confirm button to compare your version with the latest public Windows release and preview its notes. You can keep playing while it checks GitHub. If an update is available, close GTA and your runner. In Setup 0.5.14 or later, choose **Check for updates**, approve the Setup update and restart if prompted, then choose the mod update. Setup downloads the files for you.
@@ -50,7 +52,7 @@ The storage plugin keeps up to three sessions per runner, each with up to 64 rec
 
 - **summary.txt** lists available versions, file checks, selected VISE limits and frame generation settings, Windows and hardware details, plus up to three matching Windows errors or hangs from the last seven days.
 - **sessions.txt** shows recorded events in order with UTC times and, when available, the Perpetuity script and line where an error occurred.
-- **activity.txt** summarizes recognized events from the end of the VISE log. It can help even when the recorder was unavailable.
+- **activity.txt** summarizes recognized events from the end of the VISE log. It can show which overlay VISE selected, the last recorded startup stages and samples of slow frames. First-chance exceptions may be handled normally. Their presence alone cannot tell you what caused a crash.
 
 Setup leaves out saves, usernames, file paths, raw logs, configuration files and memory dumps. Nothing uploads automatically. Keeping saves during uninstall keeps the local diagnostics too. Full uninstall clears them for that runner. Delete exported ZIPs yourself when you’re done.
 
@@ -154,13 +156,17 @@ Open **F3 → Options → Sandbox**. In Classic, choose Sandbox below Menu layou
 - **Empty gang sites** — Leave the area and return to skip regular staff and guard dogs. Your roster and home furniture stay intact. Battles, active claims, outstanding objectives, contract characters and bystanders can still appear. Turn this off and revisit to meet a leader for a takeover.
 - **Guaranteed takeovers** — Eligible claims get a 100% roll. Defeat the leader or clear a genuinely vacant post, complete any site objectives and leave the area. The usual handoff still applies.
 - **Crew and income** — Double future gross site income, waive future wages, earn manager Trust four times as fast or move home without waiting 24 hours. Existing debts, signing fees, pending payments and contract rewards stay unchanged.
-- **Instant identification** — With names enabled, center a visible person in binoculars, a DSLR or a rifle scope to identify them immediately.
 
-**Reset sandbox** turns off all eleven assists. Money earned, territory gained, casualties and other campaign changes remain. Use a separate campaign if you want to keep a regular playthrough untouched.
+**Reset sandbox** turns off all ten assists. Money earned, territory gained, casualties and other campaign changes remain. Use a separate campaign if you want to keep a regular playthrough untouched.
 
 ## Read the map
 
-Move over the map to zoom in around the cursor. Your position and known operations share a north-up view. The terrain follows GTA’s fog of war where available. Otherwise, only ground explored during this session is painted. Hover over a family above the key to see its holdings. Point at a site and move to the nearby actions for GPS or site history. Browsing leaves your route alone.
+Move over the map to zoom in around the cursor. Your position and known operations share a north-up view. Hover over a family above the key to see its holdings. Point at a site and move to the nearby actions for GPS or site history. Browsing leaves your route alone.
+
+In **Options**, look under **Display** on the wall or **Gameplay and display** in Classic. Each campaign remembers two independent settings for the Perpetuity map.
+
+- **Fog of war** starts on. Terrain follows GTA’s exploration where available, or your travels this session. Turn it off to see the full terrain.
+- **Show all gang sites** starts off. Turn it on to see and route to every active site, even in fog. Viewing a location leaves visit records and leader intel unchanged. GTA’s own map keeps its usual discovery rules.
 
 **Options → System → Map Key** explains the symbols. Crossed flags mean a turf war. A clock in a gang’s color means its crew is moving in. A yellow question mark inside a search circle belongs to a contract. A white question mark signals a street encounter. Hold **D-pad Down** for nearby sites within one mile. Your route, active objectives and raids remain visible. A new campaign can start with no known sites. Visit an operation in free roam or follow a tip to reveal it. Owned and previously held sites, pending claims and handoffs can also appear. If a familiar map looks empty, check your Story slot and campaign ID before changing any save settings.
 

@@ -91,7 +91,7 @@ do
     local O=crew.wallOptions
     local q={category=1,features=1,pointer={free=true}}
     local settings={}
-    for i=1,28 do settings[i]={"Setting"..i,"Value"..i,"help"} end
+    for i=1,31 do settings[i]={"Setting"..i,"Value"..i,"help"} end
     local function inspect()
         local hits,text,lines={},{},{}
         local pane={settings=settings,selected=q.features or q.option,pointer=q.pointer,editing=q.setting}
@@ -117,9 +117,10 @@ do
         q.pointer.hover="opt:"..(q.features or q.option)
         O.input(q,0,0,false)
         local rows,copy,bars=inspect()
-        assert(not q.atTab and #bars==({18,10,10,7,12})[category])
+        assert(not q.atTab and #bars==({18,12,10,7,11})[category])
         if category==2 then
             assert(rows["opt:23"] and rows["opt:23"].y<rows["opt:2"].y)
+            assert(rows["opt:2"].y<rows["opt:30"].y and rows["opt:30"].y<rows["opt:31"].y and rows["opt:31"].y<rows["opt:3"].y)
             assert(rows["opt:21"] and rows["opt:21"].y>rows["opt:8"].y)
         elseif category==3 then
             assert(not rows["opt:21"] and rows["opt:12"] and rows["opt:20"])
@@ -154,7 +155,7 @@ do
     q.setting={}
     local targets=inspect()
     assert(targets["opt:15"] and targets["opt:16"] and not targets.dec and not targets.inc and not targets.apply)
-print("PASS Options / five tab hover colors / 57 row strokes, tighter value alignment and edit targets")
+print("PASS Options / five tab hover colors / 58 row strokes, tighter value alignment and edit targets")
 end
 
 -- Reading the offer or zooming during completion cannot consume a stamp.

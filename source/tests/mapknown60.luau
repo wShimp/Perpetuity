@@ -27,3 +27,30 @@ local other=S.new(99)
 for i in ipairs(C.sites) do assert(not S.mapKnown(other,i)) end
 assert(S.mapKnown(w,2) and S.mapKnown(w,10) and w.seenSites==",13,14,")
 print("PASS partial discovery / ownership and history / valid tips / pending handoffs / slot isolation")
+local options=require("../src/options")
+local pad={bind=function() return "F3" end}
+for _,campaign in ipairs({other,w}) do
+    options.load(campaign,pad,C)
+    assert(campaign.options.mapFog==true and campaign.options.showAllSites==false)
+end
+local savedVisits=w.seenSites
+local opts=table.clone(w.options)
+for _,id in ipairs({30,31}) do
+    local ui={option=id}
+    local before=w.options
+    options.apply(ui,w,S,{}, {},function() return false end,pad,{})
+    assert(ui.optionError and w.options==before,"failed save must roll back")
+    options.apply(ui,w,S,{}, {},function() return true end,pad,{})
+    assert(not ui.optionError)
+end
+options.load(w,pad,C)
+assert(w.options.mapFog==false and w.options.showAllSites==true)
+assert(w.seenSites==savedVisits and not S.mapKnown(w,3) and not S.located(w,3))
+for i,p in ipairs(C.sites) do
+    assert(S.mapVisible(w,i)==(not p.retired))
+    assert(not S.mapVisible(other,i))
+end
+for k,v in pairs(opts) do
+    if k~="mapFog" and k~="showAllSites" then assert(w.options[k]==v,k) end
+end
+print("PASS original map defaults, option rollback, reload, retired sites and per-campaign visibility")

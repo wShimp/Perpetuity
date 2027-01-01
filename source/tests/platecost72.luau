@@ -54,3 +54,20 @@ ui.measure_text=function(s,f) return measure(s,f) end
 factor=.98 assert(frame()>0)
 assert(frame()>0)
 print("PASS HUD metrics follow font load, text, size, viewport and API changes")
+
+-- A constantly changing label must not flush all unrelated values at once.
+frame()
+frame()
+local peak,total=0,0
+for i=1,1800 do
+    t.name="Passerby "..i
+    local n=frame()
+    total+=n
+    peak=math.max(peak,n)
+end
+print("HUD width calls across 1800 new names / total and worst frame",total,peak)
+assert(peak<=4, "rebuilding a full page of unrelated names")
+-- A new host after several full turns must not inherit the old widths.
+ui.measure_text=function(s,f) return measure(s,f) end
+factor=.93
+assert(frame()>0 and frame()>0 and frame()==0)

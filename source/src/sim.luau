@@ -1397,6 +1397,13 @@ local function campaign(C, cfg)
             or type(b.tasks)=="string" or (w.claim and w.claim.site==i)
             or city.heldByCrew(w,i)
     end
+    -- The F3 map may show locations without granting visits, tips or world blips.
+    function S.mapVisible(w,i)
+        if w.options and w.options.showAllSites then
+            return w.bases[i]~=nil and C.sites[i]~=nil and not C.sites[i].retired
+        end
+        return S.mapKnown(w,i)
+    end
     function S.located(w,i)
         local b=w.bases[i]
         local j=w.job

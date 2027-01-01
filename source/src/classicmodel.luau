@@ -144,7 +144,10 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         ui.ops=math.clamp(pos or 1,1,math.max(1,#operations))
         local selected=operations[ui.ops]
         v.sites=C.sites v.known=deps.known v.owners=deps.owners
-        if rt.x and rt.y then v.mapPlayer={x=rt.x,y=rt.y} v.fog=rt.fog end
+        if rt.x and rt.y then
+            v.mapPlayer={x=rt.x,y=rt.y}
+            if w.options.mapFog~=false then v.fog=rt.fog end
+        end
         if not selected or prior and not pos then
             ui.team=nil ui.siteAction=nil ui.timeline=nil ui.routeWarning=nil
             if not ui.tabs then ui.atlas="owners" end
@@ -158,7 +161,7 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         end
         if selected and ui.siteAction==4 and w.bases[selected].owner=="Vacant" then ui.siteAction=nil end
         if ui.tabs or ui.atlas or not selected then
-            v.atlas=S.city.overview(w,deps.known)
+            v.atlas=if deps.currentAtlas then deps.currentAtlas() else S.city.overview(w,deps.known)
             v.back=if ui.tabs then "Close" elseif ui.atlas=="sites" then "Owners" else "Tabs"
             if not selected then
                 v.foot="No known sites" v.hint="Explore to discover gang sites."
@@ -255,7 +258,7 @@ return function(ui,w,S,C,rt,journal,padInput,deps)
         local f=w.families[id]
         local land={}
         for _,i in ipairs(S.command(w,id)) do
-            if S.mapKnown(w,i) then table.insert(land,i) end
+            if S.mapVisible(w,i) then table.insert(land,i) end
         end
         if not table.find(land,ui.branch) then ui.branch=land[1] ui.treeFocus=false end
         v.kicker=string.format("FAMILY   %02d / %02d",ui.fam,#S.teams)

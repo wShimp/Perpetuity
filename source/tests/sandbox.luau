@@ -9,10 +9,28 @@ local opt,wall=people.options,personnel.wallOptions
 local S=Systems(C,cfg)
 local function no() return false end
 local pad={gate=no,down=no,pressed=no,bind=function() return "F3" end,move=function() return 0,0 end}
+local first=S.new(720)
+local guesses=0
+local host={language=function() guesses+=1 return "es-MX" end}
+opt.load(first,pad,C,host)
+assert(first.options.language=="es" and guesses==1)
+first.options.language="en"
+opt.load(first,pad,C,host)
+assert(first.options.language=="en" and guesses==1,"must respect saved language")
+for _,tag in ipairs({"fr-CA","FR","zh-CN",false}) do
+    first.options={}
+    opt.load(first,pad,C,{language=function() return tag end})
+    assert(first.options.language==(if tag=="fr-CA" or tag=="FR" then "fr" else "en"))
+end
+first.options={}
+opt.load(first,pad,C,{language=function() error("offline") end})
+assert(first.options.language=="en")
+print("PASS language detection, saved preferences, unsupported and unavailable host")
 local w=S.new(721)
-w.options={nameSize=100,easy=true,sbGod="true",sbWin=1}
+w.options={nameSize=100,easy=true,sbOptics=true,sbGod="true",sbWin=1}
 opt.load(w,pad,C)
-local flags={"sbGod","sbAmmo","sbAim","sbWin","sbEmpty","sbClaim","sbIncome","sbWages","sbTrust","sbHome","sbOptics"}
+assert(w.options.sbOptics==nil,"old instant optics settings must be dropped")
+local flags={"sbGod","sbAmmo","sbAim","sbWin","sbEmpty","sbClaim","sbIncome","sbWages","sbTrust","sbHome"}
 local ui={tab=7,category=1,features=1,pointer={free=true,hover="cat:5"},
     progress={row=function()return {"Saving","Per save",""} end},updates={state="Idle"}}
 local saves,fail,updates=0,false,0
@@ -56,9 +74,9 @@ assert(w.options.easy and w.options.nameSize==100)
 fail=true
 local prior=w.options
 assert(click("opt:1").optionError and w.options==prior)
-assert(click("opt:12").optionError and w.options==prior and updates==3)
+assert(click("opt:"..(#flags+1)).optionError and w.options==prior and updates==3)
 fail=false
-assert(not click("opt:12").optionError)
+assert(not click("opt:"..(#flags+1)).optionError)
 for i,k in ipairs(flags) do assert(w.options[k]==nil) end
 assert(w.options.easy and w.options.nameSize==100)
 local other=S.new(725)
@@ -78,7 +96,7 @@ assert(view().sandbox and view().settings[1][2]=="On")
 key("A") assert(not w.options.sbGod and w.options.sbAmmo)
 key("DOWN") key("ENTER") assert(not w.options.sbAmmo and w.options.sbAim)
 key("B") assert(not ui.sandbox and ui.option==29)
-print("PASS Sandbox / 11 switches, rollback, reset, campaign isolation and both input paths")
+print("PASS Sandbox / 10 switches, rollback, reset, campaign isolation and both input paths")
 
 local function holdings(seed)
     local state=S.new(seed)
@@ -195,9 +213,10 @@ local look=content.sight(function(k)
 end,{x=0,y=0,z=0,me=1},no,function()return true end,no,function()return 0,10,0 end,
     {world_to_screen=function()return if center then .5 else .8,.5 end})
 local watcher={subject=function()return true end,closeEnough=function()return true end,sight=function()seen+=1 end}
-local function lens(t,instant) look(watcher,t,150,30,{h=2},true,instant) end
-lens(0,false) assert(seen==0)
-visible=false lens(.1,true) assert(seen==0)
-visible=true center=false lens(.2,true) assert(seen==0)
-center=true lens(.3,true) assert(seen==1)
-print("PASS instant optics preserves aim and line-of-sight checks")
+local function lens(t) look(watcher,t,150,30,{h=2},true,true) end -- obsolete extra arg cannot bypass dwell
+lens(0) assert(seen==0)
+visible=false lens(.1) assert(seen==0)
+visible=true center=false lens(.2) assert(seen==0)
+center=true lens(.3) lens(.5) lens(.7) lens(.94) assert(seen==0)
+lens(.97) assert(seen==1)
+print("PASS optics requires uninterrupted focus even after an upgrade")

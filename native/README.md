@@ -1,6 +1,6 @@
 # Perpetuity native plugin
 
-## PerpetuityStorage.asi in 0.7.3
+## PerpetuityStorage.asi in 0.7.4
 
 The storage plugin uses Windows WinSQLite and VISE's public event ABI. The script still identifies Story saves through VISE or the legacy reader. One database contains the current runner's independent campaigns, shared campaign links, per-slot payment records, history, and settings. The plugin never writes GTA files or edits the old VISE JSON.
 
@@ -34,7 +34,7 @@ Setup preserves an existing combined companion for physical slot identification,
 
 ## Story slot helper
 
-InPerpetuity.asi includes the story slot helper, the DualSense fallback and the payment adapter. Remove the former separate Bank and Slots plugins before installing. It uses the ABI 1.5 event interface to answer a script query on a story load. This version recognizes both the older root-only startup line and VISE 1.2.2's versioned line. It reads the VISE log beside vise_core.dll, counts new title loads since bootstrap and ignores repeated reads of the same load. Keep info logging enabled. The script compares the count with the generation from vise.gameui.save_get. A missing, incomplete or ambiguous result keeps the script waiting. It retries once per second. The plugin has no save writer and does not modify GTA saves. The included build.cmd compiles the combined plugin and runs the offline tests.
+InPerpetuity.asi includes the story slot helper, the DualSense fallback and the payment adapter. Remove the former separate Bank and Slots plugins before installing. It uses the ABI 1.5 event interface to answer a script query on a story load. This version recognizes both the older root-only startup line and VISE 1.2.6's versioned line. It reads the VISE log beside vise_core.dll, counts new title loads since bootstrap and ignores repeated reads of the same load. Keep info logging enabled. The script compares the count with the generation from vise.gameui.save_get. A missing, incomplete or ambiguous result keeps the script waiting. It retries once per second. The plugin has no save writer and does not modify GTA saves. The included build.cmd compiles the combined plugin and runs the offline tests.
 
 When VISE reports no gamepad, the script can request [Windows controller input](https://learn.microsoft.com/en-us/windows/win32/api/joystickapi/ns-joystickapi-joyinfoex) for a standard DualSense (054C/0CE6). With the game in the foreground, the helper reports the D-pad, ×, ○, L1, R1, R3, left stick and right-stick vertical axis to an open menu. GameInput can also request the fallback axes while keeping its own button presses. Active VISE axes take priority. While driving with the menu closed, the helper reports only R3 and D-pad Down for the shortcut. For questioning on foot, it reports only L2 and D-pad Right. Each request expires after 1.1 seconds without a renewal. The helper leaves controller bindings alone.
 
@@ -50,7 +50,7 @@ Build tests use a local fixture. To exercise the public endpoint separately, run
 
 ## InPerpetuityBank
 
-The combined plugin contains the optional Windows x64 story-mode payment adapter. It uses the original VISE 0.5.0 ABI 1.5 headers with VISE 1.2.2 and game build 1.0.2.1. Perpetuity 0.3.0 prefers the VISE bank functions and can use the plugin when those functions are absent. It never submits to both for one payment. Copy only the compiled .asi into the VISE plugins folder. Leave these sources and notices in the distribution. No ViceHook or Kerosene installation is required.
+The combined plugin contains the optional Windows x64 story-mode payment adapter. It uses the original VISE 0.5.0 ABI 1.5 headers with VISE 1.2.6 and game build 1.0.2.1. Perpetuity 0.3.0 prefers the VISE bank functions and can use the plugin when those functions are absent. It never submits to both for one payment. Copy only the compiled .asi into the VISE plugins folder. Leave these sources and notices in the distribution. No ViceHook or Kerosene installation is required.
 
 ## Scope and test status
 

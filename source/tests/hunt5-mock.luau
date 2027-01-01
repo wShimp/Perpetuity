@@ -3110,10 +3110,13 @@ if ...=="layouts" then
             assert(view.settings[23][2]=="Classic")
             tap("DOWN") assert(view.selected==23)
             tap("DOWN") assert(view.selected==29 and view.settings[29][1]=="Sandbox")
-            tap("ENTER") assert(view.sandbox and view.selected==1 and #view.settings==12)
+            tap("ENTER") assert(view.sandbox and view.selected==1 and #view.settings==11 and view.settings[11][1]=="Reset sandbox")
             tap("DOWN") assert(view.selected==2)
             tap("BACKSPACE") assert(view.selected==29 and not view.sandbox)
             tap("DOWN") assert(view.selected==2)
+            tap("DOWN") assert(view.selected==30 and view.settings[30][2]=="On")
+            tap("DOWN") assert(view.selected==31 and view.settings[31][2]=="Off")
+            tap("UP") tap("UP") assert(view.selected==2)
             tap("UP") assert(view.selected==29)
             tap("UP") assert(view.selected==23)
             tap(9) layout("wall")
@@ -3144,6 +3147,21 @@ if ...=="layouts" then
     assert(original[5]==w.options and original[6]==bank and original[7]==w.seq)
     for k,v in pairs(options) do assert(w.options[k]==v,k) end
     print("PASS both F3 layouts, six sections, keyboard, options, shoulders, reopening and unchanged campaign")
+    local visits=w.seenSites
+    for _=1,4 do tap("E") end
+    assert(view.tabs and view.tab==7)
+    tap("ENTER")
+    for _=1,4 do tap("DOWN") end
+    assert(view.selected==30)
+    tap("ENTER") tap("DOWN") tap("ENTER")
+    assert(view.settings[30][2]=="Off" and view.settings[31][2]=="On")
+    assert(store.options.mapFog==false and store.options.showAllSites==true)
+    tap("BACKSPACE")
+    for _=1,3 do tap("Q") end
+    tap("ENTER") layout("classic")
+    assert(view.tab==4 and view.atlas.sites==World.siteCount and not view.fog)
+    assert(w.seenSites==visits)
+    print("PASS Classic toggles save and expose the full map without recording visits")
     return
 end
 local function civilians(x,y,z)

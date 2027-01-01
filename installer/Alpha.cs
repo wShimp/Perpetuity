@@ -15,8 +15,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 [assembly: AssemblyTitle("Perpetuity Setup")]
 [assembly: AssemblyProduct("Perpetuity")]
-[assembly: AssemblyVersion("0.7.3.0")]
-[assembly: AssemblyFileVersion("0.7.3.0")]
+[assembly: AssemblyVersion("0.7.4.0")]
+[assembly: AssemblyFileVersion("0.7.4.0")]
 namespace Perpetuity {
 internal static class Runners {
     internal static readonly StringComparer IC = StringComparer.OrdinalIgnoreCase;
@@ -27,12 +27,12 @@ internal static class Runners {
     // Keep the executable allowlist separate from launcher/folder aliases.
     // A brand folder alone never makes an installation target.
     internal const string Brands=@"larp|larpcity|larpslop|larpsandwich|larpmorebetter|lmb|cnf|cointosser|inevitable|fidelity-hustler|hustler|vodka|tequila|victory|revictory|nvictory|vespera?|jaxe|minixs|minivi|aura|scarlett|thanos|kittygasm|dilih|sousa|gimzzy(?:larp)?|gimmzy(?:larp)?|darner|oceandrive|pengvin|wingvin|flint-vi|bandaid|clancy|ctavi|darlinglucia|fatality|justcity|kestrel-next|kovak|leila|leonida|palmline|port|ravana|revive-runtime|sixmoon|vivid|xcl|whiskey|vice-tay|foxhound|ditto|xmem|vice|vibox|yotikz|dagorhir|off-record|ghostx-engine|shadder-v10-engine|vcrr|jhx|legend|viking-engine|sludgemu|jbox|anachronic";
-    const string Aliases=@"app\.skuza\.vodka|app\.tequila\.launcher|suspect|cgbj|sandbar|slaktarnvi|smoothlarp|whiplash|project.*(kovak|revive)|revive|mandy|hitman-v7|longroad|kilo-nvidia|cool_fox|oldwolf|razda4a|fidelity|coroq|kelvaroq|ryuki|rodrion|jordsplayset|delusion|golden-?hour|j-box|darp|funk|sas|kxr|nerr|sacirema|triple-j|ghostx|shadder|offrecord|classy|unvitect|battlemage|slopsoup|soggybiscot|viking";
+    const string Aliases=@"bloody|app\.skuza\.vodka|app\.tequila\.launcher|suspect|cgbj|sandbar|slaktarnvi|smoothlarp|whiplash|project.*(kovak|revive)|revive|mandy|hitman-v7|longroad|kilo-nvidia|cool_fox|oldwolf|razda4a|fidelity|coroq|kelvaroq|ryuki|rodrion|jordsplayset|delusion|golden-?hour|j-box|darp|funk|sas|kxr|nerr|sacirema|triple-j|ghostx|shadder|offrecord|classy|unvitect|battlemage|slopsoup|soggybiscot|viking";
     static readonly Regex Runner=new Regex(@"^(?:(?:"+Brands+@")(?:[-_. ][a-z0-9_. +()-]+)?|suspect-classic|suspect-native(?:-\d+\.\d+\.\d+(?:[-.][a-z0-9]+)*)?)\.exe$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     static readonly Regex Package=new Regex(@"^(?:"+Brands+"|"+Aliases+")",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     internal const string Hook="vise_kelvaroq_hook.dll";
     static readonly string[] HookApps={"coroq.exe","coroq-engine.exe","kelvaroq.exe","kelvaroq-engine.exe","coroq-launcher.exe","kelvaroq-launcher.exe"};
-    static readonly string[] Children={"bin",@"Larp\bin",@"runtime\bin","engine","runtime","amd","vesper","LARPSLOP","app","game","classic","native",@"native\native","runner","release","diag","fast","dist"};
+    static readonly string[] Children={"bin",@"Larp\bin",@"runtime\bin",@"files\bin","engine","runtime","amd","vesper","LARPSLOP","app","game","classic","native",@"native\native","runner","release","diag","fast","dist"};
     static readonly string[] WrapperDirs={"bin",@"Larp\bin",@"runtime\bin","engine","runtime","amd","vesper","LARPSLOP","target\\release"};
     static bool Wrapper(string name){
         return Match(name,@"^(?:bandaid|ryuki|dilih-stable|gim+m?z+ylarp|golden-?hour|darp|delusion|classy|kxr|nerr|unvitect|yotikz|cnf - inevitable build|larpslop|vibox|anachronic|larpsandwich|leonida larp city|(?:larp|vespera?|funk|jhx|off-record|sas|ghostx|triple-j|jaxe|yotikz|jbox)[ -]?launcher)\.exe$");
@@ -67,6 +67,14 @@ internal static class Runners {
         return Has(root,"darner.exe")&&(Has(inner,"xinput1_4.dll")||
             (Has(inner,"xinput1_4.dll.off")&&!Has(root,"xinput1_4.dll")));
     }
+    // LMB 0.8.1 has an outer launcher and a working bin runtime. Later
+    // builds can retain the same bin copy after moving back to the root.
+    static bool LmbBin(string root){
+        if(!Has(root,"larp-launcher.exe")||Has(root,"game_scarlett_master.exe"))return false;
+        string bin=Path.Combine(root,"bin");
+        return SafeDir(bin)&&Has(bin,"larp.exe")&&
+            (Has(bin,"larp-znver5.exe")||Has(bin,"SDL3.dll")||SafeDir(Path.Combine(bin,"D3D12")));
+    }
     // Macko packages can retain an unused bin next to the launched AMD build.
     static bool UsesAmd(string root){
         var amd=Path.Combine(root,"amd");
@@ -85,6 +93,7 @@ internal static class Runners {
             if(HookHost(path))return new string[0];
             var files=Exes(path);
             var names=files.Where(IsRunner).ToList();
+            if(files.Contains("bloody-game.exe",IC)&&Has(path,"bloody.dll"))names.Add("bloody-game.exe");
             var parent=Directory.GetParent(path);
             if(UsesAmd(path)||(parent!=null&&IC.Equals(Path.GetFileName(path),"bin")&&UsesAmd(parent.FullName)))return new string[0];
             if(parent!=null&&IC.Equals(Path.GetFileName(path),"native")){
@@ -96,9 +105,10 @@ internal static class Runners {
             }
             if(names.Any(Suspect)&&NativeMarker(Path.Combine(path,"native")))names.RemoveAll(Suspect);
             if(names.Any(Suspect)&&!NativeMarker(path))names.RemoveAll(Suspect);
+            if(LmbBin(path))names.RemoveAll(n=>n.StartsWith("larp",StringComparison.OrdinalIgnoreCase));
             if(DarnerInner(path))names.RemoveAll(n=>IC.Equals(n,"darner.exe"));
-            if(IC.Equals(Path.GetFileName(path),"bin")&&parent!=null&&Has(parent.FullName,"larp.exe")&&
-                (Has(parent.FullName,"larp_runtime.dll")||Has(parent.FullName,"larp-manifest.json")||
+            if(IC.Equals(Path.GetFileName(path),"bin")&&parent!=null&&Has(parent.FullName,"larp.exe")&&!LmbBin(parent.FullName)&&
+                (Has(parent.FullName,"larp-launcher.exe")||Has(parent.FullName,"larp_runtime.dll")||Has(parent.FullName,"larp-manifest.json")||
                  Match(parent.Name,@"^(lmb|larp[- ]?more[- ]?better)")))names.RemoveAll(n=>n.StartsWith("larp",StringComparison.OrdinalIgnoreCase));
             if(files.Any(Wrapper)&&WrapperDirs.Any(d=>Directory.Exists(Path.Combine(path,d))&&
                 SafeDir(Path.Combine(path,d))&&Exes(Path.Combine(path,d)).Any(IsRunner)))names.RemoveAll(Wrapper);
@@ -116,6 +126,10 @@ internal static class Runners {
             if(IsRunner(name)){
                 var root=IC.Equals(Path.GetFileName(dir),"bin")?Path.GetDirectoryName(dir):dir;
                 if(root!=null&&UsesAmd(root))return Path.Combine(root,"amd");
+            }
+            if((IC.Equals(name,"larp.exe")||IC.Equals(name,"larp-launcher.exe")||IC.Equals(name,"larp-znver5.exe"))&&LmbBin(dir)){
+                var bin=Path.Combine(dir,"bin");
+                return Names(bin).Contains("larp.exe",IC)?bin:null;
             }
             if(HookApps.Contains(name,IC)){
                 string root=Match(Path.GetFileName(dir),"^(native|bin)$")?Path.GetDirectoryName(dir):dir;
@@ -377,7 +391,7 @@ internal sealed class Setup {
     internal bool AnyOld,Ini,UpgradeVise;
     internal string Backup;
     internal const string Catalog="VISE-compatible.txt";
-    internal const string Baseline="1.2.2";
+    internal const string Baseline="1.2.6";
     internal const string StoragePlugin=@"plugins\PerpetuityStorage.asi";
     internal const string StoragePayload=@"Files\Perpetuity\"+StoragePlugin;
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
@@ -414,6 +428,8 @@ internal sealed class Setup {
         "64b984a2b2b61f8e3e0c41c59ec15956e90f31208f54f7c1a1be9ae9f6a2af8b", // 1.1.0
         "b26fb5df56d35c38af281c42e384cd2d997f94ba53ad223769e4350432fb04d1", // 1.2.0
         "80b763d60d556db8bf421a4198e372ff7088f6d4533c26da0041547df837a262", // 1.2.1
+        "02c46929388a640081b5f0d74c5aff0401fd8e331aa876c33f46c4ec20d14a60", // 1.2.2
+        "36fe76529ec4c9fe9b7e860221f28f425bdd757c742f917d308218db3eae161b", // 1.2.5
     };
     bool previousRuntime;
     void CheckPreviousRuntime(){
@@ -484,7 +500,7 @@ internal sealed class Setup {
         if(Hash(before)==Hash(after))return;
         Changes.Add(new Item{Rel=rel,Before=before,After=after});
     }
-    internal static readonly Version Bundled=new Version("0.7.3");
+    internal static readonly Version Bundled=new Version("0.7.4");
     // Presence is sufficient only for leaving the entire shared runtime alone.
     // Never treat this as permission to upgrade or replace a loader.
     internal static string MissingVise(string root){
@@ -767,7 +783,7 @@ internal sealed class Window : Form {
         };
         summary=Copy("",33,404,669,74,17,Mint,true);
         runtimeChoice=new ComboBox{Left=35,Top=486,Width=665,Font=Face(16,false),DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="VISE version"};
-        runtimeChoice.Items.AddRange(new object[]{"Latest official VISE (download automatically)","Bundled VISE 1.2.2 / keep a verified newer version","Restore bundled VISE 1.2.2",Required});
+        runtimeChoice.Items.AddRange(new object[]{"Latest official VISE (download automatically)","Bundled VISE 1.2.6 / keep a verified newer version","Restore bundled VISE 1.2.6",Required});
         runtimeChoice.SelectedIndex=local?1:0;
         runtimeChoice.SelectedIndexChanged+=delegate{Preview();};
         Controls.Add(runtimeChoice);
@@ -1161,7 +1177,7 @@ internal sealed class Window : Form {
                 action.Text=hook?"Repair VISE-Hook in VISE Manager first.":"Select bundled VISE to repair verified files, or restore your existing VISE first.";
                 return;
             }
-            if(modOnly)action.Text="Existing VISE files and vise.ini stay unchanged. Built for VISE 1.2.2.";
+            if(modOnly)action.Text="Existing VISE files and vise.ini stay unchanged. Built for VISE 1.2.6.";
             else if(missing==null)action.Text="Already have working VISE? Choose Perpetuity only to keep it unchanged.";
             string installed=current==null?"No version detected.":"Installed   /   "+current;
             if(latest!=null&&(current==null||latest.Number>=current)&&(!local||latest.Number>Setup.Bundled)){
@@ -1272,7 +1288,7 @@ internal sealed class Window : Form {
             if(plan.RestoreReader && MessageBox.Show(this,
                 "This runner used an older Perpetuity slot reader. Setup verified its saved copy against a released version. Restore InPerpetuity.asi with the mod so it can recognize your original campaigns?",
                 "Restore legacy slot reader?",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-            string warning="Shared files match an official VISE release. Back up your saves before playtesting. Restore bundled VISE selects 1.2.2.";
+            string warning="Shared files match an official VISE release. Back up your saves before playtesting. Restore bundled VISE selects 1.2.6.";
             if(plan.Changes.Count>0&&plan.VersionNumber==Setup.Bundled&&MessageBox.Show(this,
                 "Perpetuity "+Setup.Bundled+" is experimental. You may encounter bugs we haven't found yet.\r\n\r\n"+
                 "Setup includes PerpetuityStorage.asi for local SQLite campaigns. Back up your Story Mode saves, the runner's scripts\\.data folder and any existing campaign folder below. Keep the same runner path when updating.\r\n\r\n"+Setup.CampaignFolder(folder)+"\r\n\r\nContinue with the experimental build?",

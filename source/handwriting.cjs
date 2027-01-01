@@ -44,5 +44,5 @@ for(const bold of [false,true]){
 out.push('}','')
 const text=out.join('\n')
 console.log('Handwriting bytes',Buffer.byteLength(text))
-if(Buffer.byteLength(text)>262144) throw Error('VISE handwriting limit')
+if(Buffer.byteLength(text)>1024*1024) throw Error('VISE handwriting limit')
 fs.writeFileSync(path.join(__dirname,'src','handwriting.luau'),text)

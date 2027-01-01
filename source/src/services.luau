@@ -356,4 +356,27 @@ function service.positions()
     end
     return p
 end
+-- Only the selected person has a dossier. Classic also shows the last
+-- outcome on each row, but never needs the other recorded poses.
+function service.decoratePeople(v,w,S,C,crew,journal,people,news,figure,classic)
+    for i,p in ipairs(v.people) do
+        local hire=p.owner==crew and S.crew.find(w,p.uid)
+        if i==v.selected and p.role=="Contract target" then p.life=S.hunts.life(p.name) end
+        p.name=S.displayName(hire or p)
+        if i~=v.selected and not classic then continue end
+        p.group=if C.groups[p.owner] then C.groups[p.owner].label else p.owner
+        p.age=if w.t-p.t<60 then "Just now" else math.floor((w.t-p.t)/60).." min ago"
+        local record=journal:detail(p.uid)
+        if i~=v.selected then
+            if record and record.outcome then p.report={outcome=record.outcome} end
+            continue
+        end
+        p.report=figure.details(record,figure.subject(p))
+        if not p.report and people.poses[p.uid] then p.report={pose=people.poses[p.uid]} end
+        p.waiting=people.injury(p.uid)
+        p.sighting=news and news.notes(p.uid)
+        p.where=if C.sites[p.site] then (if S.mapKnown(w,p.site) then C.sites[p.site].label else "Location unknown")
+            elseif p.sighting and p.status=="Seen" then p.sighting.where else "Street"
+    end
+end
 return service

@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -121,14 +122,26 @@ internal static class SupportReport {
     static FileStream Open(string root,string rel){
         return new FileStream(Setup.Target(root,rel),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
     }
-    static string Fingerprint(string root,string rel,CancellationToken cancellation){
+    static string Fingerprint(string root,string rel,byte[] buffer,CancellationToken cancellation){
         return Optional(delegate{
             using(var f=Open(root,rel)){
                 long size=f.Length;
                 if(size==0||size>(rel.EndsWith(".luau")?1024*1024:16*1024*1024))return null;
-                cancellation.ThrowIfCancellationRequested();
-                byte[] data=Snapshot(f,(int)size,false);
-                return data.Length==size&&f.Length==size?Setup.Hash(data):null;
+                // Bound reads to the size we observed, even during a concurrent
+                // update. Reuse one small buffer across the entire manifest.
+                using(var hash=SHA256.Create()){
+                    long remaining=size;
+                    while(remaining>0){
+                        cancellation.ThrowIfCancellationRequested();
+                        int n=f.Read(buffer,0,(int)Math.Min(remaining,buffer.Length));
+                        if(n==0)return null;
+                        hash.TransformBlock(buffer,0,n,null,0);
+                        remaining-=n;
+                    }
+                    if(f.Length!=size)return null;
+                    hash.TransformFinalBlock(buffer,0,0);
+                    return BitConverter.ToString(hash.Hash).Replace("-","").ToLowerInvariant();
+                }
             }
         },null);
     }
@@ -138,6 +151,8 @@ internal static class SupportReport {
         foreach(string file in SupportSystem.Targets(root)){
             string name=Path.GetFileName(file).ToLowerInvariant();
             if(name=="game_scarlett_master.exe"){rows.Add("Scarlett host");continue;}
+            // Targets only includes this host when Setup finds its sibling DLL.
+            if(name=="bloody-game.exe"){rows.Add("Bloody");continue;}
             if(!Runners.IsRunner(name)||Runners.Link(file))continue;
             Match m=Family.Match(name);
             if(!m.Success)continue;
@@ -168,13 +183,14 @@ internal static class SupportReport {
         int match=0,missing=0,viseMatch=0,viseTotal=0;
         string plugin="missing or unreadable";
         var binaries=new string[3];
+        var buffer=new byte[64*1024];
         for(int i=0;i<Payload.Files.GetLength(0);i++){
             cancellation.ThrowIfCancellationRequested();
             string path=Payload.Files[i,0];
             bool runtime=path.StartsWith(Vise,StringComparison.Ordinal);
             if(!runtime&&path!=Setup.StoragePayload&&!(path.StartsWith(Mod,StringComparison.Ordinal)&&path.EndsWith(".luau")))continue;
             string rel=path.Substring(runtime?Vise.Length:Mod.Length);
-            string hash=Fingerprint(root,rel,cancellation);
+            string hash=Fingerprint(root,rel,buffer,cancellation);
             bool same=hash==Payload.Files[i,1];
             if(runtime){
                 viseTotal++;
@@ -344,9 +360,122 @@ internal static class SupportReport {
         if(!frame.Success||!ScriptNames.Contains(frame.Groups[1].Value))return null;
         return frame.Groups[1].Value+".luau:"+frame.Groups[2].Value;
     }
+
+    // VISE 1.2.5+ writes first-chance exceptions from a vectored handler.
+    // These can be handled by the runner even if the log says "unhandled".
+    // Only translate known codes and stages. Never export an address or module.
+    static readonly HashSet<string> Stages=new HashSet<string>(StringComparer.Ordinal){
+        "bootstrap","waiting-for-game-image","image-matched","early-plugins","native-discovery",
+        "game-ui-hooks","package-scan","plugin-load","luau-watch"
+    };
+    static readonly Dictionary<string,string> Exceptions=new Dictionary<string,string>(StringComparer.Ordinal){
+        {"80000002","misalignment"},{"C0000005","access violation"},{"C0000006","in-page error"},
+        {"C000001D","illegal instruction"},{"C0000025","noncontinuable exception"},
+        {"C000008C","array bounds"},{"C000008E","float division by zero"},{"C0000090","invalid float operation"},
+        {"C0000091","float overflow"},{"C0000093","float underflow"},{"C0000094","integer division by zero"},
+        {"C0000095","integer overflow"},{"C0000096","privileged instruction"},{"C00000FD","stack overflow"}
+    };
+    static readonly Regex Fault=new Regex(@"\A\[ERROR\] vise_core: unhandled exception 0x([A-F0-9]{8}) at 0x[A-F0-9]{1,16}"+
+        @"(?: \([^\r\n]{1,780}\+0x[A-F0-9]{1,16}\))?(?: (?:reading|writing) 0x[A-F0-9]{1,16})?(?: \[stage: ([a-z-]{1,24})\])?\z");
+
+    // Only aggregate complete, rate-limited Perpetuity samples. Subtimes in
+    // parentheses already contribute to their parent and must not be added.
+    const string Info="[INFO] [Perpetuity] ", Time=@"[0-9]{1,7}\.[0-9]", Ms="("+Time+")";
+    // VISE includes other plugins in this total. Their arbitrary names are private.
+    static readonly Regex Hitch=new Regex(@"\A\[(?:WARN|INFO)\] perf hitch: severe ([0-9]{5,10})us(?: top .{1,358} [0-9]{1,10}us)?\z");
+    static readonly Regex Slow=new Regex(@"\ASlow tick "+Ms+@" ms / (load|campaign|population|site|world)\z");
+    static readonly Regex Combat=new Regex(@"\ACombat frame ms / target "+Ms+" / labels "+Ms+@"\z");
+    static readonly Regex World=new Regex(@"\AWorld slow update ms / total "+Ms+" / pre "+Ms+@" \(target "+Time+" escort "+Time+
+        @"\) / models "+Ms+" / scene "+Ms+@" \(stream "+Time+@"\) / people "+Ms+@" \(scan "+Time+@"\) / map "+Ms+
+        " / UI and save "+Ms+@" \(autosave "+Time+" labels "+Time+@"\)\z");
+    static readonly string[] Phases={"pre","models","scene","people","map","UI and save"};
+    sealed class Timing {
+        public int Count {get;private set;}
+        decimal peak;
+        string phase;
+        public void Add(decimal duration,string part){
+            Count++;
+            if(Count==1||duration>peak){peak=duration;phase=part;}
+        }
+        public void Write(StringBuilder text,string label){
+            if(Count==0)return;
+            string bucket=peak<10?"under 10":peak<20?"10 to <20":peak<50?"20 to <50":peak<100?"50 to <100":"100+";
+            text.AppendLine(String.Format(Inv,"{0}: {1}, peak {2} ms ({3})",label,Count,bucket,phase));
+        }
+    }
+    sealed class LogSample {
+        readonly Timing tick=new Timing(),combat=new Timing(),world=new Timing(),host=new Timing();
+        int exceptions;
+        string stage;
+        static decimal Read(Match m,int index){return Decimal.Parse(m.Groups[index].Value,Inv);}
+        public string Observe(string line){
+            if(line.Length<5||line.Length>2048)return null;
+            if(line.StartsWith("[STAGE] ",StringComparison.Ordinal)){
+                string value=line.Substring(8);
+                if(Stages.Contains(value))stage=value;
+                return null;
+            }
+            if(line.StartsWith("[ERROR] vise_core: unhandled exception",StringComparison.Ordinal)){
+                Match m=Fault.Match(line);
+                string name;
+                if(!m.Success||!Exceptions.TryGetValue(m.Groups[1].Value,out name))return null;
+                exceptions++;
+                string when=m.Groups[2].Value;
+                return "VISE exception 0x"+m.Groups[1].Value+" ("+name+")"+(Stages.Contains(when)?" during "+when:"");
+            }
+            if(line.StartsWith("[WARN] perf hitch:",StringComparison.Ordinal)||line.StartsWith("[INFO] perf hitch:",StringComparison.Ordinal)){
+                Match m=Hitch.Match(line);
+                if(m.Success)host.Add(Read(m,1)/1000m,"all tracked VISE scopes");
+                return null;
+            }
+            if(line.StartsWith(Info,StringComparison.Ordinal)){
+                string body=line.Substring(Info.Length);
+                Match m=Slow.Match(body);
+                if(m.Success){
+                    tick.Add(Read(m,1),m.Groups[2].Value);
+                    return "Slow update tick";
+                }
+                m=Combat.Match(body);
+                if(m.Success){
+                    decimal target=Read(m,1),labels=Read(m,2);
+                    combat.Add(target+labels,target>labels?"target":labels>target?"labels":"tie");
+                    return null;
+                }
+                m=World.Match(body);
+                if(m.Success){
+                    int largest=0;
+                    for(int i=1;i<Phases.Length;i++)if(Read(m,i+2)>Read(m,largest+2))largest=i;
+                    world.Add(Read(m,1),Phases[largest]);
+                    return null;
+                }
+            }
+            return Classify(line);
+        }
+        public void Write(StringBuilder text){
+            if(stage!=null)text.AppendLine("Last recognized VISE stage marker: "+stage);
+            if(exceptions>0){
+                text.AppendLine("First-chance exception lines: "+exceptions.ToString(Inv));
+                text.AppendLine("The runner can handle these exceptions. They do not establish a crash or identify its cause.");
+            }
+            if(host.Count+tick.Count+combat.Count+world.Count==0)return;
+            text.AppendLine("Timings are rate-limited samples. Groups can overlap. Perpetuity peaks name the tick phase or largest component.");
+            host.Write(text,"VISE hitch reports");
+            tick.Write(text,"Slow ticks");
+            combat.Write(text,"Combat frames");
+            world.Write(text,"World updates");
+        }
+    }
     // Classify locally. Do not pass arbitrary source excerpts through a redactor.
     static string Classify(string line){
-        if(line.Length<5||line.Length>2048)return null;
+        // This records the route selected by the host. A selected route does
+        // not prove a frame was rendered or that VISE Menu was installed.
+        switch(line){
+            case "[INFO] DX12 ImGui overlay installed (Insert toggle yielded to vise-menu.asi)":
+            case "[INFO] DX12 ImGui overlay installed (toggle: Insert)": return "VISE selected the in-game DX12 overlay";
+            case "[INFO] External HUD fallback active: vise.ui and native HUD callbacks will render through VISE Menu's external D3D11 overlay":
+                return "VISE selected the external D3D11 overlay (requires VISE Menu)";
+            case "[WARN] failed to spawn DX12 ImGui overlay installer":return "VISE could not start the DX12 overlay installer";
+        }
         const string stamp="[Perpetuity] ";
         int tag=line.IndexOf(stamp,StringComparison.Ordinal);
         if(tag>=0){
@@ -413,12 +542,13 @@ internal static class SupportReport {
                 }
             }
             var messages=new Queue<string>();
+            var sample=new LogSample();
             string previous=null;
             using(var sr=new StringReader(content)){
                 string line;
                 while((line=sr.ReadLine())!=null){
                     cancellation.ThrowIfCancellationRequested();
-                    string item=Classify(line);
+                    string item=sample.Observe(line);
                     if(item==null||item==previous)continue;
                     if(messages.Count==64)messages.Dequeue();
                     messages.Enqueue(item);
@@ -427,9 +557,10 @@ internal static class SupportReport {
             }
             var report=new StringBuilder();
             report.AppendLine("Selected activity from the end of vise.log (up to 256 KiB).");
-            report.AppendLine("Events are in log order. Repeated entries are collapsed. Raw log messages are excluded.");
             report.AppendLine("The log may span sessions. Runtime limits can affect multiple scripts.");
-            if(messages.Count==0)report.AppendLine("No recognized events.");
+            sample.Write(report);
+            report.AppendLine().AppendLine("Events are in log order. Repeated entries are collapsed. Raw log messages are excluded.");
+            if(messages.Count==0)report.AppendLine("No other recognized events.");
             foreach(string item in messages)report.AppendLine(item);
             return report.ToString();
         },"No readable vise.log. See sessions.txt for recorded activity.");

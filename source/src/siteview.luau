@@ -220,12 +220,13 @@ end
 function M.requestedSite(request,ui,w,S,operations)
     if not request or not ui.open or ui.tab~=4 or ui.tabs then return end
     if type(request)=="number" then
+        if not S.mapVisible(w,request) then return end
         local cam=ui.explore
-        if cam and (cam.selected~=request or not S.mapKnown(w,request)
+        if cam and (cam.selected~=request
             or w.bases[request].owner~=cam.owner) then return end
         if not ui.fam and operations[ui.ops]==request then return request end
     elseif ui.fam and not ui.treeFocus and S.teams[ui.fam]==request.owner and ui.familySite==request.id then
-        if w.bases[request.id].owner==request.owner then return request.id end
+        if S.mapVisible(w,request.id) and w.bases[request.id].owner==request.owner then return request.id end
     end
 end
 

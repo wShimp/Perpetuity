@@ -6,7 +6,7 @@
 namespace diagnostics {
 using namespace saves;
 constexpr string_view event="inperpetuity.diagnostics";
-constexpr string_view header="PPT1 0.7.3\n";
+constexpr string_view header="PPT1 0.7.4\n";
 constexpr auto version=header.substr(5,header.size()-6);
 constexpr size_t recordSize=28;
 constexpr unsigned capacity=64;

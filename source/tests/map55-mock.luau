@@ -2648,7 +2648,9 @@ local function countMarkers()
 end
 local direct=0
 local walkers=0
+local fogQueries=0
 local function native(name,sig,...)
+    if name=="MAP::_IS_LOCATION_REVEALED_IN_FOW_AREA" then fogQueries+=1 return false end
     local a,b,c,d,e,f,g=...
     local h=entities[a]
     if name=="0x6A8DA5B50C5DE432" or name=="0xACD84A9C13C36472" then
@@ -3262,6 +3264,7 @@ zoomHere()
 assert(view.explore and view.explore.z==1 and view.atlas.sites==World.siteCount)
 assert(view.mapPlayer and type(view.mapPlayer.x)=="number" and type(view.mapPlayer.y)=="number","player position on map")
 local cursor=view.explore
+local initialCounts,initialAtlas=view.atlas.counts,view.atlas
 local bx,by=cursor.left,cursor.top
 tap("RIGHT")
 assert(view.mapSite and cursor.left==bx and cursor.top==by)
@@ -3272,6 +3275,14 @@ tap("PLUS") assert(cursor.z==2)
 tap("ADD") tap("PLUS") tap("PLUS") assert(cursor.z==8)
 tap("MINUS") tap("SUBTRACT") assert(cursor.z==2)
 tap("MINUS") assert(cursor.z==1)
+assert(view.atlas~=initialAtlas and view.atlas.counts==initialCounts,"panning must reuse counts without retaining cursor state")
+local before=view.atlas
+local savedCounts=w.turfCounts
+w.turfCounts=string.rep("1,",#w.bases)
+advance(12)
+assert(view.atlas.counts~=before.counts and view.atlas.moves[1]==1,"transfer counts must refresh even when ownership is the same")
+w.turfCounts=savedCounts
+advance(12)
 local function point(i)
     cursor.family=nil cursor.away=nil
     cursor.x,cursor.y=projection.project(World.sites[i])
@@ -3569,4 +3580,52 @@ do
     advance(1)
     assert(w.world==world+3)
     print("PASS wall holds campaign, job and payday / zero-dt UI / resume without catch-up")
+end
+
+-- Drive the packaged wall through all four display combinations. No visits,
+-- officer tips or ambient radar blips should be granted by browsing.
+do
+    local function display()
+        tap("F3") overview() tap("DOWN") zoomHere() tap("RIGHT")
+        assert(view.category==2 and view.settings[30][1]=="Fog of war" and view.settings[31][1]=="Show all gang sites")
+    end
+    local function change(id)
+        assert(aimAt("opt:"..id))
+        advance(2) tap("LMB")
+        assert(view.selected==id)
+    end
+    local function openMap()
+        tap("F3") tap("F3") overview() tap("LEFT") tap("DOWN") zoomHere()
+        cursor=view.explore
+    end
+    local unseen=4
+    local beforeSeen=w.seenSites
+    assert(not S.mapKnown(w,unseen) and not S.located(w,unseen))
+    display()
+    assert(view.settings[30][2]=="On" and view.settings[31][2]=="Off" and fogQueries>0)
+    change(30)
+    local idle=fogQueries
+    openMap()
+    assert(not view.fog and not view.known[unseen] and view.atlas.sites==2)
+    tap("F3")
+    display() change(31)
+    openMap()
+    assert(not view.fog and fogQueries==idle and view.atlas.sites==World.siteCount)
+    point(unseen)
+    assert(not S.mapKnown(w,unseen) and not S.located(w,unseen))
+    tap("F3")
+    display() change(30)
+    openMap()
+    assert(view.fog and fogQueries>idle and view.known[unseen] and view.atlas.sites==World.siteCount)
+    point(unseen)
+    local n=gpsCalls
+    tap("ENTER") tap("ENTER") advance(18)
+    local dest=World.sites[unseen]
+    local at=blips[selectedIcon]
+    assert(not view.open and gpsCalls==n+1 and at and at.x==dest.x and at.y==dest.y,"route to unvisited site dropped")
+    display() change(31)
+    openMap()
+    assert(view.fog and not view.known[unseen] and view.atlas.sites==2)
+    assert(w.seenSites==beforeSeen and not S.mapKnown(w,unseen) and not S.located(w,unseen))
+    print("PASS F3 map toggles, independent fog queries, unvisited GPS and discovery isolation")
 end

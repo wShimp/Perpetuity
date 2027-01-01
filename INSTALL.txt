@@ -1,4 +1,4 @@
-PERPETUITY   /   0.7.3 EXPERIMENTAL
+PERPETUITY   /   0.7.4 EXPERIMENTAL
 GTA VI Story Mode   /   Windows x64   /   Game build 1.0.2.1
 
 Expect bugs. The new SQLite campaign system needs testing in game.
@@ -12,12 +12,12 @@ QUICK INSTALL AND UPDATES
    scripts\.data folder and any existing %LOCALAPPDATA%\Perpetuity\Runners
    folder together. Check other mods sharing VISE.
 
-2. Already have Setup 0.5.14 or later? Use that copy and go to step 3.
+2. If you have Setup 0.5.14 or later, use that copy and go to step 3.
    Setup downloads the new installer and mod for you.
 
    For the offline ZIP, choose Extract All. Run Install Perpetuity.exe
    beside the Files folder. Older installers may reject the new scripts.
-   Select your runner and bundled VISE 1.2.2, then click Install or Update.
+   Select your runner and bundled VISE 1.2.6, then click Install or Update.
    This works offline. Skip to step 4.
 
    For a first online install or Setup older than 0.5.14, get Setup from
@@ -75,7 +75,7 @@ the new EXE goes into Online Setup beside the original Files folder.
 Use that EXE for future online updates. If verification or restart fails,
 get a fresh standalone copy from the release page. Keep antivirus enabled.
 
-The ZIP includes the Perpetuity mod and the VISE 1.2.2 components it uses.
+The ZIP includes the Perpetuity mod and the VISE 1.2.6 components it uses.
 It works offline. You supply the game and a compatible runner. You don't
 need to install VISE Trainer, ViceHook, TrueKeys or Kerosene separately.
 The setup app uses the Windows .NET Framework 4.8 and is unsigned.
@@ -141,8 +141,15 @@ Suspect Classic and Native
   For a moved installation, Setup follows the location in home.txt.
 
 Larp More Better
-  %LOCALAPPDATA%\larp-more-better\bin
-  Choose larp.exe or larp-znver5.exe. Both share this folder.
+  Select the folder that runs the game. In the dual-launcher 0.8.1
+  layout, Setup follows larp.exe or larp-launcher.exe into bin when
+  it finds the game runtime there. Newer layouts can run from the root.
+  Check the path before updating. The root and bin can have separate
+  campaign histories. Preserve both if the selected folder changes.
+
+Bloody
+  Select files\bin\bloody-game.exe next to bloody.dll. Setup ignores
+  an unpaired executable. Check the runner version before installing.
 
 AmericasLauncher with Vodka
   %LOCALAPPDATA%\AmericasLauncher\sources\vodka\target\release
@@ -184,14 +191,14 @@ Choose this option again each time you reopen Setup.
 Latest (standalone default) downloads the official Windows runner bundle
 from letilav0/VISE on GitHub, checks its release digest and reads only the
 12 required files. Matching files do not guarantee in-game compatibility.
-Bundled VISE (offline ZIP default) installs 1.2.2 on a clean runner or
+Bundled VISE (offline ZIP default) installs 1.2.6 on a clean runner or
 upgrades verified complete sets from 0.9.1, 0.9.5, 0.9.7 through 0.9.10,
-1.0.0, 1.0.1, 1.1.0, 1.2.0 and 1.2.1. Check other mods before
-confirming shared changes.
+1.0.0, 1.0.1, 1.1.0, 1.2.0, 1.2.1, 1.2.2 and 1.2.5.
+Check other mods before confirming shared changes.
 To keep your current working installation, choose Perpetuity only.
 
-Restore bundled VISE 1.2.2 returns a verified newer installation to
-version 1.2.2. For an earlier version, use the dated backup and its
+Restore bundled VISE 1.2.6 returns a verified newer installation to
+version 1.2.6. For an earlier version, use the dated backup and its
 restore.txt with the runner closed.
 If verification fails, leave xinput1_4.dll in place. Setup can compare
 the installed files with the latest release or an original matching VISE
@@ -223,7 +230,7 @@ MANUAL INSTALL
    shared files automatically. For a clean runner, merge the contents
    of Files\VISE into the runner folder. This includes xinput1_4.dll,
    vise_core.dll, profiles, plugins and scripts. Skip this step
-   for a complete VISE 1.2.2 installation.
+   for a complete VISE 1.2.6 installation.
    Do not overwrite another loader, mix VISE versions or replace whole
    folders. Preserve existing libraries and scripts\.data.
 3. Move old InPerpetuityBank.asi and InPerpetuitySlots.asi files out of
@@ -252,7 +259,7 @@ MANUAL INSTALL
    Full Setup adds the 32 MiB script allowance when no memory limit is
    configured. It preserves explicit limits. Perpetuity only leaves
    vise.ini unchanged. To opt in manually, set max_memory_bytes once
-   under [luau] in the active runner and restart it. VISE 1.2.2 applies
+   under [luau] in the active runner and restart it. VISE 1.2.6 applies
    this ceiling to each script, including other mods on that runner.
    max_storage_bytes helps VISE read older campaigns during migration.
    The SQLite database uses disk space independently of both settings.
@@ -264,13 +271,13 @@ IF THE MENU DOESN'T OPEN
 Make sure the selected runner is the one you started. Look in its vise.log
 for the Perpetuity loading message. If the log is missing, confirm VISE
 is loading in that runner. If Perpetuity is waiting for a slot, load a
-Story Mode save, leave info logging enabled and check VISE 1.2.2 and
+Story Mode save, leave info logging enabled and check VISE 1.2.6 and
 storage access. Check plugins\PerpetuityStorage.asi is present and
 loaded. If upgrading, keep your original combined plugin.
 If the log reports no HUD callback, check plugins\vise-menu.asi when
 using external frame generation. A missing HUD releases controls.
 
-The minimal bundle uses the in-game HUD. VISE 1.2.2 can also present
+The minimal bundle uses the in-game HUD. VISE 1.2.6 can also present
 the HUD through the optional vise-menu plugin with frame generation.
 Setup leaves existing frame_gen_compat choices alone. If the menu
 flashes or closes, check the VISE version, overlay and frame generation
@@ -287,7 +294,9 @@ you did just before the problem in your bug report.
 The plugin keeps up to 64 records per session for the latest three
 sessions on each runner. Setup summarizes these events, recent VISE
 activity, versions, selected settings, Windows and hardware details
-and available crash or hang codes. No saves, usernames, file paths,
+and available crash or hang codes. It separates VISE and Perpetuity
+slowdown samples. First-chance exceptions can occur during normal play.
+No saves, usernames, file paths,
 raw logs, configuration files or memory dumps go in the ZIP. Nothing
 is uploaded. A missing shutdown marker alone cannot confirm a crash.
 
